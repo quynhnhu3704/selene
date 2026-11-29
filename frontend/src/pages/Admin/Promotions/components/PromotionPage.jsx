@@ -92,7 +92,7 @@ export default function PromotionPage({ create = false }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
 
-  const base = "/admin/khuyen-mai/san-pham";
+  const base = "/admin/uu-dai/khuyen-mai";
   const requestedReturn = params.get("returnUrl");
   const back =
     requestedReturn === base || requestedReturn?.startsWith(base + "?")

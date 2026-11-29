@@ -225,7 +225,8 @@ export default function AdminPermissions() {
         <div className="adm-page-title">Phân quyền</div>
         <div className="d-flex gap-2 flex-wrap">
           <button
-            className="form-btn btn btn-outline-dark fw-semibold px-4"
+            type="reset"
+            className="form-btn btn btn-outline-dark fw-semibold mb-0 px-4"
             disabled={!dirty || saving}
             onClick={() => setSelected(new Set(saved))}
           >
@@ -270,7 +271,7 @@ export default function AdminPermissions() {
               <i className="bi bi-search" />
               <input
                 className="form-control"
-                placeholder="Tìm quyền hoặc chức năng..."
+                placeholder="Tìm theo quyền hoặc chức năng..."
                 aria-label="Tìm quyền"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -290,6 +291,7 @@ export default function AdminPermissions() {
               ))}
             </AdminSelect>
             <button
+              type="reset"
               className="form-btn btn btn-outline-dark fw-semibold mb-0 px-4"
               onClick={() => {
                 setSearch("");

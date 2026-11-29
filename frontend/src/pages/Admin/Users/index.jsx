@@ -126,7 +126,7 @@ export default function AdminUsers() {
     try {
       if (
         isLocking &&
-        !(await confirmLock("Khóa tài khoản", `Khóa tài khoản ${name}?`))
+        !(await confirmLock("Khóa tài khoản", `Khóa tài khoản "${name}"?`))
       )
         return;
 

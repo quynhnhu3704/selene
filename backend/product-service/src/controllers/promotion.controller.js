@@ -58,11 +58,13 @@ export const handleCreatePromotion = async (req, res) => {
 // Controller lấy danh sách tất cả khuyến mãi (chỉ thông tin khuyến mãi)
 export const handleGetAllPromotions = async (req, res) => {
   try {
-    const { page, limit, status, q } = req.query;
+    const { page, limit, status, phase, sort, q } = req.query;
 
     const result = await promotionService.getAllPromotions({
       page,
       limit,
+      phase,
+      sort,
       status,
       q,
     });

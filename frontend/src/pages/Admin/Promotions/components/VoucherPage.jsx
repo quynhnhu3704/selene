@@ -57,7 +57,7 @@ export default function VoucherPage({ create = false }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
 
-  const base = "/admin/khuyen-mai/ma-giam-gia";
+  const base = "/admin/uu-dai/ma-giam-gia";
   const requestedReturn = params.get("returnUrl");
   const back =
     requestedReturn === base || requestedReturn?.startsWith(base + "?")

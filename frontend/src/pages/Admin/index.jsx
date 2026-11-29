@@ -39,21 +39,21 @@ const MENU_ITEMS = [
   },
   {
     key: "promotions",
-    label: "Khuyến mãi & Ưu đãi",
+    label: "Ưu đãi",
     icon: "bi-tags",
     enabled: true,
     children: [
       {
         key: "product-promotions",
-        label: "Khuyến mãi sản phẩm",
+        label: "Khuyến mãi",
         icon: "bi-tag",
-        path: "/admin/khuyen-mai/san-pham",
+        path: "/admin/uu-dai/khuyen-mai",
       },
       {
         key: "order-discounts",
-        label: "Mã giảm giá đơn hàng",
+        label: "Mã giảm giá",
         icon: "bi-ticket-perforated",
-        path: "/admin/khuyen-mai/ma-giam-gia",
+        path: "/admin/uu-dai/ma-giam-gia",
       },
     ],
   },
@@ -108,7 +108,7 @@ export default function AdminLayout() {
     }
   }, [accessDenied, location.pathname]);
   const [openMenus, setOpenMenus] = useState(() => ({
-    promotions: location.pathname.startsWith("/admin/khuyen-mai"),
+    promotions: location.pathname.startsWith("/admin/uu-dai"),
   }));
 
   const [previousPathname, setPreviousPathname] = useState(location.pathname);
@@ -116,7 +116,7 @@ export default function AdminLayout() {
   // Sync menu state only when the pathname changes, before rendering children.
   if (previousPathname !== location.pathname) {
     setPreviousPathname(location.pathname);
-    if (location.pathname.startsWith("/admin/khuyen-mai")) {
+    if (location.pathname.startsWith("/admin/uu-dai")) {
       setOpenMenus((prev) => ({ ...prev, promotions: true }));
     }
   }

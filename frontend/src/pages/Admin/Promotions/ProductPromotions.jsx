@@ -1,3 +1,4 @@
+import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import { isConnectionError } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Promotions/ProductPromotions.jsx
@@ -5,6 +6,7 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { toast } from "react-toastify";
+import confirmLock from "../../../utils/confirmLock";
 import AdminSelect from "../components/AdminSelect";
 import Pagination from "../../../components/common/Pagination";
 import EmptyState from "../../../components/common/EmptyState";
@@ -21,6 +23,11 @@ import {
 } from "../../../services/promotion.service";
 
 const ITEMS_PER_PAGE = 8;
+const STATUS_TABS = [
+  { key: "", label: "Tất cả" },
+  { key: "active", label: "Hoạt động" },
+  { key: "inactive", label: "Đã khóa" },
+];
 const STATUS_LABELS = {
   active: "Hoạt động",
   inactive: "Đã khóa",
@@ -53,18 +60,16 @@ const getAppliedProductCount = (item) => {
 
 export default function ProductPromotions() {
   const [promotions, setPromotions] = useState([]);
+  const [updatingPromotionId, setUpdatingPromotionId] = useState("");
 
   const [connectionError, setConnectionError] = useState("");
   const [completedRequest, setCompletedRequest] = useState(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [q, setQ] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [sort, setSort] = useState("default");
-  const [page, setPage] = useState(1);
+  const { q, status, phase, sort, page, updateFilters } = usePromotionListParams();
+  const [debouncedQ, setDebouncedQ] = useState(q);
   const request = useMemo(
-    () => ({ page, status, q: debouncedQ.trim(), refreshVersion }),
-    [page, status, debouncedQ, refreshVersion],
+    () => ({ page, status, phase, sort, q: debouncedQ.trim(), refreshVersion }),
+    [page, status, phase, sort, debouncedQ, refreshVersion],
   );
   const loading = completedRequest !== request;
   const [pagination, setPagination] = useState({
@@ -93,13 +98,13 @@ export default function ProductPromotions() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQ(q);
-      setPage(1);
     }, 350);
     return () => clearTimeout(timer);
   }, [q]);
 
   // Fetch promotions from API (http://localhost:8000/api/products/manage/promotions)
   useEffect(() => {
+    if (q !== debouncedQ) return;
     let ignore = false;
     const fetchPromotions = async () => {
       try {
@@ -107,9 +112,17 @@ export default function ProductPromotions() {
           page: request.page,
           limit: ITEMS_PER_PAGE,
           status: request.status || undefined,
+          phase: request.phase || undefined,
+          sort: request.sort,
           q: request.q || undefined,
         });
         if (ignore) return;
+
+        const lastPage = Math.max(1, res?.pagination?.totalPages ?? request.page);
+        if (request.page > lastPage) {
+          updateFilters({ page: lastPage });
+          return;
+        }
 
         const list = res?.data || [];
         setPromotions(list);
@@ -152,55 +165,29 @@ export default function ProductPromotions() {
     return () => {
       ignore = true;
     };
-  }, [request]);
-
-  // Client-side sort on current page results
-  const sortedPromotions = useMemo(() => {
-    let result = [...promotions];
-
-    if (sort === "newest") {
-      result.sort(
-        (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0),
-      );
-    } else if (sort === "oldest") {
-      result.sort(
-        (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0),
-      );
-    } else if (sort === "usage_desc") {
-      result.sort(
-        (a, b) => (Number(b.used_quantity) || 0) - (Number(a.used_quantity) || 0),
-      );
-    } else if (sort === "discount_desc") {
-      result.sort(
-        (a, b) =>
-          (Number(b.discount_value) || 0) - (Number(a.discount_value) || 0),
-      );
-    } else if (sort === "discount_asc") {
-      result.sort(
-        (a, b) =>
-          (Number(a.discount_value) || 0) - (Number(b.discount_value) || 0),
-      );
-    } else if (sort === "az") {
-      result.sort((a, b) => (a.name || "").localeCompare(b.name || "", "vi"));
-    }
-
-    return result;
-  }, [promotions, sort]);
+  }, [request, updateFilters, q, debouncedQ]);
 
   const handleReset = () => {
-    setQ("");
-    setDebouncedQ("");
-    setStatus("");
-    setSort("default");
-    setPage(1);
+    updateFilters({ q: "", status: "", phase: "", sort: "default", page: 1 });
   };
 
   const handleToggleLock = async (item) => {
+    if (updatingPromotionId) return;
     const promoId = item.promotion_id || item.id;
     const isPaused = item.status === "inactive" || item.status === "paused";
     const nextStatus = isPaused ? "active" : "inactive";
 
     try {
+      setUpdatingPromotionId(promoId);
+      if (
+        !isPaused &&
+        !(await confirmLock(
+          "Khóa khuyến mãi",
+          `Khóa khuyến mãi "${item.name}"?`,
+        ))
+      )
+        return;
+
       await updateAdminPromotionStatus(promoId, nextStatus);
       toast.success(
         nextStatus === "inactive"
@@ -214,24 +201,26 @@ export default function ProductPromotions() {
         err.response?.data?.message ||
           "Không thể thay đổi trạng thái khuyến mãi. Vui lòng thử lại!",
       );
+    } finally {
+      setUpdatingPromotionId("");
     }
   };
 
-  const totalItems = pagination.totalItems || sortedPromotions.length;
+  const totalItems = pagination.totalItems;
   const totalPages = pagination.totalPages || 1;
 
   return (
     <>
       <Helmet>
-        <title>Khuyến mãi sản phẩm | Selene</title>
+        <title>Khuyến mãi | Selene</title>
       </Helmet>
 
       {/* ── PAGE HEADER ── */}
       <div className="adm-page-head">
-        <div className="adm-page-title">Khuyến mãi sản phẩm</div>
+        <div className="adm-page-title">Khuyến mãi</div>
         <div className="d-flex gap-2 flex-wrap">
           <Link
-            to="/admin/khuyen-mai/san-pham/them-moi"
+            to={`/admin/uu-dai/khuyen-mai/them-moi?returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`}
             className="form-btn btn btn-dark fw-semibold px-4"
           >
             <i className="bi bi-plus-lg me-2" />
@@ -254,10 +243,10 @@ export default function ProductPromotions() {
             }}
             onCompositionEnd={(e) => {
               composing.current = false;
-              setQ(e.target.value);
+              updateFilters({ q: e.target.value, page: 1 });
             }}
             onChange={(e) => {
-              setQ(e.target.value);
+              updateFilters({ q: e.target.value, page: 1 });
             }}
           />
         </div>
@@ -265,16 +254,15 @@ export default function ProductPromotions() {
         <AdminSelect
           icon="bi-funnel"
           aria-label="Lọc trạng thái khuyến mãi"
-          value={status}
+          value={phase}
           onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
+            updateFilters({ phase: e.target.value, page: 1 });
           }}
         >
           <option value="">Tất cả trạng thái</option>
           {PRODUCT_PROMOTION_FILTER_STATUSES.map((item) => (
             <option key={item.key} value={item.key}>
-              {STATUS_LABELS[item.key] || item.label}
+              {item.label}
             </option>
           ))}
         </AdminSelect>
@@ -284,7 +272,7 @@ export default function ProductPromotions() {
           aria-label="Sắp xếp khuyến mãi"
           value={sort}
           onChange={(e) => {
-            setSort(e.target.value);
+            updateFilters({ sort: e.target.value, page: 1 });
           }}
         >
           {PRODUCT_SORT_OPTIONS.map((item) => (
@@ -301,6 +289,21 @@ export default function ProductPromotions() {
         >
           <i className="bi bi-arrow-counterclockwise me-1" /> Đặt lại
         </button>
+        <div className="adm-tabs" role="group" aria-label="Lọc trạng thái khuyến mãi">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              className={`adm-tab-btn${status === tab.key ? " active" : ""}`}
+              aria-pressed={status === tab.key}
+              onClick={() => {
+                updateFilters({ status: tab.key, page: 1 });
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* ── TABLE ── */}
@@ -309,9 +312,9 @@ export default function ProductPromotions() {
           <thead>
             <tr>
               <th className="text-center" style={{ width: "4%" }} />
-              <th style={{ width: "22%" }}>Mã khuyến mãi</th>
+              <th style={{ width: "22%" }}>Khuyến mãi</th>
               <th style={{ width: "25%" }}>
-                Chương trình khuyến mãi
+                Chương trình
               </th>
               <th className="text-center adm-promotion-full-color" style={{ width: "9%" }}>
                 SP áp dụng
@@ -341,15 +344,15 @@ export default function ProductPromotions() {
                     <ConnectionErrorState message={connectionError} onRetry={() => setRefreshVersion((value) => value + 1)} />
                   </td>
                 </tr>
-              ) : !sortedPromotions.length ? (
+              ) : !promotions.length ? (
               <tr>
                 <td colSpan={8} className="page-empty py-5">
-                  <EmptyState text="Không có chương trình khuyến mãi nào để hiển thị" />
+                  <EmptyState text="Không có khuyến mãi nào để hiển thị" />
                 </td>
               </tr>
             ) : (
-              sortedPromotions.map((item, index) => {
-                const state = getProductPromotionStatus(item.status);
+              promotions.map((item, index) => {
+                const state = getProductPromotionStatus(item.display_status || item.status);
                 const promoCode = item.promotion_id || item.code || item.id;
                 const isPaused =
                   item.status === "inactive" || item.status === "paused";
@@ -358,7 +361,7 @@ export default function ProductPromotions() {
                 const totalQty =
                   Number(item.quantity_limit) > 0 ? item.quantity_limit : "∞";
                 const appliedCount = getAppliedProductCount(item);
-                const editUrl = `/admin/khuyen-mai/san-pham/${encodeURIComponent(
+                const editUrl = `/admin/uu-dai/khuyen-mai/${encodeURIComponent(
                   promoCode,
                 )}/sua?returnUrl=${encodeURIComponent(
                   window.location.pathname + window.location.search,
@@ -415,7 +418,7 @@ export default function ProductPromotions() {
                       <span
                         className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
                       >
-                        {STATUS_LABELS[item.status] || state.label}
+                        {STATUS_LABELS[item.display_status || item.status] || state.label}
                       </span>
                     </td>
                     <td
@@ -450,6 +453,7 @@ export default function ProductPromotions() {
                               : "Dừng hoạt động khuyến mãi"
                           }
                           onClick={() => handleToggleLock(item)}
+                          disabled={Boolean(updatingPromotionId)}
                         >
                           <i
                             className={`bi ${
@@ -473,9 +477,9 @@ export default function ProductPromotions() {
           page={page}
           totalPages={totalPages}
           totalItems={totalItems}
-          displayedCount={sortedPromotions.length}
+          displayedCount={promotions.length}
           label="khuyến mãi"
-          onPageChange={(nextPage) => setPage(nextPage)}
+          onPageChange={(nextPage) => updateFilters({ page: nextPage })}
         />
       )}
     </>
