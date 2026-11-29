@@ -12,6 +12,7 @@ import { getProfile } from "../../services/user.service";
 import Address from "../../components/common/Address";
 import VoucherPicker from "./VoucherPicker";
 import { getVoucherDiscount } from "../../utils/voucher";
+import "./checkout.css";
 
 const fmt = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
 
@@ -211,21 +212,19 @@ export default function Checkout() {
           ]}
         />
 
-        <div
-          style={{
-            padding: "80px 24px",
-            textAlign: "center",
-            background: "#fff",
-          }}
-        >
-          <EmptyState text="Không có sản phẩm nào để hiển thị" />
+        <div className="checkout-page checkout-empty">
+          <EmptyState className="text-center" text="Không có sản phẩm nào để hiển thị" />
 
+          <div className="mt-4">
           <Link
             to="/gio-hang"
-            className="btn btn-dark fw-semibold px-5 form-btn"
+            className="d-inline-flex align-items-center gap-2 form-link-sm"
+            style={{ fontSize: 15 }}
           >
+            <i className="bi bi-arrow-left" />
             Quay lại giỏ hàng
           </Link>
+          </div>
         </div>
       </>
     );
@@ -247,22 +246,27 @@ export default function Checkout() {
       />
 
       <div className="checkout-page">
-        <h1 className="checkout-title">Thanh toán</h1>
+        <div className="checkout-heading">
+          <h1 className="checkout-title">Thanh toán</h1>
+          <span className="checkout-sub">({totalQty} sản phẩm)</span>
+        </div>
 
-        <div className="row g-5 align-items-start">
+        <div className="row g-4 align-items-start">
           {/* ================= LEFT ================= */}
           <div className="col-12 col-lg-7">
             {/* Thông tin giao hàng */}
-            <div className="checkout-card">
-              <div className="checkout-card-title">Thông tin giao hàng</div>
+            <div className="checkout-card checkout-shipping">
+              <h2 className="checkout-card-title">Thông tin giao hàng</h2>
 
               <div className="row">
                 <div className="col-md-6">
-                  <label className="checkout-label">Họ và tên</label>
+                  <label htmlFor="checkout-name" className="checkout-label">Họ và tên</label>
 
                   <input
+                    id="checkout-name"
+                    autoComplete="name"
                     type="text"
-                    className={`checkout-input ${
+                    className={`form-control checkout-input ${
                       formErrors.recipient_name ? "input-error" : ""
                     }`}
                     placeholder="Nhập họ và tên"
@@ -281,11 +285,13 @@ export default function Checkout() {
                 </div>
 
                 <div className="col-md-6">
-                  <label className="checkout-label">Số điện thoại</label>
+                  <label htmlFor="checkout-phone" className="checkout-label">Số điện thoại</label>
 
                   <input
+                    id="checkout-phone"
+                    autoComplete="tel"
                     type="tel"
-                    className={`checkout-input ${
+                    className={`form-control checkout-input ${
                       formErrors.recipient_phone ? "input-error" : ""
                     }`}
                     placeholder="Nhập số điện thoại"
@@ -304,19 +310,21 @@ export default function Checkout() {
                 </div>
               </div>
 
-              <label className="checkout-label">Địa chỉ nhận hàng</label>
+              <div className="checkout-label">Địa chỉ nhận hàng</div>
 
+              <div className="checkout-address">
               <Address
                 onChange={(address, area, detail) => {
                   setAddressArea(area);
                   setAddressDetail(detail);
                   updateShippingInfo("recipient_address", address);
                 }}
-                inputClassName={`checkout-input ${
+                inputClassName={`form-control checkout-input ${
                   formErrors.recipient_address ? "input-error" : ""
                 }`}
                 invalid={Boolean(formErrors.recipient_address)}
               />
+              </div>
 
               {formErrors.recipient_address && (
                 <span className="checkout-field-error">
@@ -324,10 +332,11 @@ export default function Checkout() {
                 </span>
               )}
 
-              <label className="checkout-label">Ghi chú</label>
+              <label htmlFor="checkout-note" className="checkout-label">Ghi chú</label>
 
               <textarea
-                className="checkout-textarea"
+                id="checkout-note"
+                className="form-control checkout-textarea"
                 placeholder="Ghi chú cho đơn hàng (nếu có)"
                 value={shippingInfo.note}
                 onChange={(event) =>
@@ -348,7 +357,7 @@ export default function Checkout() {
 
             {/* Phương thức thanh toán */}
             <div className="checkout-card">
-              <div className="checkout-card-title">Phương thức thanh toán</div>
+              <h2 className="checkout-card-title">Phương thức thanh toán</h2>
 
               {/* COD */}
               <label className="checkout-payment-option">
@@ -410,8 +419,8 @@ export default function Checkout() {
 
               {paymentMethod === "sepay" && (
                 <div className="checkout-payment-hint">
-                  Mã QR mang đúng số tiền và mã đơn; giao dịch sẽ được xác nhận
-                  tự động khi SePay gửi webhook hợp lệ.
+                  Quét mã QR sau khi đặt hàng. Thanh toán sẽ được xác nhận
+                  tự động khi giao dịch thành công.
                 </div>
               )}
             </div>
@@ -420,7 +429,7 @@ export default function Checkout() {
           {/* ================= RIGHT ================= */}
           <div className="col-12 col-lg-5">
             <div className="checkout-summary">
-              <div className="checkout-card-title">Đơn hàng của bạn</div>
+              <h2 className="checkout-card-title">Đơn hàng của bạn</h2>
 
               {selectedItems.map((item) => {
                 const price =
@@ -479,13 +488,13 @@ export default function Checkout() {
               <div className="checkout-summary-row">
                 <span>Phí vận chuyển</span>
 
-                <strong style={{ color: "#28a745" }}>Miễn phí</strong>
+                <strong className="checkout-saving">Miễn phí</strong>
               </div>
 
               {appliedVoucher && (
                 <div className="checkout-summary-row">
                   <span>Khuyến mãi ({appliedVoucher.code})</span>
-                  <strong style={{ color: "#28a745" }}>
+                  <strong className="checkout-saving">
                     -{fmt(discountAmount)}
                   </strong>
                 </div>
@@ -521,6 +530,11 @@ export default function Checkout() {
               </button>
             </div>
           </div>
+        </div>
+        <div className="mt-4">
+          <Link className="checkout-back-link d-inline-flex align-items-center gap-2 form-link-sm" to="/gio-hang">
+            <i className="bi bi-arrow-left" aria-hidden="true" /> Giỏ hàng
+          </Link>
         </div>
       </div>
     </>

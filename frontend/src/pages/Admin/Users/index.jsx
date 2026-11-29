@@ -1,4 +1,4 @@
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Users/index.jsx
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -103,8 +103,7 @@ export default function AdminUsers() {
         if (isCurrentRequest) {
           setConnectionError(isConnectionError(err));
           setError(
-            err.response?.data?.message ||
-              "Không thể tải danh sách người dùng!",
+            getAdminErrorMessage(err, "Không thể tải danh sách khách hàng!"),
           );
         }
       } finally {
@@ -141,7 +140,7 @@ export default function AdminUsers() {
       toast.success(`Đã ${isLocking ? "khóa" : "mở khóa"} tài khoản ${name}`);
     } catch (err) {
       toast.error(
-        err.response?.data?.message || "Không thể cập nhật trạng thái!",
+        getAdminErrorMessage(err, "Không thể cập nhật trạng thái!"),
       );
     } finally {
       setUpdatingId("");

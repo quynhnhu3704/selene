@@ -1,4 +1,5 @@
 import EmptyState from "../../components/common/EmptyState";
+import "./product-list.css";
 import ProductCard from "../../components/common/ProductCard";
 // frontend\src\pages\ProductList.jsx
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -205,7 +206,6 @@ export default function ProductList() {
   const [loading, setLoading] = useState(true);
   const [productError, setProductError] = useState("");
   const [filterLoading, setFilterLoading] = useState(true);
-  const [filterError, setFilterError] = useState("");
   const [filterOptions, setFilterOptions] = useState({
     categories: [],
     sizes: [],
@@ -425,7 +425,6 @@ export default function ProductList() {
     const fetchFilterOptions = async () => {
       try {
         setFilterLoading(true);
-        setFilterError("");
 
         const response = await getProductFilterOptions();
 
@@ -435,9 +434,6 @@ export default function ProductList() {
       } catch (error) {
         console.error(error);
 
-        if (isMounted) {
-          setFilterError("Không thể tải bộ lọc sản phẩm.");
-        }
       } finally {
         if (isMounted) {
           setFilterLoading(false);
@@ -678,9 +674,7 @@ export default function ProductList() {
                   <span>{fmt(selectedMaxPrice)}</span>
                 </div>
               </div>
-            ) : (
-              <p className="pl-filter-message">Chưa có dữ liệu giá.</p>
-            )}
+            ) : null}
           </div>
 
           <div className="pl-sidebar-section">
@@ -741,7 +735,6 @@ export default function ProductList() {
             )}
           </div>
 
-          {filterError && <p className="pl-filter-message">{filterError}</p>}
         </aside>
 
         {/* ══════════ MAIN ══════════ */}
@@ -807,9 +800,11 @@ export default function ProductList() {
           {loading ? (
             <Loading text="Đang tải sản phẩm..." />
           ) : productError ? (
-            <div className="pl-state error">{productError}</div>
+            <div className="page-empty pl-product-empty" role="status">
+              <EmptyState text={productError} />
+            </div>
           ) : products.length === 0 ? (
-            <div className="page-empty" role="status">
+            <div className="page-empty pl-product-empty" role="status">
               <EmptyState text="Không có sản phẩm nào để hiển thị" />
             </div>
           ) : (

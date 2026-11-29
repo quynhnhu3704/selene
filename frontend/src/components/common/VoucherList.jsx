@@ -1,5 +1,12 @@
-// frontend\src\components\common\VoucherList.jsx
+import styles from "./VoucherList.module.css";
+
 const fmt = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
+const compactMoney = (value) => {
+  const amount = Number(value || 0);
+  return amount >= 1000 && amount % 1000 === 0
+    ? `${(amount / 1000).toLocaleString("vi-VN")}k`
+    : fmt(amount);
+};
 const formatDate = (val) => {
   if (!val) return "";
   const d = new Date(val);
@@ -12,73 +19,56 @@ export default function VoucherList({
   onSelect,
   disabled = false,
   copyIconOnly = false,
-  buttonClassName = "btn btn-sm btn-outline-dark rounded-pill px-3 flex-shrink-0 fw-semibold",
+  buttonClassName = "",
 }) {
   return (
-    <div className="voucher-list d-flex flex-column gap-3">
-      {vouchers.map((voucher) => {
-        const vKey = voucher.voucher_id || voucher.id || voucher.code;
+    <div className={styles.list}>
+      {vouchers.map((voucher, index) => {
         const expiry = formatDate(voucher.end_date);
         const iconOnly = copyIconOnly && selectedCode === undefined;
-        const copyLabel = `Sao chép mã ${voucher.code}`;
+        const selected = selectedCode === voucher.code;
+        const percentage = voucher.discount_type === "percentage";
+        const shipping = voucher.discount_type === "free_shipping";
+        const minimum = voucher.min_order_value ?? voucher.min_order;
+        const capped = percentage && Number(voucher.max_discount_amount) > 0;
+        const actionLabel = selected ? "Đã chọn" : selectedCode === undefined ? "Sao chép mã" : "Sử dụng";
 
         return (
-          <div key={vKey} className="voucher-card border rounded-3 p-3 bg-white shadow-sm">
-            <div className="d-flex justify-content-between align-items-start gap-3">
-              <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-                <div className="fw-bold mb-1 text-dark">{voucher.name}</div>
-                <div className="fw-semibold" style={{ color: "#871B1B", fontSize: 16 }}>
-                  {voucher.discount_type === "percentage"
-                    ? `Giảm ${voucher.discount_value}%`
-                    : voucher.discount_type === "free_shipping"
-                      ? "Ưu đãi vận chuyển"
-                      : `Giảm ${fmt(voucher.discount_value)}`}
-                </div>
+          <article key={voucher.voucher_id || voucher.id || voucher.code} className={`${styles.card} ${selected ? styles.selected : ""}`}>
+            <div className={`${styles.stub} ${index % 3 === 0 ? styles.deep : ""}`}>
+              <strong className={styles.amount}>
+                {shipping ? <i className="bi bi-truck" aria-label="Miễn phí vận chuyển" /> : percentage ? `-${voucher.discount_value}%` : `-${compactMoney(voucher.discount_value)}`}
+              </strong>
+              <span>{capped ? `Tối đa ${compactMoney(voucher.max_discount_amount)}` : shipping ? "Miễn phí ship" : `Đơn từ ${compactMoney(minimum)}`}</span>
+            </div>
+            <div className={styles.details}>
+              <div className={styles.heading}>
+                <h3>{voucher.name}</h3>
+                <i className="bi bi-ticket-perforated" aria-hidden="true" />
               </div>
-              <i className="voucher-icon bi bi-ticket-perforated fs-3 text-danger opacity-75" aria-hidden="true" />
+              <p className={styles.discount}>
+                {percentage ? `Giảm ${voucher.discount_value}%` : shipping ? "Ưu đãi vận chuyển" : `Giảm ${fmt(voucher.discount_value)}`}
+              </p>
+              <p className={styles.conditions}>
+                Đơn tối thiểu {fmt(minimum)}
+                {capped && <> · Giảm tối đa {fmt(voucher.max_discount_amount)}</>}
+                {expiry && <> · HSD: {expiry}</>}
+              </p>
+              <div className={styles.actions}>
+                <span className={styles.code}>{voucher.code}</span>
+                <button
+                  type="button"
+                  className={`${styles.button} ${buttonClassName}`}
+                  disabled={disabled || selected}
+                  onClick={() => onSelect(voucher)}
+                  aria-label={`${actionLabel} ${voucher.code}`}
+                  aria-pressed={selectedCode === undefined ? undefined : selected}
+                >
+                  {iconOnly ? <i className="bi bi-copy" aria-hidden="true" /> : <>{selected && <i className="bi bi-check2" aria-hidden="true" />} {actionLabel}</>}
+                </button>
+              </div>
             </div>
-
-            <div className="small text-muted mt-2">
-              Đơn tối thiểu {fmt(voucher.min_order_value ?? voucher.min_order)}
-              {voucher.discount_type === "percentage" &&
-                Number(voucher.max_discount_amount) > 0 && (
-                  <> · Giảm tối đa {fmt(voucher.max_discount_amount)}</>
-                )}
-              {expiry && <> · HSD: {expiry}</>}
-            </div>
-
-            <div className="voucher-actions d-flex justify-content-between align-items-center gap-2 mt-3 pt-2 border-top">
-              <span
-                className="fw-bold font-monospace text-uppercase px-2 py-1 bg-light rounded text-dark"
-                style={{ overflowWrap: "anywhere", fontSize: 13 }}
-              >
-                {voucher.code}
-              </span>
-              <button
-                type="button"
-                className={buttonClassName}
-                disabled={disabled || selectedCode === voucher.code}
-                onClick={() => onSelect(voucher)}
-                aria-label={iconOnly ? copyLabel : undefined}
-                title={iconOnly ? copyLabel : undefined}
-              >
-                {iconOnly ? (
-                  <i className="bi bi-copy" aria-hidden="true" />
-                ) : (
-                  <>
-                    {selectedCode === undefined && (
-                      <i className="bi bi-copy me-2" aria-hidden="true" />
-                    )}
-                    {selectedCode === voucher.code
-                      ? "Đã chọn"
-                      : selectedCode === undefined
-                        ? "Sao chép mã"
-                        : "Sử dụng"}
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
+          </article>
         );
       })}
     </div>

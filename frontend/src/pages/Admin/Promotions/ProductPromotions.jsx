@@ -1,6 +1,7 @@
+import { ACTIVITY_STATUSES } from "./activityStatus";
 import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Promotions/ProductPromotions.jsx
 import { useState, useMemo, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
@@ -25,8 +26,7 @@ import {
 const ITEMS_PER_PAGE = 8;
 const STATUS_TABS = [
   { key: "", label: "Tất cả" },
-  { key: "active", label: "Hoạt động" },
-  { key: "inactive", label: "Đã khóa" },
+  ...ACTIVITY_STATUSES,
 ];
 const STATUS_LABELS = {
   active: "Hoạt động",
@@ -151,10 +151,10 @@ export default function ProductPromotions() {
         setPromotions([]);
         setPagination({ currentPage: request.page, limit: ITEMS_PER_PAGE, totalItems: 0, totalPages: 0 });
         if (isConnectionError(err)) {
-          setConnectionError(err.response?.data?.message || "Không thể tải danh sách khuyến mãi.");
+          setConnectionError(getAdminErrorMessage(err, "Không thể tải danh sách khuyến mãi."));
         } else {
           setConnectionError("");
-          toast.error(err.response?.data?.message || "Không thể tải danh sách khuyến mãi.");
+          toast.error(getAdminErrorMessage(err, "Không thể tải danh sách khuyến mãi."));
         }
       } finally {
         if (!ignore) setCompletedRequest(request);
@@ -198,8 +198,7 @@ export default function ProductPromotions() {
     } catch (err) {
       console.error(err);
       toast.error(
-        err.response?.data?.message ||
-          "Không thể thay đổi trạng thái khuyến mãi. Vui lòng thử lại!",
+        getAdminErrorMessage(err, "Không thể thay đổi trạng thái khuyến mãi. Vui lòng thử lại!"),
       );
     } finally {
       setUpdatingPromotionId("");

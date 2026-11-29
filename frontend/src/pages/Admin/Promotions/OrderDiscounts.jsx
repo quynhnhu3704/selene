@@ -1,7 +1,8 @@
+import { ACTIVITY_STATUSES } from "./activityStatus";
 import { selectVouchers } from "./voucherList";
 import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Promotions/OrderDiscounts.jsx
 import { useState, useMemo, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
@@ -27,8 +28,7 @@ import {
 const ITEMS_PER_PAGE = 8;
 const STATUS_TABS = [
   { key: "", label: "Tất cả" },
-  { key: "active", label: "Hoạt động" },
-  { key: "inactive", label: "Đã khóa" },
+  ...ACTIVITY_STATUSES,
 ];
 const STATUS_LABELS = {
   active: "Hoạt động",
@@ -122,10 +122,10 @@ export default function OrderDiscounts() {
         if (ignore) return;
         setDiscounts([]);
         if (isConnectionError(err)) {
-          setConnectionError(err.response?.data?.message || "Không thể tải danh sách voucher.");
+          setConnectionError(getAdminErrorMessage(err, "Không thể tải danh sách voucher."));
         } else {
           setConnectionError("");
-          toast.error(err.response?.data?.message || "Không thể tải danh sách voucher.");
+          toast.error(getAdminErrorMessage(err, "Không thể tải danh sách voucher."));
         }
       } finally {
         if (!ignore) setCompletedRequest(refreshVersion);
@@ -183,7 +183,7 @@ export default function OrderDiscounts() {
           : `Đã mở hoạt động lại mã "${item.code}"`,
       );
     } catch (err) {
-      toast.error(err.response?.data?.message || "Không thể đổi trạng thái voucher.");
+      toast.error(getAdminErrorMessage(err, "Không thể đổi trạng thái voucher."));
     } finally {
       setUpdatingVoucherId("");
     }

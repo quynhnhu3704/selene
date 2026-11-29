@@ -1,5 +1,5 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 import { useEffect, useRef, useState } from "react";
 import AdminSelect from "../components/AdminSelect";
@@ -56,7 +56,7 @@ export default function AdminPermissions() {
         if (current) {
           setConnectionError(isConnectionError(err));
           setError(
-            err.response?.data?.message || "Không thể tải bảng phân quyền!",
+            getAdminErrorMessage(err, "Không thể tải bảng phân quyền!"),
           );
         }
       } finally {
@@ -184,7 +184,7 @@ export default function AdminPermissions() {
       toast.error(
         completed === changes.length
           ? "Đã gửi lưu tất cả thay đổi nhưng không đọc lại được bảng quyền. Vui lòng tải lại trang để xác nhận dữ liệu."
-          : `Đã lưu ${completed}/${changes.length} thay đổi. ${err.response?.data?.message || "Kết nối bị gián đoạn."} Vui lòng lưu lại các thay đổi còn lại.`,
+          : `Đã lưu ${completed}/${changes.length} thay đổi. ${getAdminErrorMessage(err, "Kết nối bị gián đoạn.")} Vui lòng lưu lại các thay đổi còn lại.`,
         { autoClose: false },
       );
     } finally {

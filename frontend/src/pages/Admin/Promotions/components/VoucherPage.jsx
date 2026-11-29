@@ -1,3 +1,6 @@
+import { ACTIVITY_STATUSES, getActivityStatus } from "../activityStatus";
+import ConnectionErrorState from "../../components/ConnectionErrorState";
+import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
 import AdminSelect from "../../components/AdminSelect";
 import { DateInput } from "../../../../components/common/DatePicker";
 import AdminSaveButton from "../../components/AdminSaveButton";
@@ -85,6 +88,8 @@ export default function VoucherPage({ create = false }) {
   const [loading, setLoading] = useState(!create);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [connectionError, setConnectionError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [actualVoucherId, setActualVoucherId] = useState(voucherId);
 
   // Load voucher details when editing
@@ -95,6 +100,7 @@ export default function VoucherPage({ create = false }) {
     const loadVoucher = async () => {
       setLoading(true);
       setError("");
+      setConnectionError(false);
 
       let voucherData = null;
 
@@ -105,6 +111,13 @@ export default function VoucherPage({ create = false }) {
           voucherData = res.data;
         }
       } catch (apiErr) {
+        if (!isCurrentRequest) return;
+        if (isConnectionError(apiErr)) {
+          setConnectionError(true);
+          setError("Không thể tải thông tin mã giảm giá!");
+          setLoading(false);
+          return;
+        }
         console.warn("Không thể tải voucher từ API:", apiErr.message);
       }
 
@@ -152,7 +165,7 @@ export default function VoucherPage({ create = false }) {
     return () => {
       isCurrentRequest = false;
     };
-  }, [create, voucherId]);
+  }, [create, voucherId, revision]);
 
   const handleChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -227,7 +240,7 @@ export default function VoucherPage({ create = false }) {
       toast.success(res?.message || "Lưu mã giảm giá thành công!");
       navigate(back);
     } catch (err) {
-      toast.error(err.response?.data?.message || err.message || "Đã xảy ra lỗi khi lưu mã giảm giá!");
+      toast.error(getAdminErrorMessage(err, "Đã xảy ra lỗi khi lưu mã giảm giá!"));
     } finally {
       setSaving(false);
     }
@@ -316,7 +329,7 @@ export default function VoucherPage({ create = false }) {
           <Link to={back} className="form-btn btn btn-outline-dark fw-semibold px-3">
             <i className="bi bi-arrow-left me-1" /> Quay lại
           </Link>
-          <AdminSaveButton onClick={handleSubmit} disabled={loading} saving={saving}>
+          <AdminSaveButton onClick={handleSubmit} disabled={loading || Boolean(error)} saving={saving}>
             {create ? "Thêm mã giảm giá" : "Lưu thay đổi"}
           </AdminSaveButton>
         </div>
@@ -329,6 +342,8 @@ export default function VoucherPage({ create = false }) {
         >
           <Loading text="Đang tải mã giảm giá..." />
         </div>
+      ) : error && connectionError ? (
+        <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
       ) : error ? (
         <div className="bg-white rounded-3 p-4 border text-center py-5">
           <div className="text-danger fs-1 mb-2">
@@ -375,15 +390,17 @@ export default function VoucherPage({ create = false }) {
                     </label>
                     <AdminSelect
                       aria-label="Trạng thái hoạt động"
-                      value={form.status}
+                      value={getActivityStatus(form.status)}
                       onChange={(e) => handleChange("status", e.target.value)}
                       disabled={saving}
                     >
-                      <option value="active">Đang hoạt động</option>
-                      <option value="inactive">Dừng hoạt động</option>
-                      <option value="out_of_stock">Đã sử dụng hết suất</option>
-                      <option value="expired">Đã hết thời gian</option>
+                      {ACTIVITY_STATUSES.map(({ key, label }) => (
+                        <option key={key} value={key}>{label}</option>
+                      ))}
                     </AdminSelect>
+                    <div className="adm-sub text-danger mt-2">
+                      (*) Thời gian và lượt sử dụng quyết định tình trạng áp dụng.
+                    </div>
                   </div>
 
                   <div className="col-12">
@@ -716,13 +733,13 @@ export default function VoucherPage({ create = false }) {
                       {form.code || "VOUCHERCODE"}
                     </span>
                     <span
-                      className={`adm-status adm-status-wide rounded-pill text-${
+                      className={`adm-status rounded-pill text-${
                         ORDER_DISCOUNT_STATUSES.find((s) => s.key === form.status)?.color ||
                         "secondary"
                       } bg-${
                         ORDER_DISCOUNT_STATUSES.find((s) => s.key === form.status)?.color ||
                         "secondary"
-                      }-subtle px-2 py-1`}
+                      }-subtle`}
                     >
                       {ORDER_DISCOUNT_STATUSES.find((s) => s.key === form.status)?.label ||
                         form.status}

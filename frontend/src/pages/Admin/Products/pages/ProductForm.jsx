@@ -1,3 +1,5 @@
+import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
+import ConnectionErrorState from "../../components/ConnectionErrorState";
 import MoneyInput from "../../components/MoneyInput";
 import AdminSaveButton from "../../components/AdminSaveButton";
 import { buildProductFormData } from "./productFormData";
@@ -59,6 +61,8 @@ export default function ProductForm({ mode = "edit" }) {
   const moreImgRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [revision, setRevision] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [readingImages, setReadingImages] = useState(false);
   const [categories, setCategories] = useState([]);
@@ -106,6 +110,7 @@ export default function ProductForm({ mode = "edit" }) {
     const fetchData = async () => {
       try {
         setLoading(true);
+        setLoadError("");
         if (isCreate) {
           const catRes = await getAdminProductCategories();
           if (!isCurrent) return;
@@ -152,6 +157,11 @@ export default function ProductForm({ mode = "edit" }) {
             "",
         );
       } catch (err) {
+        if (!isCurrent) return;
+        if (isConnectionError(err)) {
+          setLoadError(isCreate ? "Không thể tải danh mục!" : "Không thể tải thông tin sản phẩm!");
+          return;
+        }
         console.error(err);
         toast.error(isCreate ? "Không thể tải danh mục!" : "Không thể tải thông tin sản phẩm!");
         navigate("/admin/san-pham");
@@ -163,7 +173,7 @@ export default function ProductForm({ mode = "edit" }) {
     return () => {
       isCurrent = false;
     };
-  }, [productId, navigate, isCreate]);
+  }, [productId, navigate, isCreate, revision]);
 
   const readImage = (file) =>
     new Promise((resolve, reject) => {
@@ -312,14 +322,14 @@ export default function ProductForm({ mode = "edit" }) {
     } catch (err) {
       console.error(err);
       toast.error(
-        err.response?.data?.message ||
-          err.message ||
-          (isCreate ? "Không thể thêm sản phẩm!" : "Không thể cập nhật sản phẩm!"),
+        getAdminErrorMessage(err, isCreate ? "Không thể thêm sản phẩm!" : "Không thể cập nhật sản phẩm!"),
       );
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (!loading && loadError) return <ConnectionErrorState message={loadError} onRetry={() => setRevision((value) => value + 1)} />;
 
   if (loading) {
     return (
