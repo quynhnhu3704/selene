@@ -22,8 +22,17 @@ class ChatPipeline:
         self.memory_client = memory_client
 
     async def execute(self, request: ChatRequest) -> ChatResponseData:
+        message_text = request.message.strip()
+        images = [
+            {"data": img.data, "mime_type": img.mime_type}
+            for img in request.images
+        ]
+        if not message_text and images:
+            message_text = "Khách hàng gửi hình ảnh trang phục và muốn tìm sản phẩm tương tự hoặc tư vấn về mẫu này."
+
         context = PipelineContext(
-            original_message=request.message.strip(),
+            original_message=message_text,
+            images=images,
             history=[
                 {"role": item.role, "text": item.text.strip()}
                 for item in request.history
@@ -52,7 +61,8 @@ class ChatPipeline:
                     context.context_injected = True
 
         context = await self.rewrite_worker.run(context)
-        context = await self.retrieval_worker.run(context)
+        if context.conversation_intent != "compare":
+            context = await self.retrieval_worker.run(context)
         context = await self.response_worker.run(context)
 
         if (

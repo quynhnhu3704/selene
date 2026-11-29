@@ -11,11 +11,15 @@ from app.workers.base import BaseWorker
 logger = logging.getLogger(__name__)
 
 
-_VALID_INTENTS = {"followup", "alternative", "new_search"}
+_VALID_INTENTS = {"compare", "followup", "alternative", "new_search"}
 _SKU_PATTERN = re.compile(r"\b[A-Z]{1,3}\d{3,6}\b")
 _BOLD_PRODUCT_PATTERN = re.compile(r"\*\*([^*]{4,80})\*\*")
 _FOLLOWUP_HINT_PATTERN = re.compile(
     r"^(?:vậy|thế|còn|nếu|nhưng|mà|cho\s+hỏi|hỏi\s+thêm)?\s*(?:nếu\s+)?(?:\d+\s*kg|\d+\s*cm|size\b|màu\b|giá\b|mẫu\s*(?:này|đó)|cái\s*(?:này|đó)|nó\b)",
+    re.IGNORECASE,
+)
+_COMPARE_HINT_PATTERN = re.compile(
+    r"(?:so\s*sánh|nên\s+(?:chọn|mặc)\s+(?:bộ|mẫu|cái|màu|váy|áo|đầm)\s*nào|(?:bộ|mẫu|cái|màu)\s+nào\s+(?:hợp|đẹp|tốt|ổn)\s*hơn|chọn\s+giúp|giữa\s+.+\s+(?:và|với|hay)\s+)",
     re.IGNORECASE,
 )
 
@@ -161,6 +165,7 @@ class RewriteWorker(BaseWorker):
                 system_prompt=system_prompt,
                 temperature=0.1,
                 max_tokens=320,
+                images=context.images or None,
             )
             intent, active_products, queries = _parse_rewrite_output(
                 rewritten or "", cleaned, query_count
@@ -175,6 +180,18 @@ class RewriteWorker(BaseWorker):
             active_products = fallback_active
             if intent == "new_search":
                 intent = "followup"
+
+        if context.images and _COMPARE_HINT_PATTERN.search(cleaned):
+            intent = "compare"
+            active_products = []
+            queries = []
+
+        if intent == "compare":
+            context.conversation_intent = "compare"
+            context.active_product_names = []
+            context.rewritten_queries = []
+            context.rewritten_query = ""
+            return context
 
         if intent == "followup" and active_products:
             primary_product = active_products[0]

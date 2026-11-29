@@ -23,10 +23,11 @@ class PipelineContext(BaseModel):
     """Shared state passed across pipeline workers."""
 
     original_message: str
+    images: list[dict[str, str]] = Field(default_factory=list)
     rewritten_query: str = ""
     rewritten_queries: list[str] = Field(default_factory=list)
     history: list[dict[str, str]] = Field(default_factory=list)
-    top_k: int = 3
+    top_k: int = 5
     user_id: str | None = None
     session_id: str | None = None
     user_memory: str = ""

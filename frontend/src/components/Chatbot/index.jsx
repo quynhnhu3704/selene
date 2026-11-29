@@ -26,6 +26,54 @@ import ProductImage from "../common/ProductImage";
 import BOT_AVATAR from "../../assets/images/default-chatbot.png";
 import CHATBOT_ICON from "../../assets/images/chatbot.png";
 
+// Helper nén nhẹ và chuyển ảnh sang base64 để gửi tới AI Vision
+function readImageForAi(file, maxDim = 1024, quality = 0.85) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không đọc được file ảnh"));
+    reader.onload = () => {
+      const originalDataUrl = String(reader.result || "");
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const width = Math.max(1, Math.round((img.width || 1) * scale));
+          const height = Math.max(1, Math.round((img.height || 1) * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("Canvas unavailable");
+          ctx.drawImage(img, 0, 0, width, height);
+          const mimeType = "image/jpeg";
+          const dataUrl = canvas.toDataURL(mimeType, quality);
+          const base64 = dataUrl.split(",")[1] || "";
+          resolve({ data: base64, mime_type: mimeType, dataUrl });
+        } catch {
+          const [header, base64 = ""] = originalDataUrl.split(",");
+          const mimeMatch = header.match(/data:(.*?);base64/);
+          resolve({
+            data: base64,
+            mime_type: mimeMatch?.[1] || file.type || "image/jpeg",
+            dataUrl: originalDataUrl,
+          });
+        }
+      };
+      img.onerror = () => {
+        const [header, base64 = ""] = originalDataUrl.split(",");
+        const mimeMatch = header.match(/data:(.*?);base64/);
+        resolve({
+          data: base64,
+          mime_type: mimeMatch?.[1] || file.type || "image/jpeg",
+          dataUrl: originalDataUrl,
+        });
+      };
+      img.src = originalDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 // Helper định dạng kích thước tệp tin (KB, MB)
 function formatFileSize(bytes) {
   if (!bytes || isNaN(bytes)) return "";
@@ -342,10 +390,9 @@ function Chatbot() {
     }
   }, [messages, isSending]);
 
-  // Chọn tệp đính kèm (hỗ trợ nhiều ảnh, video, tệp tin cùng lúc)
-  const handleFileChange = (e) => {
-    const rawFiles = Array.from(e.target.files || []);
-    if (!rawFiles.length) return;
+  // Thêm danh sách tệp vào hàng chờ đính kèm (dùng chung cho chọn tệp và dán Ctrl+V)
+  const appendSelectedFiles = (rawFiles) => {
+    if (!rawFiles?.length) return;
 
     const validFiles = [];
     const newPreviews = [];
@@ -375,9 +422,51 @@ function Chatbot() {
       setSelectedFiles((prev) => [...prev, ...validFiles]);
       setFilePreviews((prev) => [...prev, ...newPreviews]);
     }
+  };
+
+  // Chọn tệp đính kèm (hỗ trợ nhiều ảnh, video, tệp tin cùng lúc)
+  const handleFileChange = (e) => {
+    const rawFiles = Array.from(e.target.files || []);
+    appendSelectedFiles(rawFiles);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
+    }
+  };
+
+  // Dán ảnh trực tiếp từ clipboard (Ctrl+V) vào khung chat
+  const handlePaste = (e) => {
+    if (isSending) return;
+    const clipboardData = e.clipboardData;
+    if (!clipboardData) return;
+
+    const pastedFiles = [];
+    const items = Array.from(clipboardData.items || []);
+    for (const item of items) {
+      if (item.kind === "file") {
+        const file = item.getAsFile();
+        if (file) {
+          const ext = file.type?.split("/")[1] || "png";
+          const namedFile =
+            file.name && file.name !== "image.png"
+              ? file
+              : new File([file], `pasted-image-${Date.now()}.${ext}`, {
+                  type: file.type || "image/png",
+                });
+          pastedFiles.push(namedFile);
+        }
+      }
+    }
+
+    if (pastedFiles.length === 0 && clipboardData.files?.length) {
+      pastedFiles.push(...Array.from(clipboardData.files));
+    }
+
+    if (pastedFiles.length > 0) {
+      if (!clipboardData.getData("text/plain")) {
+        e.preventDefault();
+      }
+      appendSelectedFiles(pastedFiles);
     }
   };
 
@@ -774,7 +863,24 @@ function Chatbot() {
     const replying = replyingTo;
 
     const isStaffHandling = conversationStatus === "processing" || handedOffToStaff;
-    const shouldUseAi = !isStaffHandling && filesToSend.length === 0 && !replying?.message_id;
+    const isAllImages =
+      filesToSend.length > 0 && filesToSend.every((f) => f.type?.startsWith("image/"));
+    const shouldUseAi =
+      !isStaffHandling &&
+      !replying?.message_id &&
+      (filesToSend.length === 0 || isAllImages);
+
+    let encodedImages = [];
+    if (shouldUseAi && isAllImages) {
+      try {
+        encodedImages = await Promise.all(filesToSend.slice(0, 4).map((f) => readImageForAi(f)));
+      } catch (err) {
+        console.warn("Không thể mã hóa ảnh cho AI:", err);
+      }
+    }
+    const aiImagesPayload = encodedImages
+      .filter((img) => img.data)
+      .map(({ data, mime_type }) => ({ data, mime_type }));
 
     // Khách chưa đăng nhập: vẫn cho chat với AI; nếu cần chuyển nhân viên mới nhắc đăng nhập
     if (!isLoggedIn()) {
@@ -794,12 +900,25 @@ function Chatbot() {
         return;
       }
 
+      const guestHasFiles = filesToSend.length > 0;
       const guestUserMsg = {
         message_id: "guest-user-" + Date.now(),
         role: "user",
         sender_role: "customer",
-        content: text,
-        text,
+        content: text || (guestHasFiles ? "[Hình ảnh]" : ""),
+        text: text || (guestHasFiles ? "[Hình ảnh]" : ""),
+        file_url: encodedImages[0]?.dataUrl || null,
+        file_name: previewsToSend[0]?.name || null,
+        file_size: previewsToSend[0]?.size || null,
+        file_type: previewsToSend[0]?.type || null,
+        message_type: guestHasFiles ? (filesToSend.length > 1 ? "attachment" : "image") : "text",
+        attachments: encodedImages.map((img, idx) => ({
+          attachment_id: `guest-att-${idx}-${Date.now()}`,
+          file_url: img.dataUrl,
+          file_name: previewsToSend[idx]?.name || `image-${idx + 1}.jpg`,
+          file_size: previewsToSend[idx]?.size || 0,
+          file_type: img.mime_type,
+        })),
         created_at: new Date().toISOString(),
       };
       const historyPayload = messages
@@ -816,13 +935,15 @@ function Chatbot() {
       setShowScrollBottom(false);
       setMessages((prev) => [...prev, guestUserMsg]);
       setMessage("");
+      clearAllSelectedFiles();
       setIsSending(true);
 
       try {
         const aiRes = await sendMessageToBot({
           message: text,
+          images: aiImagesPayload,
           history: historyPayload,
-          top_k: 3,
+          top_k: 5,
         });
         const botData = aiRes?.data || aiRes || {};
         if (!botData.reply || botData.source === "qdrant-fallback") {
@@ -1006,8 +1127,9 @@ function Chatbot() {
         try {
           const aiRes = await sendMessageToBot({
             message: text,
+            images: aiImagesPayload,
             history: historyPayload,
-            top_k: 3,
+            top_k: 5,
             user_id: currentAccountId || undefined,
             session_id: activeConvId,
           });
@@ -1628,63 +1750,97 @@ function Chatbot() {
                 borderTop: "1px solid #e9ecef",
               }}
             >
-              {filePreviews.map((p, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    background: "#ffffff",
-                    border: "1px solid #dee2e6",
-                    borderRadius: "6px",
-                    padding: "4px 8px",
-                    fontSize: "12px",
-                    maxWidth: "200px",
-                  }}
-                >
-                  {p.previewUrl ? (
+              {filePreviews.map((p, idx) =>
+                p.previewUrl ? (
+                  <div
+                    key={idx}
+                    style={{
+                      position: "relative",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: "8px",
+                      border: "1px solid #dee2e6",
+                      background: "#ffffff",
+                    }}
+                  >
                     <img
                       src={p.previewUrl}
                       alt="Preview"
                       style={{
-                        width: "28px",
-                        height: "28px",
+                        width: "48px",
+                        height: "48px",
                         objectFit: "cover",
-                        borderRadius: "4px",
+                        borderRadius: "8px",
+                        display: "block",
                       }}
                     />
-                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => removeSelectedFileAt(idx)}
+                      style={{
+                        position: "absolute",
+                        top: "-6px",
+                        right: "-6px",
+                        background: "#ffffff",
+                        border: "none",
+                        borderRadius: "50%",
+                        color: "#dc3545",
+                        cursor: "pointer",
+                        padding: 0,
+                        lineHeight: 1,
+                        fontSize: "15px",
+                      }}
+                      title="Xóa ảnh này"
+                    >
+                      <i className="bi bi-x-circle-fill" />
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    key={idx}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      background: "#ffffff",
+                      border: "1px solid #dee2e6",
+                      borderRadius: "6px",
+                      padding: "4px 8px",
+                      fontSize: "12px",
+                      maxWidth: "200px",
+                    }}
+                  >
                     <i className="bi bi-file-earmark text-primary" style={{ fontSize: "16px" }} />
-                  )}
-                  <span
-                    style={{
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      maxWidth: "110px",
-                    }}
-                    title={p.name}
-                  >
-                    {p.name}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => removeSelectedFileAt(idx)}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      color: "#dc3545",
-                      cursor: "pointer",
-                      padding: 0,
-                      lineHeight: 1,
-                    }}
-                    title="Xóa tệp này"
-                  >
-                    <i className="bi bi-x-circle-fill" />
-                  </button>
-                </div>
-              ))}
+                    <span
+                      style={{
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        maxWidth: "110px",
+                      }}
+                      title={p.name}
+                    >
+                      {p.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeSelectedFileAt(idx)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        color: "#dc3545",
+                        cursor: "pointer",
+                        padding: 0,
+                        lineHeight: 1,
+                      }}
+                      title="Xóa tệp này"
+                    >
+                      <i className="bi bi-x-circle-fill" />
+                    </button>
+                  </div>
+                )
+              )}
             </div>
           )}
 
@@ -1745,6 +1901,7 @@ function Chatbot() {
               ref={inputRef}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
+              onPaste={handlePaste}
               placeholder={
                 filePreviews.length > 0
                   ? `Thêm chú thích cho ${filePreviews.length} tệp tin (tùy chọn)...`
