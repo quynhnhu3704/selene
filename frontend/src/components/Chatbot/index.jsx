@@ -162,11 +162,24 @@ function resolveMedia(message) {
   return { fileUrl, fileName, fileSize, fileType, messageType, displayCaption, attachmentsList };
 }
 
+const GUEST_CHAT_STORAGE_KEY = "selene_chatbot_guest_messages";
+
+function loadGuestMessages() {
+  try {
+    const raw = localStorage.getItem(GUEST_CHAT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 // Giữ giao diện chat mẫu, nhận văn bản, tệp tin và sản phẩm riêng từ API của Selene.
 function Chatbot() {
   const [handedOffToStaff, setHandedOffToStaff] = useState(false);
   const [message, setMessage] = useState("");
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => (!isLoggedIn() ? loadGuestMessages() : []));
   const [open, setOpen] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
@@ -202,6 +215,19 @@ function Chatbot() {
 
   useEffect(() => {
     messagesRef.current = messages;
+    if (!isLoggedIn()) {
+      try {
+        const toStore = messages.slice(-30);
+        localStorage.setItem(GUEST_CHAT_STORAGE_KEY, JSON.stringify(toStore));
+      } catch {
+        // Nếu vượt quota localStorage thì giữ lại 10 tin gần nhất
+        try {
+          localStorage.setItem(GUEST_CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-10)));
+        } catch {
+          // Bỏ qua nếu vẫn không thể ghi
+        }
+      }
+    }
   }, [messages]);
 
   useEffect(() => {
@@ -1000,43 +1026,32 @@ function Chatbot() {
 
     const tempId = "client-" + Date.now();
     const hasFiles = filesToSend.length > 0;
-    const firstPreview = previewsToSend[0];
 
-    const optimisticMsg = {
-      message_id: tempId,
-      role: "user",
-      sender_role: "customer",
-      content: text || (hasFiles ? (filesToSend.length === 1 ? filesToSend[0].name : `[${filesToSend.length} tệp đính kèm]`) : ""),
-      file_url: firstPreview?.previewUrl || null,
-      file_name: firstPreview?.name || null,
-      file_size: firstPreview?.size || null,
-      file_type: firstPreview?.type || null,
-      message_type: hasFiles
-        ? filesToSend.length > 1
-          ? "attachment"
-          : firstPreview?.isImage
-          ? "image"
-          : firstPreview?.isVideo
-          ? "video"
-          : "file"
-        : "text",
-      attachments: previewsToSend.map((p, idx) => ({
-        attachment_id: `temp-att-${idx}-${Date.now()}`,
-        file_url: p.previewUrl || "",
-        file_name: p.name,
-        file_size: p.size,
-        file_type: p.type,
-      })),
-      reply_to_message_id: replying?.message_id || null,
-      reply_to: replying || null,
-      created_at: new Date().toISOString(),
-    };
+    const optimisticMsg = !hasFiles
+      ? {
+          message_id: tempId,
+          role: "user",
+          sender_role: "customer",
+          content: text,
+          file_url: null,
+          file_name: null,
+          file_size: null,
+          file_type: null,
+          message_type: "text",
+          attachments: [],
+          reply_to_message_id: replying?.message_id || null,
+          reply_to: replying || null,
+          created_at: new Date().toISOString(),
+        }
+      : null;
 
     sendingRef.current = true;
     shouldScrollToBottomRef.current = true;
     isAtBottomRef.current = true;
     setShowScrollBottom(false);
-    setMessages((prev) => [...prev, optimisticMsg]);
+    if (optimisticMsg) {
+      setMessages((prev) => [...prev, optimisticMsg]);
+    }
     setMessage("");
     setReplyingTo(null);
     clearAllSelectedFiles();
@@ -1392,6 +1407,16 @@ function Chatbot() {
                 </div>
               ) : null;
 
+              const isSingleImage = Boolean(
+                fileUrl && messageType === "image" && (!attachmentsList || attachmentsList.length <= 1)
+              );
+              const showBubbleBody =
+                !isSingleImage ||
+                Boolean(textContent) ||
+                Boolean(msg.reply_to) ||
+                Boolean(msg.products?.length > 0) ||
+                Boolean(isStaff);
+
               return (
                 <div
                   id={`chatbot-msg-${msg.message_id}`}
@@ -1400,13 +1425,14 @@ function Chatbot() {
                     hasReactions ? " has-reactions" : ""
                   }`}
                 >
-                  {isCustomer && actionButtons}
                   {!isCustomer && (
                     <div className="bot-avatar">
                       <img src={BOT_AVATAR} alt="" />
                     </div>
                   )}
-                  <div className={`bubble ${isCustomer ? "user" : "bot"}${hasReactions ? " has-reactions" : ""}`}>
+                  <div className={`chatbot-msg-main ${isCustomer ? "user" : "bot"}`}>
+                    {actionButtons}
+
                     {/* Thanh chọn biểu cảm nổi bên trên tin nhắn */}
                     {activePickerMessageId === msg.message_id && (
                       <ReactionPicker
@@ -1422,6 +1448,28 @@ function Chatbot() {
                         onClose={() => setActivePickerMessageId(null)}
                       />
                     )}
+
+                    {/* Ảnh đơn hiển thị bên ngoài khung viền bong bóng, nằm phía trên tin nhắn */}
+                    {isSingleImage && (
+                      <div className="chatbot-external-media">
+                        <a
+                          href={fileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Bấm để xem ảnh đầy đủ"
+                        >
+                          <img
+                            src={fileUrl}
+                            alt={fileName || "Hình ảnh đính kèm"}
+                            className="chatbot-external-img"
+                            decoding="async"
+                          />
+                        </a>
+                      </div>
+                    )}
+
+                    {showBubbleBody && (
+                      <div className={`bubble ${isCustomer ? "user" : "bot"}${hasReactions ? " has-reactions" : ""}`}>
 
                     {/* Trích dẫn tin nhắn reply nếu có */}
                     {msg.reply_to && (
@@ -1552,26 +1600,9 @@ function Chatbot() {
                       </div>
                     ) : (
                       <>
-                        {/* 1. Tin nhắn hình ảnh */}
-                        {fileUrl && messageType === "image" && (
-                          <div className="chatbot-media-box">
-                            <a
-                              href={fileUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Bấm để xem ảnh đầy đủ"
-                            >
-                              <img
-                                src={fileUrl}
-                                alt={fileName || "Hình ảnh đính kèm"}
-                                className="chatbot-img-preview"
-                                loading="lazy"
-                              />
-                            </a>
-                            {textContent && (
-                              <div className="chatbot-media-caption">{textContent}</div>
-                            )}
-                          </div>
+                        {/* 1. Ảnh đơn đã tách ra ngoài bong bóng ở phía trên; nếu có caption thì hiện chữ trong bong bóng */}
+                        {isSingleImage && textContent && (
+                          <div className="bubble-content">{textContent}</div>
                         )}
 
                         {/* 2. Tin nhắn video */}
@@ -1675,19 +1706,36 @@ function Chatbot() {
                         ))}
                       </div>
                     )}
-                    {/* Huy hiệu tổng hợp cảm xúc gắn ở chân tin nhắn (như ảnh mẫu) */}
-                    {hasReactions && (
-                      <ReactionBadge
-                        messageId={msg.message_id}
-                        reactions={msg.reactions}
-                        summary={msg.reaction_summary}
-                        currentAccountId={currentAccountId}
-                        own={isCustomer}
-                        onClick={() => setDetailModalMessageId(msg.message_id)}
-                      />
+                        {/* Huy hiệu tổng hợp cảm xúc gắn ở chân tin nhắn (như ảnh mẫu) */}
+                        {hasReactions && (
+                          <ReactionBadge
+                            messageId={msg.message_id}
+                            reactions={msg.reactions}
+                            summary={msg.reaction_summary}
+                            currentAccountId={currentAccountId}
+                            own={isCustomer}
+                            onClick={() => setDetailModalMessageId(msg.message_id)}
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {!showBubbleBody && (
+                      <div className={`chatbot-external-footer ${isCustomer ? "user" : "bot"}`}>
+                        {timeString && <span className="chatbot-external-time">{timeString}</span>}
+                        {hasReactions && (
+                          <ReactionBadge
+                            messageId={msg.message_id}
+                            reactions={msg.reactions}
+                            summary={msg.reaction_summary}
+                            currentAccountId={currentAccountId}
+                            own={isCustomer}
+                            onClick={() => setDetailModalMessageId(msg.message_id)}
+                          />
+                        )}
+                      </div>
                     )}
                   </div>
-                  {!isCustomer && actionButtons}
                 </div>
               );
             })}
