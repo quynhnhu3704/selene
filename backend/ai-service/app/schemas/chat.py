@@ -52,6 +52,7 @@ class ChatResponseData(BaseModel):
     products: list[RetrievedItem] = Field(default_factory=list)
     source: str
     context_injected: bool = False
+    quick_replies: list[str] = Field(default_factory=list)
 
 
 class ChatResponse(BaseModel):

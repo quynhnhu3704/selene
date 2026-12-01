@@ -9,7 +9,7 @@ from supabase import Client, create_client
 from app.clients.embedding_client import EmbeddingClient
 from app.clients.qdrant_client import QdrantStoreClient
 from app.core.config import settings
-from app.schemas.context import PipelineContext, RetrievedItem
+from app.schemas.context import PipelineContext, RetrievedItem, UserPreferenceProfile
 from app.workers.base import BaseWorker
 
 logger = logging.getLogger(__name__)
@@ -124,6 +124,80 @@ def _rrf_merge(
     return results
 
 
+def _personalize_rerank(
+    hits: list[dict[str, Any]],
+    prefs: UserPreferenceProfile,
+    explicit_override_traits: dict[str, list[str]],
+    conversation_intent: str,
+) -> list[dict[str, Any]]:
+    """Boost hits matching user preferences and demote avoided traits unless explicitly requested."""
+    if (
+        not hits
+        or conversation_intent not in ("new_search", "alternative")
+        or prefs.confidence_level not in ("medium", "high")
+    ):
+        return hits
+
+    explicit_lengths = set(explicit_override_traits.get("lengths") or [])
+    explicit_fits = set(explicit_override_traits.get("fits") or [])
+    pref_categories_cf = [c.casefold() for c in prefs.preferred_categories if c]
+    pref_colors_cf = {c.casefold() for c in prefs.preferred_colors if c}
+    pref_styles = set(prefs.preferred_styles)
+    pref_lengths = set(prefs.preferred_lengths)
+    pref_fits = set(prefs.preferred_fits)
+    avoided_lengths = set(prefs.avoided_traits.get("lengths") or []) - explicit_lengths
+    avoided_fits = set(prefs.avoided_traits.get("fits") or []) - explicit_fits
+
+    rescored: list[tuple[float, int, dict[str, Any]]] = []
+    for idx, hit in enumerate(hits):
+        payload = hit.get("payload") or {}
+        base_score = float(hit.get("score", 0.0))
+        delta = 0.0
+
+        item_length = str(payload.get("length") or "").strip()
+        item_fit = str(payload.get("fit") or "").strip()
+        item_styles = set(payload.get("styles") or [])
+        item_cat = str(payload.get("category_name") or payload.get("category") or "").casefold()
+        item_colors = {str(c).strip().casefold() for c in (payload.get("colors") or []) if c}
+
+        if item_length and not explicit_lengths:
+            if item_length in pref_lengths:
+                delta += 0.18
+            elif item_length in avoided_lengths:
+                delta -= 0.35
+
+        if item_fit and not explicit_fits:
+            if item_fit in pref_fits:
+                delta += 0.15
+            elif item_fit in avoided_fits:
+                delta -= 0.25
+
+        if pref_styles and item_styles.intersection(pref_styles):
+            delta += 0.15
+
+        if item_cat and any(cat in item_cat or item_cat in cat for cat in pref_categories_cf):
+            delta += 0.12
+
+        if pref_colors_cf and item_colors.intersection(pref_colors_cf):
+            delta += 0.10
+
+        price = payload.get("discount_price") or payload.get("price") or payload.get("original_price")
+        if prefs.price_range and price is not None:
+            try:
+                p_val = float(price)
+                if prefs.price_range["min"] <= p_val <= prefs.price_range["max"]:
+                    delta += 0.10
+            except (TypeError, ValueError):
+                pass
+
+        adjusted = dict(hit)
+        adjusted["score"] = max(0.0, base_score + delta)
+        rescored.append((adjusted["score"], -idx, adjusted))
+
+    rescored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+    return [entry[2] for entry in rescored]
+
+
 class RetrievalWorker(BaseWorker):
     """Embeds expanded queries in parallel, searches Qdrant, and merges via RRF."""
 
@@ -203,7 +277,11 @@ class RetrievalWorker(BaseWorker):
             search_queries, task="retrieval.query"
         )
 
-        per_query_limit = max(context.top_k, 5)
+        personalize_active = (
+            context.conversation_intent in ("new_search", "alternative")
+            and context.user_preferences.confidence_level in ("medium", "high")
+        )
+        per_query_limit = max(context.top_k * 2 if personalize_active else context.top_k, 10 if personalize_active else 5)
         ranked_lists = await asyncio.gather(
             *(
                 asyncio.to_thread(
@@ -215,11 +293,19 @@ class RetrievalWorker(BaseWorker):
             )
         )
 
+        rrf_limit = per_query_limit if personalize_active else max(context.top_k, 5)
         rrf_hits = (
-            _rrf_merge(ranked_lists, top_k=max(context.top_k, 5), rrf_k=settings.rrf_k)
+            _rrf_merge(ranked_lists, top_k=rrf_limit, rrf_k=settings.rrf_k)
             if len(ranked_lists) > 1
-            else ranked_lists[0][: max(context.top_k, 5)]
+            else ranked_lists[0][:rrf_limit]
         )
+        if personalize_active:
+            rrf_hits = _personalize_rerank(
+                rrf_hits,
+                context.user_preferences,
+                context.explicit_override_traits,
+                context.conversation_intent,
+            )
 
         pinned_hits: list[dict[str, Any]] = []
         pinned_keys: set[str] = set()

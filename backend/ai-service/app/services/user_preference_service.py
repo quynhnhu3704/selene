@@ -257,6 +257,7 @@ class UserPreferenceService:
         user_id: str | None = None,
         guest_context: dict[str, Any] | None = None,
         existing_memory: str | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> UserPreferenceProfile:
         guest = guest_context or {}
 
@@ -418,6 +419,38 @@ class UserPreferenceService:
             if _MATERIAL_HINT_RE.search(memory_text):
                 has_material_signal = True
 
+        # 5. Current-session user messages (weight = 2.5 so answers in Hướng 2 take effect immediately)
+        session_user_texts = [
+            str(item.get("text") or "").strip()
+            for item in (history or [])
+            if item.get("role") == "user" and str(item.get("text") or "").strip()
+        ]
+        if session_user_texts:
+            session_combined = " ".join(session_user_texts)
+            before_count = (
+                len(category_scores)
+                + len(style_scores)
+                + len(length_scores)
+                + len(fit_scores)
+                + len(color_scores)
+            )
+            self._score_text(
+                session_combined, 2.5, category_scores, style_scores, length_scores, fit_scores, color_scores
+            )
+            if _OCCASION_HINT_RE.search(session_combined):
+                has_occasion_signal = True
+            if _MATERIAL_HINT_RE.search(session_combined):
+                has_material_signal = True
+            after_count = (
+                len(category_scores)
+                + len(style_scores)
+                + len(length_scores)
+                + len(fit_scores)
+                + len(color_scores)
+            )
+            if after_count > before_count or has_occasion_signal or has_material_signal:
+                sources_used.append("session")
+
         preferred_categories = _top_keys(category_scores, limit=3, min_score=1.5)
         preferred_styles = _top_keys(style_scores, limit=3, min_score=1.5)
         preferred_lengths = _top_keys(length_scores, limit=2, min_score=1.5)
@@ -530,3 +563,31 @@ class UserPreferenceService:
             signal_summary="; ".join(summary_parts),
             data_sources_used=sources_used,
         )
+
+    def extract_preference_note(self, message: str) -> str:
+        """Extract concise long-term preference note from a single user message for immediate memory update."""
+        text = (message or "").strip()
+        if not text:
+            return ""
+        cat_s: dict[str, float] = defaultdict(float)
+        sty_s: dict[str, float] = defaultdict(float)
+        len_s: dict[str, float] = defaultdict(float)
+        fit_s: dict[str, float] = defaultdict(float)
+        col_s: dict[str, float] = defaultdict(float)
+        self._score_text(text, 2.0, cat_s, sty_s, len_s, fit_s, col_s)
+
+        parts: list[str] = []
+        if sty_s:
+            parts.append(f"phong cách {', '.join(sty_s.keys())}")
+        if len_s:
+            parts.append(f"độ dài {', '.join(len_s.keys())}")
+        if fit_s:
+            parts.append(f"phom {', '.join(fit_s.keys())}")
+        if col_s:
+            parts.append(f"màu {', '.join(col_s.keys())}")
+        if _OCCASION_HINT_RE.search(text):
+            parts.append(f"dịp mặc: {text[:120]}")
+        elif _MATERIAL_HINT_RE.search(text):
+            parts.append(f"chất liệu: {text[:120]}")
+
+        return "; ".join(parts)

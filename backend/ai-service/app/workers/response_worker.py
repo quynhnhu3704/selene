@@ -4,13 +4,47 @@ import logging
 from app.clients.llm_client import LLMClient
 from app.core.config import settings
 from app.core.prompts import CHAT_SYSTEM_PROMPT
-from app.schemas.context import PipelineContext
+from app.schemas.context import PipelineContext, UserPreferenceProfile
 from app.workers.base import BaseWorker
 
 logger = logging.getLogger(__name__)
 
+_QUICK_REPLY_OPTIONS: dict[str, list[str]] = {
+    "occasion": ["Đi làm / Công sở", "Đi chơi / Cafe", "Dự tiệc", "Du lịch / Đi biển"],
+    "style": ["Năng động trẻ trung", "Thanh lịch tối giản", "Nữ tính dịu dàng", "Cá tính"],
+    "fit_length": ["Váy / Áo dáng ngắn", "Dáng midi / dài", "Phom ôm tôn dáng", "Phom suông / xòe"],
+    "color": ["Tông sáng / Pastel", "Tông tối / Trung tính", "Họa tiết nổi bật"],
+    "material": ["Chất thoáng mát (voan, cotton)", "Chất đứng phom (tweed, kaki)"],
+    "budget": ["Dưới 500k", "500k - 1 triệu", "Trên 1 triệu"],
+}
+
+
+def _build_quick_replies(
+    prefs: UserPreferenceProfile,
+    is_vague_query: bool,
+    conversation_intent: str,
+) -> list[str]:
+    if conversation_intent == "compare":
+        return []
+    if prefs.confidence_level not in ("empty", "low") and not is_vague_query:
+        return []
+
+    dims = prefs.missing_dimensions or ["occasion", "style", "fit_length", "color"]
+    chips: list[str] = []
+    for dim in dims[:2]:
+        for option in _QUICK_REPLY_OPTIONS.get(dim, [])[:2]:
+            if option not in chips:
+                chips.append(option)
+    return chips[:4]
+
 
 def _format_fallback_reply(context: PipelineContext) -> str:
+    if context.user_preferences.confidence_level in ("empty", "low") and context.is_vague_query:
+        return (
+            "Selene rất sẵn lòng tư vấn trang phục phù hợp nhất cho bạn! "
+            "Bạn cho mình biết thêm bạn mặc dịp nào (đi làm, đi chơi, dự tiệc) và thích phong cách năng động hay thanh lịch, tông màu sáng hay tối nhé?"
+        )
+
     if not context.retrieved_items:
         return (
             "Selene chưa tìm thấy sản phẩm phù hợp trong dữ liệu Qdrant. "
@@ -28,12 +62,24 @@ def _format_fallback_reply(context: PipelineContext) -> str:
 
 
 class ResponseWorker(BaseWorker):
-    """Generates the final user-facing answer using LLM and Qdrant context."""
+    """Generates the final user-facing answer using LLM, Qdrant context, and personalization mode."""
 
     def __init__(self, llm_client: LLMClient) -> None:
         self.llm_client = llm_client
 
     async def run(self, context: PipelineContext) -> PipelineContext:
+        prefs = context.user_preferences
+        personalization_mode = (
+            "personalized"
+            if prefs.confidence_level in ("medium", "high")
+            else "cold_start"
+        )
+        context.quick_replies = _build_quick_replies(
+            prefs,
+            context.is_vague_query,
+            context.conversation_intent,
+        )
+
         if not self.llm_client.is_configured():
             context.reply = _format_fallback_reply(context)
             context.source = "qdrant-fallback"
@@ -58,6 +104,9 @@ class ResponseWorker(BaseWorker):
                 "price": item.discount_price or item.original_price,
                 "sizes": item.payload.get("sizes"),
                 "colors": item.payload.get("colors"),
+                "length": item.payload.get("length"),
+                "fit": item.payload.get("fit"),
+                "styles": item.payload.get("styles"),
                 "in_stock": item.payload.get("in_stock"),
                 "is_active_in_conversation": _is_active_item(item),
                 "description": (
@@ -73,6 +122,9 @@ class ResponseWorker(BaseWorker):
             {
                 "question": context.original_message,
                 "conversation_intent": context.conversation_intent,
+                "personalization_mode": personalization_mode,
+                "is_vague_query": context.is_vague_query,
+                "missing_dimensions": prefs.missing_dimensions,
                 "active_products_in_conversation": context.active_product_names,
                 "rewritten_query": context.rewritten_query,
                 "rewritten_queries": context.rewritten_queries,
@@ -112,7 +164,14 @@ class ResponseWorker(BaseWorker):
                 "để gợi ý đầy đủ 5 sản phẩm giống nhất hoặc tương tự nhất đang có tại Selene (nếu `qdrant_results` có đủ 5 mẫu; "
                 "nếu ít hơn thì gợi ý hết)."
             )
-        if context.user_memory:
+
+        if prefs.signal_summary:
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "Hồ sơ sở thích khách hàng (dùng để cá nhân hóa tự nhiên, không tự bịa thêm và không nói lộ liễu kiểu soi lịch sử):\n"
+                f"{prefs.signal_summary}"
+            )
+        elif context.user_memory:
             system_prompt = (
                 f"{system_prompt}\n\n"
                 "Ngữ cảnh khách hàng từ các cuộc trò chuyện trước "

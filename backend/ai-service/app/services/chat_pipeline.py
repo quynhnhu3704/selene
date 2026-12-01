@@ -69,6 +69,7 @@ class ChatPipeline:
                 user_id=request.user_id,
                 guest_context=context.guest_context,
                 existing_memory=context.user_memory,
+                history=context.history,
             )
 
         context = await self.rewrite_worker.run(context)
@@ -93,6 +94,26 @@ class ChatPipeline:
                     account_id=request.user_id,
                 )
 
+        if (
+            self.memory_client
+            and self.memory_client.is_configured()
+            and self.user_preference_service
+            and request.user_id
+            and message_text
+        ):
+            new_note = self.user_preference_service.extract_preference_note(message_text)
+            if new_note:
+                existing = (context.user_memory or "").strip()
+                if not existing:
+                    existing = await self.memory_client.get_user_memory(request.user_id)
+                if new_note.casefold() not in existing.casefold():
+                    merged_memory = f"{existing}\nSở thích mới: {new_note}".strip()
+                    await self.memory_client.upsert_user_memory(
+                        account_id=request.user_id,
+                        summary_text=merged_memory[:1500],
+                        last_summarized_conversation_id=request.session_id,
+                    )
+
         return ChatResponseData(
             reply=context.reply,
             rewritten_query=context.rewritten_query,
@@ -100,4 +121,5 @@ class ChatPipeline:
             products=context.retrieved_items,
             source=context.source,
             context_injected=context.context_injected,
+            quick_replies=context.quick_replies,
         )

@@ -6,6 +6,7 @@ from app.clients.llm_client import LLMClient
 from app.core.config import settings
 from app.core.prompts import REWRITE_SYSTEM_PROMPT
 from app.schemas.context import PipelineContext
+from app.services.user_preference_service import _FIT_RULES, _LENGTH_RULES
 from app.workers.base import BaseWorker
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,22 @@ _COMPARE_HINT_PATTERN = re.compile(
     r"(?:so\s*sánh|nên\s+(?:chọn|mặc)\s+(?:bộ|mẫu|cái|màu|váy|áo|đầm)\s*nào|(?:bộ|mẫu|cái|màu)\s+nào\s+(?:hợp|đẹp|tốt|ổn)\s*hơn|chọn\s+giúp|giữa\s+.+\s+(?:và|với|hay)\s+)",
     re.IGNORECASE,
 )
+_VAGUE_QUERY_PATTERN = re.compile(
+    r"(?:tư\s*vấn\s*(?:cho\s*mình|giúp\s*mình)?\s*(?:bộ\s*)?(?:đồ|trang\s*phục)?|hôm\s*nay\s*mặc\s*gì|shop\s*có\s*(?:đồ|mẫu)\s*gì|gợi\s*ý\s*(?:cho\s*mình|giúp\s*mình)?\s*(?:vài\s*mẫu|đồ)?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _extract_explicit_traits(text: str) -> dict[str, list[str]]:
+    lowered = (text or "").casefold()
+    lengths = [label for pattern, label in _LENGTH_RULES if re.search(pattern, lowered)]
+    fits = [label for pattern, label in _FIT_RULES if re.search(pattern, lowered)]
+    traits: dict[str, list[str]] = {}
+    if lengths:
+        traits["lengths"] = list(dict.fromkeys(lengths))
+    if fits:
+        traits["fits"] = list(dict.fromkeys(fits))
+    return traits
 
 
 def _dedupe_preserve_order(items: list[str], limit: int) -> list[str]:
@@ -61,11 +78,11 @@ def _parse_rewrite_output(
     raw: str,
     fallback_query: str,
     max_queries: int,
-) -> tuple[str, list[str], list[str]]:
-    """Parse structured JSON {intent, active_products, queries} or legacy query list."""
+) -> tuple[str, bool, list[str], list[str]]:
+    """Parse structured JSON {intent, is_vague, active_products, queries} or legacy query list."""
     text = raw.strip()
     if not text:
-        return "new_search", [], [fallback_query]
+        return "new_search", False, [], [fallback_query]
 
     cleaned_json = re.sub(
         r"^```(?:json)?\s*|\s*```$",
@@ -81,6 +98,7 @@ def _parse_rewrite_output(
             if isinstance(parsed, dict):
                 raw_intent = str(parsed.get("intent") or "").strip().lower()
                 intent = raw_intent if raw_intent in _VALID_INTENTS else "new_search"
+                is_vague = bool(parsed.get("is_vague", False))
                 raw_active = parsed.get("active_products")
                 active_products = (
                     _dedupe_preserve_order([str(x) for x in raw_active if str(x).strip()], 2)
@@ -93,7 +111,7 @@ def _parse_rewrite_output(
                     if isinstance(raw_queries, list)
                     else []
                 )
-                return intent, active_products, queries or [fallback_query]
+                return intent, is_vague, active_products, queries or [fallback_query]
         except json.JSONDecodeError:
             pass
 
@@ -114,7 +132,7 @@ def _parse_rewrite_output(
                 candidates.append(item)
 
     queries = _dedupe_preserve_order(candidates, max_queries) or [fallback_query]
-    return "new_search", [], queries
+    return "new_search", False, [], queries
 
 
 class RewriteWorker(BaseWorker):
@@ -125,13 +143,16 @@ class RewriteWorker(BaseWorker):
 
     async def run(self, context: PipelineContext) -> PipelineContext:
         cleaned = " ".join(context.original_message.split())
+        context.explicit_override_traits = _extract_explicit_traits(cleaned)
         if not cleaned:
             context.rewritten_query = ""
             context.rewritten_queries = []
             context.conversation_intent = "new_search"
             context.active_product_names = []
+            context.is_vague_query = False
             return context
 
+        heuristic_vague = bool(_VAGUE_QUERY_PATTERN.search(cleaned))
         fallback_active = (
             _extract_recent_products_from_history(context.history)
             if _FOLLOWUP_HINT_PATTERN.search(cleaned)
@@ -141,8 +162,28 @@ class RewriteWorker(BaseWorker):
         if not self.llm_client.is_configured():
             context.conversation_intent = "followup" if fallback_active else "new_search"
             context.active_product_names = fallback_active
+            context.is_vague_query = heuristic_vague
+            fallback_queries = [*fallback_active, cleaned]
+            prefs = context.user_preferences
+            if (
+                not fallback_active
+                and prefs.confidence_level in ("medium", "high")
+                and heuristic_vague
+                and prefs.preferred_categories
+            ):
+                pref_hint = " ".join(
+                    part
+                    for part in (
+                        prefs.preferred_categories[0],
+                        prefs.preferred_lengths[0] if prefs.preferred_lengths else "",
+                        prefs.preferred_fits[0] if prefs.preferred_fits else "",
+                    )
+                    if part
+                )
+                if pref_hint:
+                    fallback_queries.append(pref_hint)
             context.rewritten_queries = _dedupe_preserve_order(
-                [*fallback_active, cleaned], max(1, settings.rewrite_query_count)
+                fallback_queries, max(1, settings.rewrite_query_count)
             )
             context.rewritten_query = context.rewritten_queries[0]
             return context
@@ -154,6 +195,13 @@ class RewriteWorker(BaseWorker):
         prompt_parts = []
         if history_lines:
             prompt_parts.append(f"Lịch sử hội thoại gần đây:\n{history_lines}")
+        prefs = context.user_preferences
+        if prefs.confidence_level in ("medium", "high") and prefs.signal_summary:
+            prompt_parts.append(
+                "Hồ sơ sở thích khách hàng (chỉ lồng ghép khi câu hỏi chung chung; "
+                "nếu Câu hỏi hiện tại chỉ định tiêu chí khác thì ưu tiên Câu hỏi hiện tại):\n"
+                f"{prefs.signal_summary}"
+            )
         prompt_parts.append(f"Câu hỏi hiện tại: {cleaned}")
         prompt = "\n\n".join(prompt_parts)
 
@@ -167,12 +215,13 @@ class RewriteWorker(BaseWorker):
                 max_tokens=320,
                 images=context.images or None,
             )
-            intent, active_products, queries = _parse_rewrite_output(
+            intent, is_vague, active_products, queries = _parse_rewrite_output(
                 rewritten or "", cleaned, query_count
             )
         except Exception as exc:
             logger.warning("RewriteWorker fallback to original query: %s", exc)
             intent = "followup" if fallback_active else "new_search"
+            is_vague = heuristic_vague
             active_products = fallback_active
             queries = [cleaned]
 
@@ -188,6 +237,7 @@ class RewriteWorker(BaseWorker):
 
         if intent == "compare":
             context.conversation_intent = "compare"
+            context.is_vague_query = False
             context.active_product_names = []
             context.rewritten_queries = []
             context.rewritten_query = ""
@@ -199,6 +249,7 @@ class RewriteWorker(BaseWorker):
                 queries = _dedupe_preserve_order([primary_product, *queries], query_count)
 
         context.conversation_intent = intent
+        context.is_vague_query = is_vague or heuristic_vague
         context.active_product_names = active_products
         context.rewritten_queries = queries
         context.rewritten_query = queries[0]
