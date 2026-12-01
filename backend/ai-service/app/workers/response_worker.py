@@ -306,6 +306,25 @@ def _build_contextual_quick_replies(
 
 
 def _format_fallback_reply(context: PipelineContext) -> str:
+    if context.category_exhausted and context.active_category_label:
+        cat_lower = context.active_category_label.lower()
+        alt_suggestions = [
+            label
+            for key, label in (
+                ("set_bo", "set bộ"),
+                ("dam", "váy đầm"),
+                ("ao", "áo sơ mi"),
+                ("chan_vay", "chân váy"),
+            )
+            if key != context.active_category
+        ][:3]
+        alt_text = ", ".join(alt_suggestions[:-1]) + f" hoặc {alt_suggestions[-1]}"
+        return (
+            f"Hiện tại Selene đã giới thiệu hết các mẫu {cat_lower} đang có sẵn rồi ạ. "
+            f"Bạn có muốn xem chi tiết hơn một mẫu ở trên, "
+            f"hay chuyển sang dòng sản phẩm khác như {alt_text} không ạ?"
+        )
+
     if context.user_preferences.confidence_level in ("empty", "low") and context.is_vague_query:
         return (
             "Selene rất sẵn lòng tư vấn trang phục phù hợp nhất cho bạn! "
@@ -389,6 +408,9 @@ class ResponseWorker(BaseWorker):
             {
                 "question": context.original_message,
                 "conversation_intent": context.conversation_intent,
+                "active_category": context.active_category_label or None,
+                "category_exhausted": context.category_exhausted,
+                "excluded_products": context.excluded_product_names,
                 "personalization_mode": personalization_mode,
                 "is_vague_query": context.is_vague_query,
                 "missing_dimensions": prefs.missing_dimensions,
@@ -430,6 +452,28 @@ class ResponseWorker(BaseWorker):
                 "Hãy nhận xét ngắn gọn kiểu dáng, màu sắc của trang phục trong ảnh và đối chiếu với `qdrant_results` "
                 "để gợi ý đầy đủ 5 sản phẩm giống nhất hoặc tương tự nhất đang có tại Selene (nếu `qdrant_results` có đủ 5 mẫu; "
                 "nếu ít hơn thì gợi ý hết)."
+            )
+        elif context.category_exhausted and context.active_category_label:
+            cat_lower = context.active_category_label.lower()
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                f"LƯU Ý NGỮ CẢNH BẮT BUỘC: Khách hàng vừa hỏi xem thêm mẫu {cat_lower} khác, "
+                f"nhưng hiện tại Selene KHÔNG còn thêm mẫu {cat_lower} nào khác ngoài các mẫu đã giới thiệu ở lượt trước. "
+                f"Hãy nói rõ ràng, thân thiện rằng hiện shop chỉ có các mẫu {cat_lower} ở trên thôi, "
+                f"TUYỆT ĐỐI KHÔNG tự ý liệt kê loại sản phẩm khác (như set bộ/váy/áo khác) như thể đó là {cat_lower}, "
+                f"rồi khéo léo hỏi khách có muốn xem kỹ hơn một mẫu {cat_lower} ở trên hay muốn đổi sang tham khảo dòng sản phẩm khác không."
+            )
+        elif (
+            context.conversation_intent == "alternative"
+            and context.active_category_label
+            and context.retrieved_items
+        ):
+            cat_lower = context.active_category_label.lower()
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                f"LƯU Ý NGỮ CẢNH BẮT BUỘC: Khách hàng đang muốn xem các mẫu {cat_lower} khác nối tiếp lượt trước. "
+                f"Hãy mở đầu nối mạch đúng loại trang phục (vd: 'Selene gợi ý thêm cho bạn một số mẫu {cat_lower} khác:') "
+                f"và CHỈ giới thiệu các mẫu có trong `qdrant_results`, KHÔNG lặp lại các mẫu trong `excluded_products`."
             )
 
         if prefs.signal_summary:

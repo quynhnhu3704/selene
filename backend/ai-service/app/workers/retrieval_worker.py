@@ -11,6 +11,7 @@ from app.clients.qdrant_client import QdrantStoreClient
 from app.core.config import settings
 from app.schemas.context import PipelineContext, RetrievedItem, UserPreferenceProfile
 from app.workers.base import BaseWorker
+from app.workers.rewrite_worker import extract_primary_category
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,30 @@ def _matches_active_name(hit: dict[str, Any], active_names: list[str]) -> bool:
     return False
 
 
+def _matches_category(hit: dict[str, Any], target_category: str) -> bool:
+    """Check whether a Qdrant hit belongs to the target canonical category key."""
+    if not target_category:
+        return True
+    payload = hit.get("payload") or {}
+    allowed = {"quan_dai", "quan_short"} if target_category == "quan_dai" else {target_category}
+
+    product_name = str(
+        payload.get("product_name") or payload.get("name") or payload.get("title") or ""
+    )
+    cat_name = str(payload.get("category_name") or payload.get("category") or "")
+    name_key, _ = extract_primary_category(product_name)
+    if name_key:
+        return name_key in allowed
+    cat_key, _ = extract_primary_category(cat_name)
+    if cat_key:
+        return cat_key in allowed
+
+    product_type = str(payload.get("product_type") or "").strip().lower()
+    if product_type and product_type != "khac":
+        return product_type in allowed
+    return False
+
+
 def _rrf_merge(
     ranked_lists: list[list[dict[str, Any]]],
     top_k: int,
@@ -129,6 +154,7 @@ def _personalize_rerank(
     prefs: UserPreferenceProfile,
     explicit_override_traits: dict[str, list[str]],
     conversation_intent: str,
+    active_category: str = "",
 ) -> list[dict[str, Any]]:
     """Boost hits matching user preferences and demote avoided traits unless explicitly requested."""
     if (
@@ -175,7 +201,14 @@ def _personalize_rerank(
         if pref_styles and item_styles.intersection(pref_styles):
             delta += 0.15
 
-        if item_cat and any(cat in item_cat or item_cat in cat for cat in pref_categories_cf):
+        if active_category:
+            # Khi hội thoại đang bám sát một loại sản phẩm cụ thể (vd: Áo khoác),
+            # không để sở thích danh mục cũ (vd: Set bộ) kéo sản phẩm lệch loại lên trên.
+            if _matches_category(hit, active_category):
+                delta += 0.15
+            else:
+                delta -= 0.20
+        elif item_cat and any(cat in item_cat or item_cat in cat for cat in pref_categories_cf):
             delta += 0.12
 
         if pref_colors_cf and item_colors.intersection(pref_colors_cf):
@@ -285,11 +318,22 @@ class RetrievalWorker(BaseWorker):
             context.matched = False
             return context
 
+        context.category_exhausted = False
         personalize_active = (
             context.conversation_intent in ("new_search", "alternative")
             and context.user_preferences.confidence_level in ("medium", "high")
         )
-        per_query_limit = max(context.top_k * 2 if personalize_active else context.top_k, 10 if personalize_active else 5)
+        need_wider_pool = (
+            context.conversation_intent == "alternative"
+            or bool(context.active_category)
+        )
+        if need_wider_pool:
+            per_query_limit = max(context.top_k * 4, 20)
+        else:
+            per_query_limit = max(
+                context.top_k * 2 if personalize_active else context.top_k,
+                10 if personalize_active else 5,
+            )
         ranked_lists = await asyncio.gather(
             *(
                 asyncio.to_thread(
@@ -301,7 +345,11 @@ class RetrievalWorker(BaseWorker):
             )
         )
 
-        rrf_limit = per_query_limit if personalize_active else max(context.top_k, 5)
+        rrf_limit = (
+            per_query_limit
+            if (personalize_active or need_wider_pool)
+            else max(context.top_k, 5)
+        )
         rrf_hits = (
             _rrf_merge(ranked_lists, top_k=rrf_limit, rrf_k=settings.rrf_k)
             if len(ranked_lists) > 1
@@ -313,6 +361,7 @@ class RetrievalWorker(BaseWorker):
                 context.user_preferences,
                 context.explicit_override_traits,
                 context.conversation_intent,
+                active_category=context.active_category,
             )
 
         pinned_hits: list[dict[str, Any]] = []
@@ -333,9 +382,34 @@ class RetrievalWorker(BaseWorker):
             remaining_hits = [h for h in rrf_hits if _hit_dedup_key(h) not in pinned_keys]
             final_limit = max(context.top_k, len(pinned_hits) + 1)
             hits = (pinned_hits + remaining_hits)[:final_limit]
+        elif context.conversation_intent == "alternative":
+            context.active_product_ids = []
+            excluded = context.excluded_product_names or context.active_product_names
+            fresh_hits = (
+                [h for h in rrf_hits if not _matches_active_name(h, excluded)]
+                if excluded
+                else list(rrf_hits)
+            )
+            if context.active_category:
+                same_cat_fresh = [
+                    h for h in fresh_hits if _matches_category(h, context.active_category)
+                ]
+                if same_cat_fresh:
+                    hits = same_cat_fresh[: context.top_k]
+                else:
+                    context.category_exhausted = True
+                    hits = []
+            else:
+                hits = (fresh_hits or rrf_hits)[: context.top_k]
         else:
             context.active_product_ids = []
-            hits = rrf_hits[: context.top_k]
+            if context.active_category:
+                same_cat_hits = [
+                    h for h in rrf_hits if _matches_category(h, context.active_category)
+                ]
+                hits = (same_cat_hits or rrf_hits)[: context.top_k]
+            else:
+                hits = rrf_hits[: context.top_k]
 
         items: list[RetrievedItem] = []
         for hit in hits:
