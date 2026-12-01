@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,27 @@ class RetrievedItem(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class UserPreferenceProfile(BaseModel):
+    """Structured user fashion preferences aggregated from profile, orders, wishlist, searches, and memory."""
+
+    gender: str = ""
+    age_group: str = ""
+    preferred_categories: list[str] = Field(default_factory=list)
+    preferred_styles: list[str] = Field(default_factory=list)
+    preferred_lengths: list[str] = Field(default_factory=list)
+    preferred_fits: list[str] = Field(default_factory=list)
+    preferred_colors: list[str] = Field(default_factory=list)
+    price_range: dict[str, float] | None = None
+    usual_sizes: list[str] = Field(default_factory=list)
+    avoided_traits: dict[str, list[str]] = Field(default_factory=dict)
+    confidence_level: Literal["empty", "low", "medium", "high"] = "empty"
+    missing_dimensions: list[str] = Field(
+        default_factory=lambda: ["occasion", "style", "fit_length", "color", "material", "budget"]
+    )
+    signal_summary: str = ""
+    data_sources_used: list[str] = Field(default_factory=list)
+
+
 class PipelineContext(BaseModel):
     """Shared state passed across pipeline workers."""
 
@@ -30,7 +51,9 @@ class PipelineContext(BaseModel):
     top_k: int = 5
     user_id: str | None = None
     session_id: str | None = None
+    guest_context: dict[str, Any] = Field(default_factory=dict)
     user_memory: str = ""
+    user_preferences: UserPreferenceProfile = Field(default_factory=UserPreferenceProfile)
     context_injected: bool = False
     conversation_intent: str = "new_search"
     active_product_names: list[str] = Field(default_factory=list)

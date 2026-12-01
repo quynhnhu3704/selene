@@ -1,6 +1,7 @@
 from app.clients.memory_client import MemoryClient
 from app.schemas.chat import ChatRequest, ChatResponseData
 from app.schemas.context import PipelineContext
+from app.services.user_preference_service import UserPreferenceService
 from app.workers.response_worker import ResponseWorker
 from app.workers.retrieval_worker import RetrievalWorker
 from app.workers.rewrite_worker import RewriteWorker
@@ -15,11 +16,13 @@ class ChatPipeline:
         retrieval_worker: RetrievalWorker,
         response_worker: ResponseWorker,
         memory_client: MemoryClient | None = None,
+        user_preference_service: UserPreferenceService | None = None,
     ) -> None:
         self.rewrite_worker = rewrite_worker
         self.retrieval_worker = retrieval_worker
         self.response_worker = response_worker
         self.memory_client = memory_client
+        self.user_preference_service = user_preference_service
 
     async def execute(self, request: ChatRequest) -> ChatResponseData:
         message_text = request.message.strip()
@@ -40,6 +43,7 @@ class ChatPipeline:
             top_k=request.top_k,
             user_id=request.user_id,
             session_id=request.session_id,
+            guest_context=request.guest_context.model_dump() if request.guest_context else {},
         )
 
         should_mark_injected = False
@@ -59,6 +63,13 @@ class ChatPipeline:
                 if summary:
                     context.user_memory = summary
                     context.context_injected = True
+
+        if self.user_preference_service:
+            context.user_preferences = await self.user_preference_service.build_preferences(
+                user_id=request.user_id,
+                guest_context=context.guest_context,
+                existing_memory=context.user_memory,
+            )
 
         context = await self.rewrite_worker.run(context)
         if context.conversation_intent != "compare":

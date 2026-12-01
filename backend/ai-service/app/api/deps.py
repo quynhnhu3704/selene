@@ -7,6 +7,7 @@ from app.clients.qdrant_client import QdrantStoreClient
 from app.core.config import settings
 from app.services.chat_pipeline import ChatPipeline
 from app.services.idle_scanner import IdleSessionScanner
+from app.services.user_preference_service import UserPreferenceService
 from app.workers.response_worker import ResponseWorker
 from app.workers.retrieval_worker import RetrievalWorker
 from app.workers.rewrite_worker import RewriteWorker
@@ -66,6 +67,11 @@ def get_idle_scanner() -> IdleSessionScanner:
 
 
 @lru_cache(maxsize=1)
+def get_user_preference_service() -> UserPreferenceService:
+    return UserPreferenceService(memory_client=get_memory_client())
+
+
+@lru_cache(maxsize=1)
 def get_chat_pipeline() -> ChatPipeline:
     qdrant_client = get_qdrant_client()
     embedding_client = get_embedding_client()
@@ -81,4 +87,5 @@ def get_chat_pipeline() -> ChatPipeline:
         ),
         response_worker=ResponseWorker(llm_client=llm_client),
         memory_client=memory_client,
+        user_preference_service=get_user_preference_service(),
     )

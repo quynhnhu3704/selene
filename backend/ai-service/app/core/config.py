@@ -48,12 +48,18 @@ class Settings(BaseSettings):
     openai_base_url: str = "https://api.openai.com/v1"
     ollama_base_url: str = "http://localhost:11434"
 
-    # Supabase (chat/memory) & Product Service enrichment
+    # Supabase (chat/memory) & cross-service enrichment
     supabase_url: str = ""
     supabase_key: str = ""
     product_service_url: str = "http://127.0.0.1:8002"
     product_supabase_url: str = ""
     product_supabase_key: str = ""
+    user_supabase_url: str = ""
+    user_supabase_key: str = ""
+    auth_supabase_url: str = ""
+    auth_supabase_key: str = ""
+    order_supabase_url: str = ""
+    order_supabase_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",

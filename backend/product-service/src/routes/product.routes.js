@@ -4,8 +4,6 @@ import * as productController from "../controllers/product.controller.js";
 import * as categoryController from "../controllers/category.controller.js";
 import * as brandController from "../controllers/brand.controller.js";
 import * as promotionController from "../controllers/promotion.controller.js";
-import * as wishlistController from "../controllers/wishlist.controller.js";
-import * as searchHistoryController from "../controllers/searchHistory.controller.js";
 import {
   verifyToken,
   verifyPermission,
@@ -29,31 +27,6 @@ router.get("/product-search", productController.handleSearchProductsByName);
 router.get(
   "/category-search",
   productController.handleSearchProductsByCategory,
-);
-
-// customer wishlist
-router.get("/wishlist", verifyToken, wishlistController.handleGetWishlist);
-router.post(
-  "/wishlist/toggle",
-  verifyToken,
-  wishlistController.handleToggleWishlist,
-);
-router.post(
-  "/wishlist/merge",
-  verifyToken,
-  wishlistController.handleMergeWishlist,
-);
-
-// customer search history
-router.get(
-  "/search-history",
-  verifyToken,
-  searchHistoryController.handleGetSearchHistory,
-);
-router.post(
-  "/search-history",
-  verifyToken,
-  searchHistoryController.handleSaveSearchHistory,
 );
 
 // admin

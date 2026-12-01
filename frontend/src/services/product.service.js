@@ -184,21 +184,21 @@ export const createAdminProduct = async (formData) => {
   return res.data;
 };
 
-// Wishlist cá nhân hóa (đồng bộ DB khi đã đăng nhập)
+// Wishlist cá nhân hóa (đồng bộ DB auth-service khi đã đăng nhập)
 export const getWishlistApi = async () => {
-  const res = await http.get("/products/wishlist");
+  const res = await http.get("/auth/wishlist");
   return res.data;
 };
 
 export const toggleWishlistApi = async (productId) => {
-  const res = await http.post("/products/wishlist/toggle", {
+  const res = await http.post("/auth/wishlist/toggle", {
     product_id: String(productId),
   });
   return res.data;
 };
 
 export const mergeWishlistApi = async (productIds = []) => {
-  const res = await http.post("/products/wishlist/merge", {
+  const res = await http.post("/auth/wishlist/merge", {
     product_ids: productIds.map(String),
   });
   return res.data;
@@ -256,7 +256,7 @@ export const saveSearchHistory = ({ keyword = "", filters = {} } = {}) => {
 
   if (isLoggedIn()) {
     http
-      .post("/products/search-history", {
+      .post("/auth/search-history", {
         keyword: cleanKeyword,
         filters: cleanFilters,
       })

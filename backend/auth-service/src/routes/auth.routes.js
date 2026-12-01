@@ -40,6 +40,8 @@ import {
   handleTogglePermissionStatus,
 } from "../controllers/permission.controller.js";
 import { handleToggleRoleStatus } from "../controllers/role.controller.js";
+import * as wishlistController from "../controllers/wishlist.controller.js";
+import * as searchHistoryController from "../controllers/searchHistory.controller.js";
 
 const router = express.Router();
 const requireOwner = (req, res, next) => {
@@ -211,6 +213,29 @@ router.get(
   verifyToken,
   verifyPermission("user:view"),
   handleGetAccounts,
+);
+
+// customer wishlist & search history
+router.get("/wishlist", verifyToken, wishlistController.handleGetWishlist);
+router.post(
+  "/wishlist/toggle",
+  verifyToken,
+  wishlistController.handleToggleWishlist,
+);
+router.post(
+  "/wishlist/merge",
+  verifyToken,
+  wishlistController.handleMergeWishlist,
+);
+router.get(
+  "/search-history",
+  verifyToken,
+  searchHistoryController.handleGetSearchHistory,
+);
+router.post(
+  "/search-history",
+  verifyToken,
+  searchHistoryController.handleSaveSearchHistory,
 );
 
 export default router;
