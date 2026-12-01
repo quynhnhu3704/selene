@@ -3,11 +3,13 @@ export const saveLogin = ({ accessToken, user, profile }) => {
   localStorage.setItem("accessToken", accessToken);
 
   localStorage.setItem("user", JSON.stringify(user || profile));
+  window.dispatchEvent(new Event("selene-auth-changed"));
 };
 
 export const logout = () => {
   localStorage.removeItem("accessToken");
   localStorage.removeItem("user");
+  window.dispatchEvent(new Event("selene-auth-changed"));
 };
 
 // THÊM

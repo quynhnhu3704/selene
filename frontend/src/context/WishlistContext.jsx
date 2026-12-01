@@ -1,4 +1,10 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { isLoggedIn } from "../utils/auth";
+import {
+  getWishlistApi,
+  mergeWishlistApi,
+  toggleWishlistApi,
+} from "../services/product.service";
 
 const WishlistContext = createContext();
 const STORAGE_KEY = "selene-wishlist";
@@ -25,11 +31,50 @@ export function WishlistProvider({ children }) {
     }
   }, [wishlist]);
 
+  const syncWishlistFromServer = useCallback(async () => {
+    if (!isLoggedIn()) return;
+
+    try {
+      const localItems = readWishlist();
+      const localIds = localItems.map((item) => item.product_id);
+      const res =
+        localIds.length > 0
+          ? await mergeWishlistApi(localIds)
+          : await getWishlistApi();
+
+      if (Array.isArray(res?.data)) {
+        setWishlist(res.data);
+      }
+    } catch (error) {
+      console.error("Không thể đồng bộ wishlist với máy chủ:", error?.message || error);
+    }
+  }, []);
+
+  useEffect(() => {
+    syncWishlistFromServer();
+
+    const handleAuthChanged = () => {
+      if (isLoggedIn()) {
+        syncWishlistFromServer();
+      } else {
+        setWishlist([]);
+      }
+    };
+
+    window.addEventListener("selene-auth-changed", handleAuthChanged);
+    return () => {
+      window.removeEventListener("selene-auth-changed", handleAuthChanged);
+    };
+  }, [syncWishlistFromServer]);
+
   const isFavorite = (id) =>
     wishlist.some((item) => item.product_id === String(id));
 
-  const toggleWishlist = (product) => {
+  const toggleWishlist = async (product) => {
     const id = String(product.product_id);
+    const snapshot = wishlist;
+    const exists = snapshot.some((item) => item.product_id === id);
+
     setWishlist((items) =>
       items.some((item) => item.product_id === id)
         ? items.filter((item) => item.product_id !== id)
@@ -45,6 +90,22 @@ export function WishlistProvider({ children }) {
             },
           ],
     );
+
+    if (!isLoggedIn()) return;
+
+    try {
+      await toggleWishlistApi(id);
+    } catch (error) {
+      console.error("Lỗi cập nhật wishlist trên máy chủ:", error?.message || error);
+      // Khôi phục lại trạng thái trước đó nếu đồng bộ server thất bại
+      setWishlist((current) =>
+        exists
+          ? current.some((item) => item.product_id === id)
+            ? current
+            : snapshot
+          : current.filter((item) => item.product_id !== id),
+      );
+    }
   };
 
   return (

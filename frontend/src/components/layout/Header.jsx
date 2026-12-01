@@ -11,7 +11,11 @@ import Swal from "sweetalert2";
 import { useWishlist } from "../../context/WishlistContext";
 import { useCart } from "../../context/CartContext";
 import { getUser } from "../../utils/auth";
-import { getProducts, getProductFilterOptions } from "../../services/product.service";
+import {
+  getProducts,
+  getProductFilterOptions,
+  saveSearchHistory,
+} from "../../services/product.service";
 import defaultImage from "../../assets/images/default-product.png";
 
 const HISTORY_LIMIT = 8;
@@ -109,6 +113,7 @@ export default function Header() {
 
   const saveSearch = (query) => {
     if (!query) return;
+    saveSearchHistory({ keyword: query });
     updateHistory(
       [
         query,

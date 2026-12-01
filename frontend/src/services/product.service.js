@@ -1,5 +1,6 @@
 // frontend/src/services/product.service.js
 import http from "./http";
+import { isLoggedIn } from "../utils/auth";
 
 export const getProducts = async (filters = {}, fallbackLimit = 12, { signal } = {}) => {
   const normalizedFilters =
@@ -181,4 +182,108 @@ export {
 export const createAdminProduct = async (formData) => {
   const res = await http.post("/products/manage/product/add", formData);
   return res.data;
+};
+
+// Wishlist cá nhân hóa (đồng bộ DB khi đã đăng nhập)
+export const getWishlistApi = async () => {
+  const res = await http.get("/products/wishlist");
+  return res.data;
+};
+
+export const toggleWishlistApi = async (productId) => {
+  const res = await http.post("/products/wishlist/toggle", {
+    product_id: String(productId),
+  });
+  return res.data;
+};
+
+export const mergeWishlistApi = async (productIds = []) => {
+  const res = await http.post("/products/wishlist/merge", {
+    product_ids: productIds.map(String),
+  });
+  return res.data;
+};
+
+// Lịch sử tìm kiếm & lọc sản phẩm (đồng bộ DB khi đã đăng nhập, lưu localStorage cho guest)
+const GUEST_SEARCH_HISTORY_KEY = "selene-search-history-guest";
+const GUEST_SEARCH_HISTORY_LIMIT = 20;
+let lastRecordedSearchSignature = "";
+
+function normalizeSearchFilters(rawFilters = {}) {
+  if (!rawFilters || typeof rawFilters !== "object" || Array.isArray(rawFilters)) {
+    return {};
+  }
+  const normalized = {};
+  for (const key of ["categories", "sizes", "colors"]) {
+    if (Array.isArray(rawFilters[key]) && rawFilters[key].length > 0) {
+      normalized[key] = rawFilters[key].map((v) => String(v).trim()).filter(Boolean);
+    }
+  }
+  if (rawFilters.minPrice !== null && rawFilters.minPrice !== undefined) {
+    normalized.minPrice = Number(rawFilters.minPrice);
+  }
+  if (rawFilters.maxPrice !== null && rawFilters.maxPrice !== undefined) {
+    normalized.maxPrice = Number(rawFilters.maxPrice);
+  }
+  return normalized;
+}
+
+export const getGuestSearchHistory = () => {
+  try {
+    const items = JSON.parse(localStorage.getItem(GUEST_SEARCH_HISTORY_KEY));
+    return Array.isArray(items) ? items : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveSearchHistory = ({ keyword = "", filters = {} } = {}) => {
+  const cleanKeyword = String(keyword || "").trim().slice(0, 200);
+  const cleanFilters = normalizeSearchFilters(filters);
+
+  if (!cleanKeyword && Object.keys(cleanFilters).length === 0) {
+    return;
+  }
+
+  const signature = JSON.stringify({
+    keyword: cleanKeyword.toLowerCase(),
+    filters: cleanFilters,
+  });
+  if (signature === lastRecordedSearchSignature) {
+    return;
+  }
+  lastRecordedSearchSignature = signature;
+
+  if (isLoggedIn()) {
+    http
+      .post("/products/search-history", {
+        keyword: cleanKeyword,
+        filters: cleanFilters,
+      })
+      .catch(() => {
+        // Không làm gián đoạn trải nghiệm tìm kiếm nếu ghi log thất bại.
+      });
+    return;
+  }
+
+  try {
+    const existing = getGuestSearchHistory().filter(
+      (item) =>
+        JSON.stringify({
+          keyword: String(item?.keyword || "").trim().toLowerCase(),
+          filters: item?.filters || {},
+        }) !== signature,
+    );
+    const next = [
+      {
+        keyword: cleanKeyword,
+        filters: cleanFilters,
+        created_at: new Date().toISOString(),
+      },
+      ...existing,
+    ].slice(0, GUEST_SEARCH_HISTORY_LIMIT);
+    localStorage.setItem(GUEST_SEARCH_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage.
+  }
 };

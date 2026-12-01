@@ -9,6 +9,7 @@ import Breadcrumb from "../../components/layout/Breadcrumb";
 import {
   getProductFilterOptions,
   getProducts,
+  saveSearchHistory,
 } from "../../services/product.service";
 import Pagination from "../../components/common/Pagination";
 import Loading from "../../components/common/Loading";
@@ -455,6 +456,27 @@ export default function ProductList() {
       try {
         setLoading(true);
         setProductError("");
+
+        if (
+          page === 1 &&
+          (searchQuery ||
+            filters.categories.length > 0 ||
+            filters.sizes.length > 0 ||
+            filters.colors.length > 0 ||
+            filters.minPrice !== null ||
+            filters.maxPrice !== null)
+        ) {
+          saveSearchHistory({
+            keyword: searchQuery,
+            filters: {
+              categories: filters.categories,
+              sizes: filters.sizes,
+              colors: filters.colors,
+              minPrice: filters.minPrice,
+              maxPrice: filters.maxPrice,
+            },
+          });
+        }
 
         const res = await getProducts({
           q: searchQuery,

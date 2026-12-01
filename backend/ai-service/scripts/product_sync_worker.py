@@ -78,6 +78,38 @@ def _materials(description: str) -> list[str]:
     return [label for pattern, label in labels if re.search(pattern, d)]
 
 
+def _length(name: str, description: str) -> str:
+    text = f"{name} {description}".casefold()
+    rules = [
+        (r"\bmidi\b|ngang\s+gối|qua\s+gối", "midi"),
+        (r"\bngắn\b|\bmini\b|trên\s+gối|croptop|crop\s*top|\bshort\b|\bsooc\b", "ngan"),
+        (r"\bdài\b|\bmaxi\b|chấm\s+gót", "dai"),
+    ]
+    return next((label for pattern, label in rules if re.search(pattern, text)), "")
+
+
+def _fit(name: str, description: str) -> str:
+    text = f"{name} {description}".casefold()
+    rules = [
+        (r"\bôm\b|\bbody\b|bodycon|\bbó\b|chiết\s+eo", "om"),
+        (r"\bxòe\b|chữ\s*a|\bbồng\b|xếp\s+ly|đuôi\s+cá", "xoe"),
+        (r"\bsuông\b|\brộng\b|oversize|babydoll|thoải\s+mái", "suong"),
+    ]
+    return next((label for pattern, label in rules if re.search(pattern, text)), "")
+
+
+def _styles(name: str, description: str) -> list[str]:
+    text = f"{name} {description}".casefold()
+    rules = [
+        (r"công\s+sở|văn\s+phòng|thanh\s+lịch|\bvest\b|sơ\s+mi", "cong_so"),
+        (r"năng\s+động|trẻ\s+trung|thể\s+thao|dạo\s+phố|\bjean|\bshort\b|\bsooc\b", "nang_dong"),
+        (r"nữ\s+tính|dịu\s+dàng|bánh\s+bèo|hoa\s+nhí|\bbèo\b|\bren\b", "nu_tinh"),
+        (r"dự\s+tiệc|sang\s+trọng|quyến\s+rũ|dạ\s+hội", "du_tiec"),
+        (r"đi\s+biển|du\s+lịch|\bmaxi\b", "di_bien"),
+    ]
+    return [label for pattern, label in rules if re.search(pattern, text)]
+
+
 def _sha(payload: dict) -> str:
     blob = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
@@ -108,14 +140,41 @@ def prepare(row: dict) -> tuple[str, dict] | None:
     category_name = _str(category.get("name"))
     brand_name = _str(brand.get("name"))
     description = _str(row.get("description"))
-    document = "\n".join([
+    length = _length(name, description)
+    fit = _fit(name, description)
+    styles = _styles(name, description)
+
+    length_labels = {"ngan": "dáng ngắn", "midi": "dáng midi", "dai": "dáng dài"}
+    fit_labels = {"om": "phom ôm", "xoe": "phom xòe", "suong": "phom suông rộng"}
+    style_labels = {
+        "cong_so": "công sở thanh lịch",
+        "nang_dong": "năng động trẻ trung",
+        "nu_tinh": "nữ tính dịu dàng",
+        "du_tiec": "dự tiệc sang trọng",
+        "di_bien": "đi biển du lịch",
+    }
+    trait_parts = []
+    style_parts = [
+        part for part in (length_labels.get(length), fit_labels.get(fit)) if part
+    ]
+    if style_parts:
+        trait_parts.append(f"Kiểu dáng: {', '.join(style_parts)}.")
+    if styles:
+        trait_parts.append(
+            f"Phong cách: {', '.join(style_labels.get(s, s) for s in styles)}."
+        )
+
+    doc_lines = [
         f"Tên sản phẩm: {name}",
         f"Danh mục: {category_name}",
         f"Thương hiệu: {brand_name}",
         f"Mô tả: {description}",
         f"Kích thước còn hàng: {', '.join(sizes)}",
         f"Màu sắc còn hàng: {', '.join(colors)}",
-    ])
+    ]
+    if trait_parts:
+        doc_lines.append(" ".join(trait_parts))
+    document = "\n".join(doc_lines)
     price = row.get("discount_price")
     if price is None:
         price = row.get("original_price")
@@ -141,6 +200,9 @@ def prepare(row: dict) -> tuple[str, dict] | None:
         "in_stock": total_stock > 0,
         "product_type": _product_type(name),
         "materials": _materials(description),
+        "length": length,
+        "fit": fit,
+        "styles": styles,
         "document": document,
         "text": document,
         # Store source data so EVERY changed field, including images and variant
@@ -158,11 +220,16 @@ def prepare(row: dict) -> tuple[str, dict] | None:
 
 class ProductSyncWorker:
     def __init__(self):
-        service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        product_url = (settings.product_supabase_url or settings.supabase_url).strip()
+        service_key = (
+            os.environ.get("PRODUCT_SUPABASE_SERVICE_ROLE_KEY", "").strip()
+            or os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+            or settings.product_supabase_key.strip()
+        )
         if not service_key:
             raise RuntimeError("Missing SUPABASE_SERVICE_ROLE_KEY (server-side only)")
-        if not settings.supabase_url:
-            raise RuntimeError("Missing SUPABASE_URL")
+        if not product_url:
+            raise RuntimeError("Missing PRODUCT_SUPABASE_URL or SUPABASE_URL")
         if not settings.qdrant_url or not settings.qdrant_api_key:
             raise RuntimeError("QDRANT_URL and QDRANT_API_KEY are required")
         if settings.qdrant_collection != COLLECTION:
@@ -173,7 +240,7 @@ class ProductSyncWorker:
                 or not settings.jina_api_key):
             raise RuntimeError("Requires Jina v3, 1024 dimensions, and JINA_API_KEY")
 
-        self.supabase = create_client(settings.supabase_url, service_key)
+        self.supabase = create_client(product_url, service_key)
         self.qdrant = QdrantClient(
             url=settings.qdrant_url, api_key=settings.qdrant_api_key,
             timeout=60,
@@ -288,11 +355,27 @@ async def main():
     parser.add_argument("--batch-size", type=int, default=10)
     parser.add_argument("--interval", type=float, default=5.0)
     parser.add_argument("--dry-run", action="store_true", help="Read pending queue rows; no claims or writes")
+    parser.add_argument("--resync-all", action="store_true", help="Re-sync all active products directly to Qdrant")
     args = parser.parse_args()
     if not 1 <= args.batch_size <= 100 or args.interval <= 0:
         parser.error("batch-size must be 1..100 and interval must be positive")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     worker = ProductSyncWorker()
+    if args.resync_all:
+        rows = (
+            worker.supabase.table("products")
+            .select("product_id")
+            .eq("status", "active")
+            .execute()
+        ).data or []
+        counts = {}
+        for row in rows:
+            pid = str(row["product_id"])
+            res = await worker.sync_product(pid)
+            counts[res] = counts.get(res, 0) + 1
+            log.info("resync product_id=%s result=%s", pid, res)
+        log.info("Resync complete: total=%d summary=%s", len(rows), counts)
+        return
     if args.dry_run:
         rows = (worker.supabase.table("ai_product_sync_queue")
                 .select("product_id,revision,processed_revision,next_attempt_at,lease_until")
