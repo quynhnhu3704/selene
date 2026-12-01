@@ -38,6 +38,28 @@ def _build_quick_replies(
     return chips[:4]
 
 
+def _build_contextual_quick_replies(ai_reply: str, retrieved_items: list) -> list[str]:
+    reply_cf = (ai_reply or "").casefold()
+
+    if any(kw in reply_cf for kw in ("phối cùng", "áo phối", "kết hợp", "mix đồ", "phối đồ")):
+        return ["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"]
+
+    if any(kw in reply_cf for kw in ("chiều cao", "cân nặng", "số đo", "vòng eo", "chọn size")):
+        return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]
+
+    if len(retrieved_items or []) >= 2:
+        return ["Mình thích mẫu này", "Cho mình xem mẫu khác", "Tư vấn chọn size giúp mình"]
+
+    has_yes_no_offer = any(
+        kw in reply_cf
+        for kw in ("không ạ", "chưa ạ", "bạn có muốn", "gợi ý thêm", "muốn mình")
+    )
+    if retrieved_items or has_yes_no_offer:
+        return ["Có, mình muốn xem", "Không, cảm ơn nhé", "Cho mình xem mẫu khác"]
+
+    return []
+
+
 def _format_fallback_reply(context: PipelineContext) -> str:
     if context.user_preferences.confidence_level in ("empty", "low") and context.is_vague_query:
         return (
@@ -200,6 +222,10 @@ class ResponseWorker(BaseWorker):
                     ]
                     if mentioned or context.images:
                         context.retrieved_items = mentioned
+                if not context.quick_replies:
+                    context.quick_replies = _build_contextual_quick_replies(
+                        ai_reply, context.retrieved_items
+                    )
                 return context
         except Exception as exc:
             logger.error("ResponseWorker LLM error: %s", exc)

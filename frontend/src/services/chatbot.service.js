@@ -65,7 +65,7 @@ export const sendMessageToBot = async ({
 
   const res = await http.post("/chatbot", payload, {
     withCredentials: false,
-    timeout: 45000,
+    timeout: 65000,
   });
 
   return res.data;

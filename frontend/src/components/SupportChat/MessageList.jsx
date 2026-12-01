@@ -237,13 +237,16 @@ export default function MessageList({
         </div>
       )}
       {messages.map((message) => {
-        const isSenderCustomer = message.sender_role === "customer";
+        const isSenderCustomer =
+          message.sender_role === "customer" && message.sender_type !== "ai";
         const own = isCustomer
-          ? isSenderCustomer || String(message.sender_id) === String(accountId)
+          ? isSenderCustomer ||
+            (message.sender_type !== "ai" && String(message.sender_id) === String(accountId))
           : !isSenderCustomer && (
               String(message.sender_id) === String(accountId) ||
               message.sender_role === "staff" ||
-              message.sender_role === "admin"
+              message.sender_role === "admin" ||
+              message.sender_type === "ai"
             );
 
         const { fileUrl, fileName, fileSize, messageType, displayCaption, attachmentsList } = resolveMedia(message);

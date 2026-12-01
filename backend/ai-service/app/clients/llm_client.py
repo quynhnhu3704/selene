@@ -129,11 +129,14 @@ class LLMClient:
                 data = resp.json()
                 break
 
-        parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        candidates = data.get("candidates") or []
+        if not candidates or not isinstance(candidates[0], dict):
+            return None
+        parts = (candidates[0].get("content") or {}).get("parts") or []
         text = "".join(
             part.get("text", "")
             for part in parts
-            if not part.get("thought") and isinstance(part.get("text"), str)
+            if isinstance(part, dict) and not part.get("thought") and isinstance(part.get("text"), str)
         ).strip()
         return text or None
 

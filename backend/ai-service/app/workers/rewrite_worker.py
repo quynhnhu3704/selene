@@ -101,7 +101,7 @@ def _parse_rewrite_output(
                 is_vague = bool(parsed.get("is_vague", False))
                 raw_active = parsed.get("active_products")
                 active_products = (
-                    _dedupe_preserve_order([str(x) for x in raw_active if str(x).strip()], 2)
+                    _dedupe_preserve_order([str(x) for x in raw_active if str(x).strip()], 4)
                     if isinstance(raw_active, list)
                     else []
                 )
@@ -190,7 +190,7 @@ class RewriteWorker(BaseWorker):
 
         query_count = max(1, min(settings.rewrite_query_count, 5))
         history_lines = "\n".join(
-            f"{item['role']}: {item['text'][:500]}" for item in context.history[-6:]
+            f"{item['role']}: {item['text'][:600]}" for item in context.history[-10:]
         )
         prompt_parts = []
         if history_lines:
@@ -244,9 +244,9 @@ class RewriteWorker(BaseWorker):
             return context
 
         if intent == "followup" and active_products:
-            primary_product = active_products[0]
-            if not any(primary_product.casefold() in q.casefold() for q in queries):
-                queries = _dedupe_preserve_order([primary_product, *queries], query_count)
+            for prod in reversed(active_products):
+                if not any(prod.casefold() in q.casefold() for q in queries):
+                    queries = _dedupe_preserve_order([prod, *queries], query_count)
 
         context.conversation_intent = intent
         context.is_vague_query = is_vague or heuristic_vague
