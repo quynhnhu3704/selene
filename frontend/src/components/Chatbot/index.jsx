@@ -112,23 +112,192 @@ function summarizeProductDescription(desc, maxLen = 85) {
   return `${(lastSpace > 30 ? sliced.slice(0, lastSpace) : sliced).trim()}...`;
 }
 
-// Gợi ý các nút tương tác nhanh thân thiện theo ngữ cảnh câu trả lời của AI
-function buildContextualQuickReplies(text, productCount = 0) {
-  const raw = String(text || "").trim();
-  const lower = raw.toLowerCase();
+// Tách câu hỏi cuối cùng trong phản hồi AI (bỏ vế nhắc lại số đo ở đầu câu nếu có)
+function extractFocusQuestion(text) {
+  const raw = String(text || "")
+    .replace(/<<QUICK_REPLIES>>[\s\S]*?(?:<<\/QUICK_REPLIES>>|$)/gi, "")
+    .trim();
+  if (!raw) return "";
 
-  if (/phối cùng|áo phối|kết hợp|mix đồ|phối đồ/i.test(lower)) {
+  const lines = raw
+    .split(/\r?\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const sentences = [];
+  for (const line of lines) {
+    const parts = line
+      .split(/(?<=[.!?])\s+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    sentences.push(...(parts.length > 0 ? parts : [line]));
+  }
+
+  const questionSentences = sentences.filter((s) => s.includes("?"));
+  const focus =
+    questionSentences.length > 0
+      ? questionSentences[questionSentences.length - 1]
+      : sentences[sentences.length - 1] || raw;
+  const stripped = focus
+    .replace(
+      /^\s*(?:với|theo|dựa trên|dựa vào)?\s*(?:chiều cao|cân nặng|số đo|thông số)[^,?]*,\s*/i,
+      ""
+    )
+    .trim();
+  return stripped || focus;
+}
+
+function matchOrderedOptions(text, patterns) {
+  const matched = [];
+  const seen = new Set();
+  for (const [regex, label] of patterns) {
+    const m = regex.exec(text);
+    if (m && !seen.has(label)) {
+      seen.add(label);
+      matched.push([m.index, label]);
+    }
+  }
+  matched.sort((a, b) => a[0] - b[0]);
+  return matched.map((item) => item[1]);
+}
+
+// Gợi ý các nút tương tác nhanh bám sát câu hỏi cuối cùng của AI, tránh lan man
+function buildContextualQuickReplies(text, productCount = 0) {
+  const focus = extractFocusQuestion(text);
+  if (!focus) return [];
+  const lower = focus.toLowerCase();
+
+  // 1. Đề xuất phối đồ / kết hợp trang phục
+  if (/phối cùng|áo phối|kết hợp|mix đồ|phối đồ|mặc cùng/i.test(lower)) {
     return ["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"];
   }
-  if (/chiều cao|cân nặng|số đo|vòng eo|chọn size/i.test(lower)) {
-    return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"];
+
+  // 2. Bám sát đúng tiêu chí mà câu hỏi cuối cùng đang hỏi
+  const dimensionMatches = [];
+
+  const catOpts = matchOrderedOptions(focus, [
+    [/(?<![\p{L}\p{N}_])(?:set\s*đồ|bộ\s*đồ|set)(?![\p{L}\p{N}_])/iu, "Set đồ"],
+    [/(?<![\p{L}\p{N}_])chân\s*váy(?![\p{L}\p{N}_])/iu, "Chân váy"],
+    [/(?<![\p{L}\p{N}_])(?:váy\s*đầm|váy\s*liền|đầm)(?![\p{L}\p{N}_])/iu, "Váy / Đầm"],
+    [/(?<!chân\s)(?<![\p{L}\p{N}_])váy(?![\p{L}\p{N}_])/iu, "Váy / Đầm"],
+    [/(?<![\p{L}\p{N}_])(?:áo\s*khoác|blazer)(?![\p{L}\p{N}_])/iu, "Áo khoác"],
+    [/(?<![\p{L}\p{N}_])áo\s*sơ\s*mi(?![\p{L}\p{N}_])/iu, "Áo sơ mi"],
+    [/(?<![\p{L}\p{N}_])áo\s*thun(?![\p{L}\p{N}_])/iu, "Áo thun"],
+    [/(?<![\p{L}\p{N}_])quần(?![\p{L}\p{N}_])/iu, "Quần"],
+    [/(?<![\p{L}\p{N}_])áo(?!\s*(?:khoác|sơ\s*mi|thun))(?![\p{L}\p{N}_])/iu, "Áo"],
+    [/(?<![\p{L}\p{N}_])jumpsuit(?![\p{L}\p{N}_])/iu, "Jumpsuit"],
+  ]);
+  const asksCategory = /loại trang phục|món đồ nào|kiểu đồ nào|thích mặc gì|tìm món gì|đồ gì/i.test(lower);
+  if (catOpts.length >= 2) {
+    dimensionMatches.push(catOpts.slice(0, 4));
+  } else if (asksCategory) {
+    dimensionMatches.push(["Set đồ", "Váy / Đầm", "Áo", "Quần"]);
   }
+
+  const occOpts = matchOrderedOptions(focus, [
+    [/đi làm|công sở|văn phòng/i, "Đi làm / Công sở"],
+    [/đi chơi|cafe|dạo phố|hẹn hò/i, "Đi chơi / Cafe"],
+    [/dự tiệc|đi tiệc|tiệc cưới|đám cưới|sự kiện/i, "Dự tiệc"],
+    [/du lịch|đi biển/i, "Du lịch / Đi biển"],
+    [/đi học/i, "Đi học"],
+    [/hằng ngày|hàng ngày|thường ngày|ở nhà/i, "Mặc hằng ngày"],
+  ]);
+  const asksOccasion = /dịp nào|mục đích|mặc đi đâu|hoàn cảnh/i.test(lower);
+  if (occOpts.length >= 2) {
+    dimensionMatches.push(occOpts.slice(0, 4));
+  } else if (asksOccasion) {
+    dimensionMatches.push(
+      occOpts.length > 0 ? occOpts : ["Đi làm / Công sở", "Đi chơi / Cafe", "Dự tiệc", "Du lịch / Đi biển"]
+    );
+  }
+
+  const styleOpts = matchOrderedOptions(focus, [
+    [/năng động|trẻ trung/i, "Năng động trẻ trung"],
+    [/thanh lịch|tối giản|nhẹ nhàng|basic/i, "Thanh lịch tối giản"],
+    [/nữ tính|dịu dàng|bánh bèo|tiểu thư/i, "Nữ tính dịu dàng"],
+    [/cá tính|streetwear/i, "Cá tính"],
+    [/sang trọng|quyến rũ|trưởng thành/i, "Sang trọng"],
+  ]);
+  const asksStyle = /phong cách|gu nào|gu thời trang|gu ăn mặc|style nào/i.test(lower);
+  if (styleOpts.length >= 2) {
+    dimensionMatches.push(styleOpts.slice(0, 4));
+  } else if (asksStyle) {
+    dimensionMatches.push(
+      styleOpts.length > 0 ? styleOpts : ["Năng động trẻ trung", "Thanh lịch tối giản", "Nữ tính dịu dàng", "Cá tính"]
+    );
+  }
+
+  const lengthOpts = matchOrderedOptions(focus, [
+    [/dáng ngắn|ngắn trên gối|váy ngắn|chân váy ngắn|(?<![\p{L}\p{N}_])ngắn(?![\p{L}\p{N}_])/iu, "Dáng ngắn"],
+    [/dáng dài|(?<![\p{L}\p{N}_])midi(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])maxi(?![\p{L}\p{N}_])|qua gối|(?<![\p{L}\p{N}_])dài(?![\p{L}\p{N}_])/iu, "Dáng dài / Midi"],
+  ]);
+  const fitOpts = matchOrderedOptions(focus, [
+    [/(?:phom|form|dáng)?\s*ôm(?:\s*tôn dáng|\s*sát|\s*vừa)?/i, "Phom ôm tôn dáng"],
+    [/(?:phom|form|dáng)?\s*(?:suông|rộng|oversize|thoải mái)/i, "Phom suông thoải mái"],
+    [/(?:phom|form|dáng)?\s*(?:xòe|bồng xòe|chữ a)/i, "Phom xòe / Chữ A"],
+  ]);
+  const asksFit = /phom dáng|form dáng|độ dài|kiểu dáng nào/i.test(lower);
+  if (lengthOpts.length >= 2 && fitOpts.length === 0) {
+    dimensionMatches.push([...lengthOpts, "Xem cả hai"]);
+  } else if (fitOpts.length >= 2 && lengthOpts.length === 0) {
+    dimensionMatches.push([...fitOpts.slice(0, 3), "Xem cả hai"].slice(0, 4));
+  } else if (lengthOpts.length > 0 && fitOpts.length > 0) {
+    dimensionMatches.push([...fitOpts.slice(0, 2), ...lengthOpts.slice(0, 2)].slice(0, 4));
+  } else if (asksFit) {
+    dimensionMatches.push(["Váy / Áo dáng ngắn", "Dáng midi / dài", "Phom ôm tôn dáng", "Phom suông / xòe"]);
+  }
+
+  const colorOpts = matchOrderedOptions(focus, [
+    [/tông sáng|màu sáng|pastel/i, "Tông sáng / Pastel"],
+    [/tông tối|màu tối|trung tính|đen|trắng|(?<![\p{L}\p{N}_])be(?![\p{L}\p{N}_])/iu, "Tông tối / Trung tính"],
+    [/nổi bật|họa tiết|màu nổi/i, "Màu nổi bật / Họa tiết"],
+  ]);
+  const asksColor = /màu gì|màu nào|tông màu|màu sắc/i.test(lower);
+  if (colorOpts.length >= 2) {
+    dimensionMatches.push(colorOpts.slice(0, 4));
+  } else if (asksColor) {
+    dimensionMatches.push(["Tông sáng / Pastel", "Tông tối / Trung tính", "Họa tiết nổi bật"]);
+  }
+
+  if (/chất liệu|chất vải/i.test(lower) || (lower.includes("thoáng mát") && lower.includes("đứng phom"))) {
+    dimensionMatches.push(["Chất thoáng mát (voan, cotton)", "Chất đứng phom (tweed, kaki)"]);
+  }
+
+  if (/ngân sách|tầm giá|mức giá|khoảng giá|bao nhiêu tiền/i.test(lower)) {
+    dimensionMatches.push(["Dưới 500k", "500k - 1 triệu", "Trên 1 triệu"]);
+  }
+
+  if (dimensionMatches.length === 1) {
+    return dimensionMatches[0].slice(0, 4);
+  }
+  if (dimensionMatches.length >= 2) {
+    const combined = [];
+    for (const opts of dimensionMatches.slice(0, 2)) {
+      for (const opt of opts.slice(0, 2)) {
+        if (!combined.includes(opt)) combined.push(opt);
+      }
+    }
+    return combined.slice(0, 4);
+  }
+
+  // 3. Chỉ gợi ý số đo khi AI thực sự đang hỏi xin chiều cao/cân nặng/số đo
+  const hasMeasurementTerm = /chiều cao|cân nặng|số đo|vòng eo|vòng ngực|vòng hông|chọn size|tư vấn size/i.test(lower);
+  const asksForMeasurement =
+    /cho mình biết|cho mình xin|cho shop|chia sẻ|cung cấp|gửi thêm|nhắn thêm|hỏi thêm|cao bao nhiêu|nặng bao nhiêu|bao nhiêu kg/i.test(
+      lower
+    ) || (focus.includes("?") && /chọn size|tư vấn size|số đo/i.test(lower));
+  if (hasMeasurementTerm && asksForMeasurement) {
+    return productCount > 0 ? ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"] : [];
+  }
+
+  // 4. Đang gợi ý danh sách sản phẩm
   if (productCount >= 2) {
-    return ["Mình thích mẫu này", "Cho mình xem mẫu khác", "Tư vấn chọn size giúp mình"];
+    return ["Tư vấn chọn size giúp mình", "Gợi ý cách phối đồ", "Xem mẫu khác nhé"];
   }
+
+  // 5. Câu đề nghị Có / Không
   const isYesNoOffer =
-    /(không|chưa)(\s*ạ)?\s*\??\s*[^\p{L}\p{N}]*$/iu.test(raw) ||
-    /bạn (có )?muốn|gợi ý thêm|muốn mình|tìm mẫu khác/i.test(lower);
+    /(không|chưa)(\s*ạ)?\s*\??\s*[^\p{L}\p{N}]*$/iu.test(focus) ||
+    /bạn (có )?muốn|gợi ý thêm|muốn mình|tìm mẫu khác|xem thêm/i.test(lower);
   if (productCount > 0 || isYesNoOffer) {
     return ["Có, mình muốn xem", "Không, cảm ơn nhé", "Cho mình xem mẫu khác"];
   }
@@ -710,7 +879,18 @@ function Chatbot() {
               if (m.message_id) map.set(String(m.message_id), m);
             });
             data.messages.forEach((m) => {
-              if (m.message_id) map.set(String(m.message_id), m);
+              if (!m.message_id) return;
+              const key = String(m.message_id);
+              const existing = map.get(key);
+              map.set(key, {
+                ...m,
+                ...(existing?.products?.length && !m.products?.length
+                  ? { products: existing.products }
+                  : {}),
+                ...(Array.isArray(existing?.quick_replies) && !Array.isArray(m.quick_replies)
+                  ? { quick_replies: existing.quick_replies }
+                  : {}),
+              });
             });
             return Array.from(map.values()).sort(
               (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0)
@@ -1106,7 +1286,8 @@ function Chatbot() {
         reply_to: replying || null,
         created_at: new Date().toISOString(),
       };
-      const historyPayload = messages
+      const historyPayload = (messagesRef.current || messages)
+        .filter((m) => !m.isError)
         .slice(-10)
         .map((m) => ({
           role: m.sender_role === "customer" || m.role === "user" ? "user" : "assistant",
@@ -1293,7 +1474,16 @@ function Chatbot() {
 
       // Mặc định AI trả lời trong cùng cuộc trò chuyện; nếu AI lỗi hoặc không xử lý được thì chuyển sang nhân viên
       if (shouldUseAi) {
-        const historyPayload = messages
+        const savedUserMsgId = resData?.message?.message_id
+          ? String(resData.message.message_id)
+          : null;
+        const historyPayload = (messagesRef.current || messages)
+          .filter(
+            (m) =>
+              !m.isError &&
+              String(m.message_id) !== String(tempId) &&
+              (!savedUserMsgId || String(m.message_id) !== savedUserMsgId)
+          )
           .slice(-10)
           .map((m) => ({
             role:
@@ -1600,13 +1790,13 @@ function Chatbot() {
                 fileUrl && messageType === "image" && (!attachmentsList || attachmentsList.length <= 1)
               );
               const hasProducts = !isCustomer && Array.isArray(msg.products) && msg.products.length > 0;
-              const rawQuickReplies = Array.isArray(msg.quick_replies) ? msg.quick_replies : [];
+              const hasExplicitQuickReplies = Array.isArray(msg.quick_replies);
               const effectiveQuickReplies =
-                rawQuickReplies.length > 0
-                  ? rawQuickReplies
-                  : !isCustomer && !msg.isError
-                    ? buildContextualQuickReplies(textContent, hasProducts ? msg.products.length : 0)
-                    : [];
+                !isCustomer && !isStaff && !msg.isError
+                  ? hasExplicitQuickReplies
+                    ? msg.quick_replies
+                    : buildContextualQuickReplies(textContent, hasProducts ? msg.products.length : 0)
+                  : [];
               const parsedProductMsg = hasProducts
                 ? parseBotProductMessage(textContent, msg.products)
                 : null;

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 
 from app.clients.llm_client import LLMClient
 from app.core.config import settings
@@ -10,7 +11,21 @@ from app.workers.base import BaseWorker
 
 logger = logging.getLogger(__name__)
 
+_QUICK_REPLY_TAG_RE = re.compile(
+    r"<<QUICK_REPLIES>>\s*(.*?)\s*<</QUICK_REPLIES>>",
+    flags=re.IGNORECASE | re.DOTALL,
+)
+_UNCLOSED_QUICK_REPLY_TAG_RE = re.compile(
+    r"<<QUICK_REPLIES>>[\s\S]*$",
+    flags=re.IGNORECASE,
+)
+_MEASUREMENT_PREMISE_RE = re.compile(
+    r"^\s*(?:với|theo|dựa trên|dựa vào)?\s*(?:chiều cao|cân nặng|số đo|thông số)[^,?]*,\s*",
+    flags=re.IGNORECASE,
+)
+
 _QUICK_REPLY_OPTIONS: dict[str, list[str]] = {
+    "category": ["Set đồ", "Váy / Đầm", "Áo", "Quần"],
     "occasion": ["Đi làm / Công sở", "Đi chơi / Cafe", "Dự tiệc", "Du lịch / Đi biển"],
     "style": ["Năng động trẻ trung", "Thanh lịch tối giản", "Nữ tính dịu dàng", "Cá tính"],
     "fit_length": ["Váy / Áo dáng ngắn", "Dáng midi / dài", "Phom ôm tôn dáng", "Phom suông / xòe"],
@@ -18,6 +33,135 @@ _QUICK_REPLY_OPTIONS: dict[str, list[str]] = {
     "material": ["Chất thoáng mát (voan, cotton)", "Chất đứng phom (tweed, kaki)"],
     "budget": ["Dưới 500k", "500k - 1 triệu", "Trên 1 triệu"],
 }
+
+_CATEGORY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"(?<!\w)(?:set\s*đồ|bộ\s*đồ|set)(?!\w)", re.IGNORECASE), "Set đồ"),
+    (re.compile(r"(?<!\w)chân\s*váy(?!\w)", re.IGNORECASE), "Chân váy"),
+    (re.compile(r"(?<!\w)(?:váy\s*đầm|váy\s*liền|đầm)(?!\w)", re.IGNORECASE), "Váy / Đầm"),
+    (re.compile(r"(?<!chân\s)(?<!\w)váy(?!\w)", re.IGNORECASE), "Váy / Đầm"),
+    (re.compile(r"(?<!\w)(?:áo\s*khoác|blazer)(?!\w)", re.IGNORECASE), "Áo khoác"),
+    (re.compile(r"(?<!\w)áo\s*sơ\s*mi(?!\w)", re.IGNORECASE), "Áo sơ mi"),
+    (re.compile(r"(?<!\w)áo\s*thun(?!\w)", re.IGNORECASE), "Áo thun"),
+    (re.compile(r"(?<!\w)quần(?!\w)", re.IGNORECASE), "Quần"),
+    (re.compile(r"(?<!\w)áo(?!\s*(?:khoác|sơ\s*mi|thun)\b)(?!\w)", re.IGNORECASE), "Áo"),
+    (re.compile(r"(?<!\w)jumpsuit(?!\w)", re.IGNORECASE), "Jumpsuit"),
+]
+
+_OCCASION_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"đi làm|công sở|văn phòng", re.IGNORECASE), "Đi làm / Công sở"),
+    (re.compile(r"đi chơi|cafe|dạo phố|hẹn hò", re.IGNORECASE), "Đi chơi / Cafe"),
+    (re.compile(r"dự tiệc|đi tiệc|tiệc cưới|đám cưới|sự kiện", re.IGNORECASE), "Dự tiệc"),
+    (re.compile(r"du lịch|đi biển", re.IGNORECASE), "Du lịch / Đi biển"),
+    (re.compile(r"đi học", re.IGNORECASE), "Đi học"),
+    (re.compile(r"hằng ngày|hàng ngày|thường ngày|ở nhà", re.IGNORECASE), "Mặc hằng ngày"),
+]
+
+_STYLE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"năng động|trẻ trung", re.IGNORECASE), "Năng động trẻ trung"),
+    (re.compile(r"thanh lịch|tối giản|nhẹ nhàng|basic", re.IGNORECASE), "Thanh lịch tối giản"),
+    (re.compile(r"nữ tính|dịu dàng|bánh bèo|tiểu thư", re.IGNORECASE), "Nữ tính dịu dàng"),
+    (re.compile(r"cá tính|streetwear", re.IGNORECASE), "Cá tính"),
+    (re.compile(r"sang trọng|quyến rũ|trưởng thành", re.IGNORECASE), "Sang trọng"),
+]
+
+_LENGTH_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"dáng ngắn|ngắn trên gối|váy ngắn|chân váy ngắn|(?<!\w)ngắn(?!\w)", re.IGNORECASE), "Dáng ngắn"),
+    (re.compile(r"dáng dài|(?<!\w)midi(?!\w)|(?<!\w)maxi(?!\w)|qua gối|(?<!\w)dài(?!\w)", re.IGNORECASE), "Dáng dài / Midi"),
+]
+
+_FIT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"(?:phom|form|dáng)?\s*ôm(?:\s*tôn dáng|\s*sát|\s*vừa)?", re.IGNORECASE), "Phom ôm tôn dáng"),
+    (re.compile(r"(?:phom|form|dáng)?\s*(?:suông|rộng|oversize|thoải mái)", re.IGNORECASE), "Phom suông thoải mái"),
+    (re.compile(r"(?:phom|form|dáng)?\s*(?:xòe|bồng xòe|chữ a)", re.IGNORECASE), "Phom xòe / Chữ A"),
+]
+
+_COLOR_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"tông sáng|màu sáng|pastel", re.IGNORECASE), "Tông sáng / Pastel"),
+    (re.compile(r"tông tối|màu tối|trung tính|đen|trắng|(?<!\w)be(?!\w)", re.IGNORECASE), "Tông tối / Trung tính"),
+    (re.compile(r"nổi bật|họa tiết|màu nổi", re.IGNORECASE), "Màu nổi bật / Họa tiết"),
+]
+
+
+def _sanitize_quick_replies(items: list) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in items:
+        if not isinstance(raw, str):
+            continue
+        cleaned = re.sub(r"^[\-\*•\s\"']+|[\s\"']+$", "", raw).strip()
+        if not cleaned or len(cleaned) > 48:
+            continue
+        key = cleaned.casefold()
+        if key not in seen:
+            seen.add(key)
+            result.append(cleaned)
+        if len(result) >= 4:
+            break
+    return result
+
+
+def _extract_quick_replies_from_reply(raw_reply: str) -> tuple[str, list[str] | None]:
+    """Extract and strip trailing <<QUICK_REPLIES>>[...]<</QUICK_REPLIES>> from an LLM reply."""
+    text = (raw_reply or "").strip()
+    if not text:
+        return "", None
+
+    match = _QUICK_REPLY_TAG_RE.search(text)
+    if match:
+        clean_reply = (text[: match.start()] + text[match.end() :]).strip()
+        clean_reply = _UNCLOSED_QUICK_REPLY_TAG_RE.sub("", clean_reply).strip()
+        payload = match.group(1).strip()
+        parsed: list | None = None
+        try:
+            data = json.loads(payload)
+            if isinstance(data, list):
+                parsed = data
+        except Exception:
+            quoted = re.findall(r'"([^"]+)"|\'([^\']+)\'', payload)
+            if quoted:
+                parsed = [a or b for a, b in quoted]
+            elif payload.replace(" ", "") == "[]":
+                parsed = []
+
+        if parsed is not None:
+            return clean_reply, _sanitize_quick_replies(parsed)
+        return clean_reply, None
+
+    if _UNCLOSED_QUICK_REPLY_TAG_RE.search(text):
+        clean_reply = _UNCLOSED_QUICK_REPLY_TAG_RE.sub("", text).strip()
+        return clean_reply, None
+
+    return text, None
+
+
+def _extract_focus_question(ai_reply: str) -> str:
+    """Return the final question (or last line) of the AI reply, stripping leading measurement premises."""
+    text = (ai_reply or "").strip()
+    if not text:
+        return ""
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    sentences: list[str] = []
+    for line in lines:
+        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", line) if p.strip()]
+        sentences.extend(parts or [line])
+
+    question_sentences = [s for s in sentences if "?" in s]
+    focus = question_sentences[-1] if question_sentences else (sentences[-1] if sentences else text)
+    stripped = _MEASUREMENT_PREMISE_RE.sub("", focus).strip()
+    return stripped or focus
+
+
+def _match_ordered_options(text: str, patterns: list[tuple[re.Pattern[str], str]]) -> list[str]:
+    matches: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for pattern, label in patterns:
+        m = pattern.search(text)
+        if m and label not in seen:
+            seen.add(label)
+            matches.append((m.start(), label))
+    matches.sort(key=lambda item: item[0])
+    return [label for _, label in matches]
 
 
 def _build_quick_replies(
@@ -39,21 +183,121 @@ def _build_quick_replies(
     return chips[:4]
 
 
-def _build_contextual_quick_replies(ai_reply: str, retrieved_items: list) -> list[str]:
-    reply_cf = (ai_reply or "").casefold()
+def _build_contextual_quick_replies(
+    ai_reply: str,
+    retrieved_items: list,
+    conversation_intent: str = "new_search",
+) -> list[str]:
+    if conversation_intent == "compare":
+        return []
 
-    if any(kw in reply_cf for kw in ("phối cùng", "áo phối", "kết hợp", "mix đồ", "phối đồ")):
+    focus = _extract_focus_question(ai_reply)
+    if not focus:
+        return []
+    focus_cf = focus.casefold()
+
+    # 1. Đề xuất phối đồ / kết hợp trang phục
+    if any(kw in focus_cf for kw in ("phối cùng", "áo phối", "kết hợp", "mix đồ", "phối đồ", "mặc cùng")):
         return ["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"]
 
-    if any(kw in reply_cf for kw in ("chiều cao", "cân nặng", "số đo", "vòng eo", "chọn size")):
-        return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]
+    # 2. Phân tích đúng tiêu chí mà câu hỏi cuối cùng đang hỏi (tránh lan man sang tiêu chí khác)
+    dimension_matches: list[tuple[str, list[str]]] = []
 
+    cat_opts = _match_ordered_options(focus, _CATEGORY_PATTERNS)
+    asks_category = any(
+        kw in focus_cf
+        for kw in ("loại trang phục", "món đồ nào", "kiểu đồ nào", "thích mặc gì", "tìm món gì", "đồ gì")
+    )
+    if len(cat_opts) >= 2:
+        dimension_matches.append(("category", cat_opts[:4]))
+    elif asks_category:
+        dimension_matches.append(("category", _QUICK_REPLY_OPTIONS["category"]))
+
+    occ_opts = _match_ordered_options(focus, _OCCASION_PATTERNS)
+    asks_occasion = any(kw in focus_cf for kw in ("dịp nào", "mục đích", "mặc đi đâu", "hoàn cảnh"))
+    if len(occ_opts) >= 2:
+        dimension_matches.append(("occasion", occ_opts[:4]))
+    elif asks_occasion:
+        dimension_matches.append(("occasion", occ_opts or _QUICK_REPLY_OPTIONS["occasion"]))
+
+    style_opts = _match_ordered_options(focus, _STYLE_PATTERNS)
+    asks_style = any(kw in focus_cf for kw in ("phong cách", "gu nào", "gu thời trang", "gu ăn mặc", "style nào"))
+    if len(style_opts) >= 2:
+        dimension_matches.append(("style", style_opts[:4]))
+    elif asks_style:
+        dimension_matches.append(("style", style_opts or _QUICK_REPLY_OPTIONS["style"]))
+
+    length_opts = _match_ordered_options(focus, _LENGTH_PATTERNS)
+    fit_opts = _match_ordered_options(focus, _FIT_PATTERNS)
+    asks_fit = any(kw in focus_cf for kw in ("phom dáng", "form dáng", "độ dài", "kiểu dáng nào"))
+    if len(length_opts) >= 2 and not fit_opts:
+        dimension_matches.append(("fit_length", [*length_opts, "Xem cả hai"]))
+    elif len(fit_opts) >= 2 and not length_opts:
+        dimension_matches.append(("fit_length", [*fit_opts[:3], "Xem cả hai"][:4]))
+    elif length_opts and fit_opts:
+        dimension_matches.append(("fit_length", [*fit_opts[:2], *length_opts[:2]][:4]))
+    elif asks_fit:
+        dimension_matches.append(("fit_length", _QUICK_REPLY_OPTIONS["fit_length"]))
+
+    color_opts = _match_ordered_options(focus, _COLOR_PATTERNS)
+    asks_color = any(kw in focus_cf for kw in ("màu gì", "màu nào", "tông màu", "màu sắc"))
+    if len(color_opts) >= 2:
+        dimension_matches.append(("color", color_opts[:4]))
+    elif asks_color:
+        dimension_matches.append(("color", _QUICK_REPLY_OPTIONS["color"]))
+
+    if any(kw in focus_cf for kw in ("chất liệu", "chất vải")) or (
+        "thoáng mát" in focus_cf and "đứng phom" in focus_cf
+    ):
+        dimension_matches.append(("material", _QUICK_REPLY_OPTIONS["material"]))
+
+    if any(kw in focus_cf for kw in ("ngân sách", "tầm giá", "mức giá", "khoảng giá", "bao nhiêu tiền")):
+        dimension_matches.append(("budget", _QUICK_REPLY_OPTIONS["budget"]))
+
+    if dimension_matches:
+        if len(dimension_matches) == 1:
+            return dimension_matches[0][1][:4]
+        combined: list[str] = []
+        for _, opts in dimension_matches[:2]:
+            for opt in opts[:2]:
+                if opt not in combined:
+                    combined.append(opt)
+        return combined[:4]
+
+    # 3. Hỏi số đo / chiều cao / cân nặng để chọn size (chỉ khi thực sự đang hỏi xin số đo)
+    has_measurement_term = any(
+        kw in focus_cf
+        for kw in ("chiều cao", "cân nặng", "số đo", "vòng eo", "vòng ngực", "vòng hông", "chọn size", "tư vấn size")
+    )
+    asks_for_measurement = any(
+        kw in focus_cf
+        for kw in (
+            "cho mình biết",
+            "cho mình xin",
+            "cho shop",
+            "chia sẻ",
+            "cung cấp",
+            "gửi thêm",
+            "nhắn thêm",
+            "hỏi thêm",
+            "cao bao nhiêu",
+            "nặng bao nhiêu",
+            "bao nhiêu kg",
+        )
+    ) or ("?" in focus and any(kw in focus_cf for kw in ("chọn size", "tư vấn size", "số đo")))
+    if has_measurement_term and asks_for_measurement:
+        if retrieved_items:
+            return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]
+        return []
+
+    # 4. Đang gợi ý danh sách sản phẩm
     if len(retrieved_items or []) >= 2:
-        return ["Mình thích mẫu này", "Cho mình xem mẫu khác", "Tư vấn chọn size giúp mình"]
+        return ["Tư vấn chọn size giúp mình", "Gợi ý cách phối đồ", "Xem mẫu khác nhé"]
 
+    # 5. Câu đề nghị Có / Không
     has_yes_no_offer = any(
-        kw in reply_cf
-        for kw in ("không ạ", "chưa ạ", "bạn có muốn", "gợi ý thêm", "muốn mình")
+        kw in focus_cf
+        for kw in ("không ạ", "chưa ạ", "bạn có muốn", "gợi ý thêm", "muốn mình", "xem thêm")
     )
     if retrieved_items or has_yes_no_offer:
         return ["Có, mình muốn xem", "Không, cảm ơn nhé", "Cho mình xem mẫu khác"]
@@ -97,15 +341,15 @@ class ResponseWorker(BaseWorker):
             if prefs.confidence_level in ("medium", "high")
             else "cold_start"
         )
-        context.quick_replies = _build_quick_replies(
-            prefs,
-            context.is_vague_query,
-            context.conversation_intent,
-        )
 
         if not self.llm_client.is_configured():
             context.reply = _format_fallback_reply(context)
             context.source = "qdrant-fallback"
+            context.quick_replies = _build_contextual_quick_replies(
+                context.reply,
+                context.retrieved_items,
+                context.conversation_intent,
+            )
             return context
 
         active_names_cf = [name.casefold() for name in context.active_product_names if name]
@@ -213,27 +457,40 @@ class ResponseWorker(BaseWorker):
                 timeout=settings.response_timeout,
             )
             if ai_reply:
-                context.reply = ai_reply
-                context.source = settings.llm_provider.lower()
-                # Đồng bộ danh sách products trả về với những sản phẩm AI thực sự nhắc tới trong câu trả lời
-                if context.retrieved_items:
-                    reply_lower = ai_reply.casefold()
-                    mentioned = [
-                        item
-                        for item in context.retrieved_items
-                        if (item.product_name and item.product_name.casefold() in reply_lower)
-                        or (item.product_id and item.product_id.casefold() in reply_lower)
-                    ]
-                    if mentioned or context.images:
-                        context.retrieved_items = mentioned
-                if not context.quick_replies:
-                    context.quick_replies = _build_contextual_quick_replies(
-                        ai_reply, context.retrieved_items
-                    )
-                return context
+                clean_reply, llm_quick_replies = _extract_quick_replies_from_reply(ai_reply)
+                if clean_reply:
+                    context.reply = clean_reply
+                    context.source = settings.llm_provider.lower()
+                    # Đồng bộ danh sách products trả về với những sản phẩm AI thực sự nhắc tới trong câu trả lời
+                    if context.retrieved_items:
+                        reply_lower = clean_reply.casefold()
+                        mentioned = [
+                            item
+                            for item in context.retrieved_items
+                            if (item.product_name and item.product_name.casefold() in reply_lower)
+                            or (item.product_id and item.product_id.casefold() in reply_lower)
+                        ]
+                        if mentioned or context.images:
+                            context.retrieved_items = mentioned
+                    if context.conversation_intent == "compare":
+                        context.quick_replies = []
+                    elif llm_quick_replies is not None:
+                        context.quick_replies = llm_quick_replies
+                    else:
+                        context.quick_replies = _build_contextual_quick_replies(
+                            clean_reply,
+                            context.retrieved_items,
+                            context.conversation_intent,
+                        )
+                    return context
         except Exception as exc:
             logger.error("ResponseWorker LLM error: %r", exc)
 
         context.reply = _format_fallback_reply(context)
         context.source = "qdrant-fallback"
+        context.quick_replies = _build_contextual_quick_replies(
+            context.reply,
+            context.retrieved_items,
+            context.conversation_intent,
+        )
         return context

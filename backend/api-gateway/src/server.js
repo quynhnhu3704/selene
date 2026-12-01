@@ -47,13 +47,20 @@ app.use(
     target: CHAT_SERVICE_URL,
     changeOrigin: true,
     pathRewrite: { "^/api/chat": "" },
+    proxyTimeout: 30000,
     on: {
       error: (err, req, res) => {
-        console.error("Proxy Error (Chat):", err.message);
-        res.writeHead(502, { "Content-Type": "application/json" });
+        console.error(
+          `Proxy Error (Chat -> ${CHAT_SERVICE_URL}):`,
+          err.code || "",
+          err.message,
+        );
+        if (res.headersSent || res.destroyed) return;
+        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code) ? 504 : 502;
+        res.writeHead(status, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            status: 502,
+            status,
             message: "Chat CSKH tạm thời không khả dụng.",
           }),
         );

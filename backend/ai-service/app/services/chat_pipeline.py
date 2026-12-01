@@ -83,6 +83,21 @@ class ChatPipeline:
                         context.context_injected = True
             except Exception as exc:
                 logger.warning("Skip loading user memory: %r", exc)
+        elif (
+            self.memory_client
+            and self.memory_client.is_configured()
+            and request.user_id
+        ):
+            try:
+                summary = await asyncio.wait_for(
+                    self.memory_client.get_user_memory(request.user_id),
+                    timeout=_CONTEXT_STEP_TIMEOUT,
+                )
+                if summary:
+                    context.user_memory = summary
+                    context.context_injected = True
+            except Exception as exc:
+                logger.warning("Skip loading fallback user memory: %r", exc)
 
         if self.user_preference_service:
             try:
