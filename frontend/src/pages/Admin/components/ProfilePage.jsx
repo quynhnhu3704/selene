@@ -1,3 +1,5 @@
+import ConnectionErrorState from "./ConnectionErrorState";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 import AdminSaveButton from "./AdminSaveButton";
 // frontend/src/pages/Admin/components/ProfilePage.jsx
 import { useEffect, useState } from "react";
@@ -46,6 +48,17 @@ export default function ProfilePage({
   const [loading, setLoading] = useState(!create);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [connectionError, setConnectionError] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  const requestKey = JSON.stringify([create, profileId, role, revision]);
+  const [previousRequestKey, setPreviousRequestKey] = useState(requestKey);
+  if (previousRequestKey !== requestKey) {
+    setPreviousRequestKey(requestKey);
+    setLoading(!create);
+    setError("");
+    setConnectionError(false);
+  }
 
   // Tải hồ sơ cần xem hoặc chỉnh sửa
   useEffect(() => {
@@ -71,8 +84,9 @@ export default function ProfilePage({
         });
       })
       .catch((err) => {
+        if (isCurrentRequest) setConnectionError(isConnectionError(err));
         if (isCurrentRequest)
-          setError(err.response?.data?.message || "Không thể tải hồ sơ!");
+          setError(getAdminErrorMessage(err, "Không thể tải hồ sơ!"));
       })
       .finally(() => {
         if (isCurrentRequest) setLoading(false);
@@ -80,7 +94,7 @@ export default function ProfilePage({
     return () => {
       isCurrentRequest = false;
     };
-  }, [create, profileId, role]);
+  }, [create, profileId, role, revision]);
 
   // Gửi thông tin hồ sơ
   const handleSubmit = async (event) => {
@@ -109,7 +123,7 @@ export default function ProfilePage({
       toast.success(result.data.message || "Lưu thành công!");
       navigate(back);
     } catch (err) {
-      toast.error(err.response?.data?.message || "Không thể lưu hồ sơ!");
+      toast.error(getAdminErrorMessage(err, "Không thể lưu hồ sơ!"));
     } finally {
       setSaving(false);
     }
@@ -126,7 +140,7 @@ export default function ProfilePage({
   if (error)
     return (
       <>
-        <div className="alert alert-danger">{error}</div>
+        {connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : <div className="alert alert-danger">{error}</div>}
         <Link to={back}>Quay lại danh sách</Link>
       </>
     );

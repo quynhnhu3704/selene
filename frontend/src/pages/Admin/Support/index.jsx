@@ -1,6 +1,6 @@
 import EmptyState from "../../../components/common/EmptyState";
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 import { useEffect, useState, useCallback, useRef } from "react";
 import ChatPanel from "../../../components/SupportChat/ChatPanel";
 import {
@@ -158,8 +158,7 @@ function SupportInbox() {
         console.error("Lỗi khi tải danh sách cuộc trò chuyện:", err);
         setConnectionError(isConnectionError(err));
         setError(
-          err?.response?.data?.message ||
-          "Không thể kết nối đến máy chủ hoặc chưa có quyền xem hội thoại."
+          getAdminErrorMessage(err, "Không thể tải danh sách cuộc trò chuyện!")
         );
       } finally {
         if (requestId === listRequestRef.current) {
@@ -225,7 +224,7 @@ function SupportInbox() {
       console.error("Lỗi khi tải chi tiết tin nhắn:", err);
       if (!isSilent) {
         setDetailError(
-          err?.response?.data?.message || "Không thể tải danh sách tin nhắn của cuộc trò chuyện."
+          getAdminErrorMessage(err, "Không thể tải danh sách tin nhắn của cuộc trò chuyện.")
         );
       }
     } finally {
@@ -524,8 +523,7 @@ function SupportInbox() {
     } catch (err) {
       console.error("Lỗi khi nhận xử lý cuộc trò chuyện:", err);
       toast.error(
-        err?.response?.data?.message ||
-          "Không thể nhận xử lý cuộc trò chuyện. Vui lòng thử lại!"
+        getAdminErrorMessage(err, "Không thể nhận xử lý cuộc trò chuyện. Vui lòng thử lại!")
       );
     } finally {
       setAssigning(false);
@@ -600,8 +598,7 @@ function SupportInbox() {
     } catch (err) {
       console.error("Lỗi khi đóng hội thoại:", err);
       toast.error(
-        err?.response?.data?.message ||
-          "Không thể đóng cuộc trò chuyện. Vui lòng thử lại!"
+        getAdminErrorMessage(err, "Không thể đóng cuộc trò chuyện. Vui lòng thử lại!")
       );
     } finally {
       setClosing(false);
@@ -689,7 +686,7 @@ function SupportInbox() {
       );
     } catch (err) {
       console.error("Lỗi khi gửi tin nhắn admin:", err);
-      toast.error(err?.response?.data?.message || "Không thể gửi tin nhắn!");
+      toast.error(getAdminErrorMessage(err, "Không thể gửi tin nhắn!"));
       throw err;
     }
   };
@@ -778,7 +775,7 @@ function SupportInbox() {
       console.error("Lỗi khi thả biểu cảm:", err);
       // Revert lại dữ liệu cũ nếu lỗi
       setDetailData((prev) => (prev ? { ...prev, messages: prevMessages } : prev));
-      toast.error(err?.response?.data?.message || "Không thể thả biểu cảm tin nhắn!");
+      toast.error(getAdminErrorMessage(err, "Không thể thả biểu cảm tin nhắn!"));
     }
   };
 
@@ -837,7 +834,7 @@ function SupportInbox() {
     } catch (err) {
       console.error("Lỗi khi gỡ biểu cảm:", err);
       setDetailData((prev) => (prev ? { ...prev, messages: prevMessages } : prev));
-      toast.error(err?.response?.data?.message || "Không thể gỡ biểu cảm!");
+      toast.error(getAdminErrorMessage(err, "Không thể gỡ biểu cảm!"));
     }
   };
 

@@ -109,14 +109,16 @@ export default function VoucherPicker({
 
   return (
     <div className="checkout-card">
-      <div className="checkout-card-title">Mã khuyến mãi</div>
+      <h2 className="checkout-card-title">Mã khuyến mãi</h2>
       <label htmlFor="voucher-code" className="checkout-label">
         Nhập mã giảm giá
       </label>
-      <div className="d-flex gap-2 mb-3">
+      <div className="checkout-voucher-entry d-flex gap-2 mb-3">
+        <div className="adm-toolbar-search checkout-voucher-search">
+          <i className="bi bi-search" aria-hidden="true" />
         <input
           id="voucher-code"
-          className="checkout-input mb-0"
+          className="form-control checkout-input mb-0"
           value={code}
           onChange={(event) => setCode(event.target.value)}
           onKeyDown={(event) => {
@@ -128,9 +130,10 @@ export default function VoucherPicker({
           placeholder="Nhập mã khuyến mãi"
           disabled={disabled || checking || loading}
         />
+        </div>
         <button
           type="button"
-          className="btn btn-dark text-nowrap"
+          className="btn btn-dark text-nowrap checkout-voucher-apply"
           disabled={disabled || checking || loading || !code.trim()}
           onClick={applyCode}
         >
@@ -180,6 +183,7 @@ export default function VoucherPicker({
               <EmptyState text="Không có mã khuyến mãi nào để hiển thị" />
             </>
           )}
+          <div className="checkout-voucher-grid">
           <VoucherList
             vouchers={vouchers}
             selectedCode={voucher?.code || ""}
@@ -190,6 +194,7 @@ export default function VoucherPicker({
               setError("");
             }}
           />
+          </div>
         </>
       )}
       <p className="small text-muted mt-3 mb-0">

@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.context import RetrievedItem
 
@@ -10,12 +10,24 @@ class ChatHistoryItem(BaseModel):
     text: str = Field(..., min_length=1, max_length=4000)
 
 
+class ChatImageItem(BaseModel):
+    data: str = Field(..., min_length=1, description="Base64 image data (with or without data URL prefix)")
+    mime_type: str = Field(default="image/jpeg", min_length=1, max_length=100)
+
+
 class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=2000)
+    message: str = Field(default="", max_length=2000)
+    images: list[ChatImageItem] = Field(default_factory=list, max_length=4)
     history: list[ChatHistoryItem] = Field(default_factory=list, max_length=10)
-    top_k: int = Field(default=3, ge=1, le=20)
+    top_k: int = Field(default=5, ge=1, le=20)
     user_id: str | None = Field(default=None, description="account_id của người dùng")
     session_id: str | None = Field(default=None, description="conversation_id của phiên chat")
+
+    @model_validator(mode="after")
+    def validate_message_or_images(self) -> "ChatRequest":
+        if not self.message.strip() and not self.images:
+            raise ValueError("Cần nhập nội dung tin nhắn hoặc gửi kèm ít nhất 1 hình ảnh.")
+        return self
 
 
 class ChatResponseData(BaseModel):

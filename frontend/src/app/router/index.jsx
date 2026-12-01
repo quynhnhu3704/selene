@@ -1,5 +1,5 @@
 // frontend\src\app\router\index.jsx
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 import MainLayout from "../../components/layout/MainLayout";
 
@@ -54,6 +54,17 @@ import EditPromotion from "../../pages/Admin/Promotions/pages/EditPromotion";
 
 import CreateProduct from "../../pages/Admin/Products/pages/Create";
 import EditProduct from "../../pages/Admin/Products/pages/Edit";
+
+function LegacyPromotionRedirect() {
+  const { pathname, search, hash } = useLocation();
+  const target = pathname
+    .replace(/^\/admin\/khuyen-mai\/san-pham(?=\/|$)/, "/admin/uu-dai/khuyen-mai")
+    .replace(/^\/admin\/khuyen-mai\/ma-giam-gia(?=\/|$)/, "/admin/uu-dai/ma-giam-gia")
+    .replace(/^\/admin\/khuyen-mai\/don-hang\/?$/, "/admin/uu-dai/ma-giam-gia")
+    .replace(/^\/admin\/khuyen-mai\/?$/, "/admin/uu-dai/khuyen-mai");
+
+  return <Navigate to={`${target === pathname ? "/admin/uu-dai/khuyen-mai" : target}${search}${hash}`} replace />;
+}
 
 export default function AppRouter() {
   return (
@@ -136,30 +147,30 @@ export default function AppRouter() {
 
         {/* ===== KHUYẾN MÃI & ƯU ĐÃI ===== */}
         <Route
-          path="khuyen-mai"
-          element={<Navigate to="/admin/khuyen-mai/san-pham" replace />}
+          path="uu-dai"
+          element={<Navigate to="/admin/uu-dai/khuyen-mai" replace />}
         />
-        <Route path="khuyen-mai/san-pham" element={<ProductPromotions />} />
+        <Route path="uu-dai/khuyen-mai" element={<ProductPromotions />} />
         <Route
-          path="khuyen-mai/san-pham/them-moi"
+          path="uu-dai/khuyen-mai/them-moi"
           element={<CreatePromotion />}
         />
         <Route
-          path="khuyen-mai/san-pham/:promotionId/sua"
+          path="uu-dai/khuyen-mai/:promotionId/sua"
           element={<EditPromotion />}
         />
-        <Route path="khuyen-mai/ma-giam-gia" element={<OrderDiscounts />} />
+        <Route path="uu-dai/ma-giam-gia" element={<OrderDiscounts />} />
         <Route
-          path="khuyen-mai/ma-giam-gia/them-moi"
+          path="uu-dai/ma-giam-gia/them-moi"
           element={<CreateVoucher />}
         />
         <Route
-          path="khuyen-mai/ma-giam-gia/:voucherId/sua"
+          path="uu-dai/ma-giam-gia/:voucherId/sua"
           element={<EditVoucher />}
         />
         <Route
-          path="khuyen-mai/don-hang"
-          element={<Navigate to="/admin/khuyen-mai/ma-giam-gia" replace />}
+          path="khuyen-mai/*"
+          element={<LegacyPromotionRedirect />}
         />
       </Route>
 

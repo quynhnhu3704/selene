@@ -1,4 +1,4 @@
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Staffs/index.jsx
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -183,8 +183,7 @@ export default function AdminStaffs() {
         if (isCurrentRequest) {
           setConnectionError(isConnectionError(err));
           setError(
-            err.response?.data?.message ||
-              "Không thể tải danh sách người dùng!",
+            getAdminErrorMessage(err, "Không thể tải danh sách nhân viên!"),
           );
         }
       } finally {
@@ -206,7 +205,7 @@ export default function AdminStaffs() {
     try {
       if (
         isLocking &&
-        !(await confirmLock("Khóa tài khoản", `Khóa tài khoản ${name}?`))
+        !(await confirmLock("Khóa tài khoản", `Khóa tài khoản "${name}"?`))
       )
         return;
 
@@ -221,7 +220,7 @@ export default function AdminStaffs() {
       toast.success(`Đã ${isLocking ? "khóa" : "mở khóa"} tài khoản ${name}`);
     } catch (err) {
       toast.error(
-        err.response?.data?.message || "Không thể cập nhật trạng thái!",
+        getAdminErrorMessage(err, "Không thể cập nhật trạng thái!"),
       );
     } finally {
       setUpdatingId("");

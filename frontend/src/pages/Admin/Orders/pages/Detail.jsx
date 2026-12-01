@@ -1,3 +1,5 @@
+import ConnectionErrorState from "../../components/ConnectionErrorState";
+import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
 import MoneyInput from "../../components/MoneyInput";
 import AdminSaveButton from "../../components/AdminSaveButton";
 import Address from "../../../../components/common/Address";
@@ -49,13 +51,16 @@ export default function OrderDetail({ readOnly = false }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [connectionError, setConnectionError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const title = `${readOnly ? "Chi tiết" : "Chỉnh sửa"} đơn hàng`;
 
   // Prepare request state before committing a changed route/filter.
-  const requestKey = JSON.stringify([orderId, readOnly]);
+  const requestKey = JSON.stringify([orderId, readOnly, revision]);
   const [previousRequestKey, setPreviousRequestKey] = useState(requestKey);
   if (previousRequestKey !== requestKey) {
     setPreviousRequestKey(requestKey);
+    setConnectionError(false);
     setLoading(true);
     setError("");
   }
@@ -71,9 +76,10 @@ export default function OrderDetail({ readOnly = false }) {
           });
       })
       .catch((err) => {
+        if (isCurrentRequest) setConnectionError(isConnectionError(err));
         if (isCurrentRequest)
           setError(
-            err.response?.data?.message || "Không thể tải chi tiết đơn hàng!",
+            getAdminErrorMessage(err, "Không thể tải chi tiết đơn hàng!"),
           );
       })
       .finally(() => {
@@ -82,7 +88,7 @@ export default function OrderDetail({ readOnly = false }) {
     return () => {
       isCurrentRequest = false;
     };
-  }, [orderId, readOnly]);
+  }, [orderId, readOnly, revision]);
 
   const changeField = (key, value) =>
     setOrder((previous) => ({ ...previous, [key]: value }));
@@ -125,7 +131,7 @@ export default function OrderDetail({ readOnly = false }) {
       navigate(back);
     } catch (err) {
       toast.error(
-        err.response?.data?.message || "Không thể cập nhật đơn hàng!",
+        getAdminErrorMessage(err, "Không thể cập nhật đơn hàng!"),
       );
     } finally {
       setSaving(false);
@@ -141,6 +147,7 @@ export default function OrderDetail({ readOnly = false }) {
         <Loading text="Đang tải đơn hàng..." />
       </div>
     );
+  if (error && connectionError) return <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />;
   if (error || !order || (!readOnly && !canEdit))
     return (
       <>
@@ -380,10 +387,9 @@ export default function OrderDetail({ readOnly = false }) {
                                     {item.product_name}
                                   </div>
                                 </Link>
-                                <div className="adm-sub">
-                                  {[item.size, item.color]
-                                    .filter(Boolean)
-                                    .join(" / ") || "—"}
+                                <div className="adm-order-options">
+                                  {item.size && <span className="adm-order-option">{item.size}</span>}
+                                  {item.color && <span className="adm-order-option">{item.color}</span>}
                                 </div>
                               </div>
                             </div>

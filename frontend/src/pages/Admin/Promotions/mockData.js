@@ -1,45 +1,35 @@
 // frontend/src/pages/Admin/Promotions/mockData.js
 
 export const PRODUCT_PROMOTION_STATUSES = [
-  { key: "active", label: "Đang hoạt động", color: "success" },
-  { key: "inactive", label: "Dừng hoạt động", color: "danger" },
-  { key: "paused", label: "Dừng hoạt động", color: "danger" },
-  { key: "out_of_stock", label: "Đã sử dụng hết suất", color: "warning" },
-  { key: "expired", label: "Đã hết thời gian", color: "secondary" },
-  { key: "ended", label: "Đã hết thời gian", color: "secondary" },
-  { key: "upcoming", label: "Sắp diễn ra", color: "info" },
+  { key: "active", label: "Hoạt động", color: "success" },
+  { key: "inactive", label: "Đã khóa", color: "danger" },
+  { key: "paused", label: "Đã khóa", color: "danger" },
+  { key: "out_of_stock", label: "Hết lượt sử dụng", color: "warning" },
+  { key: "expired", label: "Hết hạn", color: "secondary" },
+  { key: "ended", label: "Hết hạn", color: "secondary" },
+  { key: "upcoming", label: "Chưa bắt đầu", color: "info" },
 ];
 
 export const PRODUCT_PROMOTION_FILTER_STATUSES = [
-  { key: "active", label: "Đang hoạt động" },
-  { key: "inactive", label: "Dừng hoạt động" },
-  { key: "out_of_stock", label: "Đã sử dụng hết suất" },
-  { key: "expired", label: "Đã hết thời gian" },
+  { key: "upcoming", label: "Chưa bắt đầu" },
+  { key: "active", label: "Đang áp dụng" },
+  { key: "out_of_stock", label: "Hết lượt sử dụng" },
+  { key: "expired", label: "Hết hạn" },
 ];
 
 export const PRODUCT_SORT_OPTIONS = [
   { key: "default", label: "Mặc định" },
-  { key: "newest", label: "Mới nhất" },
-  { key: "oldest", label: "Cũ nhất" },
+  { key: "newest", label: "Ngày tạo: Mới nhất" },
+  { key: "oldest", label: "Ngày tạo: Cũ nhất" },
   { key: "usage_desc", label: "Lượt dùng: Nhiều → Ít" },
+  { key: "usage_asc", label: "Lượt dùng: Ít → Nhiều" },
   { key: "az", label: "Tên: A → Z" },
+  { key: "za", label: "Tên: Z → A" },
 ];
 
-export const ORDER_DISCOUNT_STATUSES = [
-  { key: "active", label: "Đang hoạt động", color: "success" },
-  { key: "inactive", label: "Dừng hoạt động", color: "danger" },
-  { key: "out_of_stock", label: "Đã sử dụng hết suất", color: "warning" },
-  { key: "expired", label: "Đã hết thời gian", color: "secondary" },
-];
+export const ORDER_DISCOUNT_STATUSES = PRODUCT_PROMOTION_STATUSES;
 
-export const ORDER_SORT_OPTIONS = [
-  { key: "default", label: "Mặc định" },
-  { key: "newest", label: "Mới nhất" },
-  { key: "oldest", label: "Cũ nhất" },
-  { key: "discount_desc", label: "Giá trị giảm: Cao → Thấp" },
-  { key: "usage_desc", label: "Lượt dùng: Nhiều → Ít" },
-  { key: "az", label: "Mã: A → Z" },
-];
+export const ORDER_SORT_OPTIONS = PRODUCT_SORT_OPTIONS;
 
 export const INITIAL_PRODUCT_PROMOTIONS = [
   {
@@ -289,9 +279,9 @@ export const INITIAL_ORDER_DISCOUNTS = [
 
 export const getProductPromotionStatus = (status) => {
   if (status === "active")
-    return { label: "Đang hoạt động", color: "success" };
+    return { label: "Hoạt động", color: "success" };
   if (status === "inactive" || status === "paused")
-    return { label: "Dừng hoạt động", color: "danger" };
+    return { label: "Đã khóa", color: "danger" };
   if (status === "out_of_stock" || status === "depleted")
     return { label: "Đã sử dụng hết suất", color: "warning" };
   if (status === "expired" || status === "ended")
@@ -308,16 +298,16 @@ export const getProductPromotionStatus = (status) => {
 
 export const getOrderDiscountStatus = (status) => {
   if (status === "out_of_stock" || status === "depleted") {
-    return { label: "Đã sử dụng hết suất", color: "warning" };
+    return { label: "Hết lượt sử dụng", color: "warning" };
   }
   if (status === "inactive" || status === "locked") {
-    return { label: "Dừng hoạt động", color: "danger" };
+    return { label: "Đã khóa", color: "danger" };
   }
   if (status === "expired") {
-    return { label: "Đã hết thời gian", color: "secondary" };
+    return { label: "Hết hạn", color: "secondary" };
   }
   if (status === "active") {
-    return { label: "Đang hoạt động", color: "success" };
+    return { label: "Hoạt động", color: "success" };
   }
   return (
     ORDER_DISCOUNT_STATUSES.find((item) => item.key === status) || {

@@ -6,9 +6,10 @@ const API_BASE = import.meta.env.DEV ? "/api" : import.meta.env.VITE_API_URL;
  * Gửi câu hỏi tới AI Service qua API Gateway (/api/chatbot -> /api/v1/chat).
  */
 export const sendMessageToBot = async ({
-  message,
+  message = "",
+  images = [],
   history = [],
-  top_k = 3,
+  top_k = 5,
   user_id,
   session_id,
 }) => {
@@ -17,6 +18,9 @@ export const sendMessageToBot = async ({
     history,
     top_k,
   };
+  if (Array.isArray(images) && images.length > 0) {
+    payload.images = images;
+  }
   if (user_id) payload.user_id = String(user_id);
   if (session_id) payload.session_id = String(session_id);
 

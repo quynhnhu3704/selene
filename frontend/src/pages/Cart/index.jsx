@@ -216,20 +216,18 @@ export default function Cart() {
         <Breadcrumb
           items={[{ label: "Trang chủ", path: "/" }, { label: "Giỏ hàng" }]}
         />
-        <div
-          style={{
-            padding: "80px 75px",
-            textAlign: "center",
-            background: "#fff",
-          }}
-        >
-          <EmptyState text="Không có sản phẩm nào để hiển thị" />
+        <div className="cart-empty">
+          <EmptyState className="text-center" text="Không có sản phẩm nào để hiển thị" />
+          <div className="mt-4">
           <Link
             to="/san-pham"
-            className="btn btn-dark fw-semibold px-5 form-btn"
+            className="d-inline-flex align-items-center gap-2 form-link-sm"
+            style={{ fontSize: 15 }}
           >
+            <i className="bi bi-arrow-left" />
             Khám phá sản phẩm
           </Link>
+          </div>
         </div>
       </>
     );

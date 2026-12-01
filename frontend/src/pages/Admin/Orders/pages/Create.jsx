@@ -1,3 +1,5 @@
+import ConnectionErrorState from "../../components/ConnectionErrorState";
+import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
 import MoneyInput from "../../components/MoneyInput";
 import Address from "../../../../components/common/Address";
 import AdminSaveButton from "../../components/AdminSaveButton";
@@ -30,10 +32,14 @@ export default function CreateOrder() {
   const [customerQuery, setCustomerQuery] = useState("");
   const [customers, setCustomers] = useState([]);
   const [customerSearchState, setCustomerSearchState] = useState("loading");
+  const [customerConnectionError, setCustomerConnectionError] = useState(false);
+  const [customerRevision, setCustomerRevision] = useState(0);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [productQuery, setProductQuery] = useState("");
   const [products, setProducts] = useState([]);
   const [productSearchState, setProductSearchState] = useState("loading");
+  const [productConnectionError, setProductConnectionError] = useState(false);
+  const [productRevision, setProductRevision] = useState(0);
   const [product, setProduct] = useState(null);
   const [items, setItems] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -48,6 +54,8 @@ export default function CreateOrder() {
     if (!canCreate) return;
     let current = true;
     const timer = setTimeout(() => {
+      setCustomerSearchState("loading");
+      setCustomerConnectionError(false);
       getAdminCustomers({ q: customerQuery, status: "active", limit: 100, include_order_counts: false })
         .then(({ data }) => {
           if (current) {
@@ -55,10 +63,14 @@ export default function CreateOrder() {
             setCustomerSearchState("ready");
           }
         })
-        .catch(() => {
+        .catch((err) => {
           if (current) {
             setCustomers([]);
             setCustomerSearchState("error");
+            if (isConnectionError(err)) {
+              setCustomerConnectionError(true);
+              return;
+            }
             toast.error(
               "Không thể tải khách hàng. Kiểm tra quyền xem khách hàng.",
             );
@@ -69,11 +81,13 @@ export default function CreateOrder() {
       current = false;
       clearTimeout(timer);
     };
-  }, [customerQuery, canCreate]);
+  }, [customerQuery, canCreate, customerRevision]);
   useEffect(() => {
     if (!canCreate) return;
     let current = true;
     const timer = setTimeout(() => {
+      setProductSearchState("loading");
+      setProductConnectionError(false);
       getProducts({ q: productQuery.trim(), limit: 100 })
         .then(({ data }) => {
           if (current) {
@@ -81,10 +95,14 @@ export default function CreateOrder() {
             setProductSearchState("ready");
           }
         })
-        .catch(() => {
+        .catch((err) => {
           if (current) {
             setProducts([]);
             setProductSearchState("error");
+            if (isConnectionError(err)) {
+              setProductConnectionError(true);
+              return;
+            }
             toast.error("Không thể tải sản phẩm!");
           }
         });
@@ -93,7 +111,7 @@ export default function CreateOrder() {
       current = false;
       clearTimeout(timer);
     };
-  }, [productQuery, canCreate]);
+  }, [productQuery, canCreate, productRevision]);
   const change = (key, value) =>
     setForm((previous) => ({ ...previous, [key]: value }));
   const chooseCustomer = (customer) => {
@@ -167,7 +185,7 @@ export default function CreateOrder() {
       toast.success("Tạo đơn hàng thành công!");
       navigate(`/admin/don-hang/${encodeURIComponent(data.order_id)}`);
     } catch (err) {
-      setError(err.response?.data?.message || "Không thể tạo đơn hàng!");
+      setError(getAdminErrorMessage(err, "Không thể tạo đơn hàng!"));
     } finally {
       setSaving(false);
     }
@@ -256,6 +274,7 @@ export default function CreateOrder() {
                     </option>
                   ))}
                 </AdminSelect>
+                {customerConnectionError && <ConnectionErrorState message="Không thể tải danh sách khách hàng!" onRetry={() => setCustomerRevision((value) => value + 1)} />}
               </div>
               {[
                 ["recipient_name", "Người nhận", "text"],
@@ -345,26 +364,37 @@ export default function CreateOrder() {
                     </option>
                   ))}
                 </AdminSelect>
+                {productConnectionError && <ConnectionErrorState message="Không thể tải danh sách sản phẩm!" onRetry={() => setProductRevision((value) => value + 1)} />}
               </div>
               {product && (
-                <div className="col-12 d-flex gap-2 flex-wrap">
-                  {product.variants?.map((variant) => (
+                <div className="col-12">
+                  <div className="form-label">Phân loại đã chọn</div>
+                  <div className="d-flex gap-3 flex-wrap">
+                  {product.variants?.map((variant) => {
+                    const selected = items.some(
+                      (item) => item.variant_id === variant.variant_id,
+                    );
+                    return (
                     <button
                       type="button"
-                      className="form-btn btn btn-outline-dark mb-0"
+                      className="form-btn btn btn-outline-danger fw-semibold px-4 rounded-pill adm-order-variant"
                       key={variant.variant_id}
+                      aria-pressed={selected}
                       disabled={
-                        Number(variant.stock_quantity) < 1 ||
-                        items.some(
-                          (item) => item.variant_id === variant.variant_id,
-                        )
+                        Number(variant.stock_quantity) < 1 || selected
                       }
                       onClick={() => addItem(variant)}
                     >
+                      <i className="bi bi-tag" aria-hidden="true" />
+                      <span>
                       {variant.size} / {variant.color} — Còn{" "}
-                      {variant.stock_quantity} <i className="bi bi-plus-lg" aria-hidden="true" />
+                      {variant.stock_quantity}
+                      </span>
+                      <i className={`bi ${selected ? "bi-check-lg" : "bi-plus-lg"}`} aria-hidden="true" />
                     </button>
-                  ))}
+                    );
+                  })}
+                  </div>
                 </div>
               )}
               <div className="col-12">
@@ -377,7 +407,7 @@ export default function CreateOrder() {
                       <th className="text-end">Đơn giá</th>
                       <th className="text-center">Số lượng</th>
                       <th className="text-end">Thành tiền</th>
-                      <th><span className="visually-hidden">Thao tác</span></th>
+                      <th className="position-relative"><span className="visually-hidden">Thao tác</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -415,8 +445,9 @@ export default function CreateOrder() {
                               >
                                 <div className="adm-name">{item.product_name}</div>
                               </Link>
-                              <div className="adm-sub">
-                                {[item.size, item.color].filter(Boolean).join(" / ")}
+                              <div className="adm-order-options">
+                                {item.size && <span className="adm-order-option">{item.size}</span>}
+                                {item.color && <span className="adm-order-option">{item.color}</span>}
                               </div>
                             </div>
                           </div>

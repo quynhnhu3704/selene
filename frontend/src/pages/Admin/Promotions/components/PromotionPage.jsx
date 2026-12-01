@@ -1,3 +1,6 @@
+import { ACTIVITY_STATUSES, getActivityStatus } from "../activityStatus";
+import ConnectionErrorState from "../../components/ConnectionErrorState";
+import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
 import EmptyState from "../../../../components/common/EmptyState";
 import AdminSelect from "../../components/AdminSelect";
 import { DateInput } from "../../../../components/common/DatePicker";
@@ -92,7 +95,7 @@ export default function PromotionPage({ create = false }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
 
-  const base = "/admin/khuyen-mai/san-pham";
+  const base = "/admin/uu-dai/khuyen-mai";
   const requestedReturn = params.get("returnUrl");
   const back =
     requestedReturn === base || requestedReturn?.startsWith(base + "?")
@@ -121,6 +124,8 @@ export default function PromotionPage({ create = false }) {
   const [loading, setLoading] = useState(!create);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [connectionError, setConnectionError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [actualPromoId, setActualPromoId] = useState(promotionId);
 
   // Product selection state
@@ -128,7 +133,26 @@ export default function PromotionPage({ create = false }) {
   const [productSearchQuery, setProductSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchConnectionError, setSearchConnectionError] = useState(false);
+  const [searchRevision, setSearchRevision] = useState(0);
   const searchTimeoutRef = useRef(null);
+  const productSearchRef = useRef(null);
+  const [isProductSearchOpen, setIsProductSearchOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isProductSearchOpen) return;
+    const closeOutside = (event) => {
+      if (!productSearchRef.current?.contains(event.target)) {
+        setIsProductSearchOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, [isProductSearchOpen]);
 
   // Load promotion details when editing
   useEffect(() => {
@@ -138,6 +162,7 @@ export default function PromotionPage({ create = false }) {
     const loadPromotion = async () => {
       setLoading(true);
       setError("");
+      setConnectionError(false);
 
       let promoData = null;
 
@@ -148,6 +173,13 @@ export default function PromotionPage({ create = false }) {
           promoData = res.data;
         }
       } catch (apiErr) {
+        if (!isCurrentRequest) return;
+        if (isConnectionError(apiErr)) {
+          setConnectionError(true);
+          setError("Không thể tải thông tin khuyến mãi!");
+          setLoading(false);
+          return;
+        }
         console.warn(
           "Không thể tải thông tin khuyến mãi từ API:",
           apiErr.message,
@@ -232,10 +264,11 @@ export default function PromotionPage({ create = false }) {
     return () => {
       isCurrentRequest = false;
     };
-  }, [create, promotionId]);
+  }, [create, promotionId, revision]);
 
   // Debounce product search for specific products selection
   useEffect(() => {
+    let current = true;
     if (form.scope_type !== "specific" || !productSearchQuery.trim()) {
       setSearchResults([]);
       return;
@@ -246,28 +279,33 @@ export default function PromotionPage({ create = false }) {
     }
 
     searchTimeoutRef.current = setTimeout(async () => {
+      setSearchConnectionError(false);
       setIsSearching(true);
       try {
         const res = await getProducts({
           q: productSearchQuery.trim(),
           limit: 15,
         });
+        if (!current) return;
         const list = res?.data || [];
         setSearchResults(list);
       } catch (err) {
+        if (!current) return;
+        setSearchConnectionError(isConnectionError(err));
         console.warn("Lỗi tìm kiếm sản phẩm:", err);
         setSearchResults([]);
       } finally {
-        setIsSearching(false);
+        if (current) setIsSearching(false);
       }
     }, 300);
 
     return () => {
+      current = false;
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
       }
     };
-  }, [productSearchQuery, form.scope_type]);
+  }, [productSearchQuery, form.scope_type, searchRevision]);
 
   const handleChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -298,10 +336,6 @@ export default function PromotionPage({ create = false }) {
     setSelectedProducts((prev) =>
       prev.filter((p) => p.product_id !== productId),
     );
-  };
-
-  const handleClearAllProducts = () => {
-    setSelectedProducts([]);
   };
 
   // Tính giá sau giảm trực quan cho từng sản phẩm
@@ -406,9 +440,7 @@ export default function PromotionPage({ create = false }) {
       navigate(back);
     } catch (err) {
       toast.error(
-        err.response?.data?.message ||
-          err.message ||
-          "Đã xảy ra lỗi khi lưu chương trình khuyến mãi!",
+        getAdminErrorMessage(err, "Đã xảy ra lỗi khi lưu chương trình khuyến mãi!"),
       );
     } finally {
       setSaving(false);
@@ -498,7 +530,7 @@ export default function PromotionPage({ create = false }) {
           >
             <i className="bi bi-arrow-left me-1" /> Quay lại
           </Link>
-          <AdminSaveButton onClick={handleSubmit} disabled={loading} saving={saving}>
+          <AdminSaveButton onClick={handleSubmit} disabled={loading || Boolean(error)} saving={saving}>
             {create ? "Thêm khuyến mãi" : "Lưu thay đổi"}
           </AdminSaveButton>
         </div>
@@ -511,6 +543,8 @@ export default function PromotionPage({ create = false }) {
         >
           <Loading text="Đang tải khuyến mãi..." />
         </div>
+      ) : error && connectionError ? (
+        <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
       ) : error ? (
         <div className="bg-white rounded-3 p-4 border text-center py-5">
           <div className="text-danger fs-1 mb-2">
@@ -558,15 +592,17 @@ export default function PromotionPage({ create = false }) {
                     <label className="form-label">Trạng thái hoạt động</label>
                     <AdminSelect
                       aria-label="Trạng thái hoạt động"
-                      value={form.status}
+                      value={getActivityStatus(form.status)}
                       onChange={(e) => handleChange("status", e.target.value)}
                       disabled={saving}
                     >
-                      <option value="active">Đang hoạt động</option>
-                      <option value="inactive">Dừng hoạt động</option>
-                      <option value="out_of_stock">Đã sử dụng hết suất</option>
-                      <option value="expired">Đã hết thời gian</option>
+                      {ACTIVITY_STATUSES.map(({ key, label }) => (
+                        <option key={key} value={key}>{label}</option>
+                      ))}
                     </AdminSelect>
+                    <div className="adm-sub text-danger mt-2">
+                      (*) Thời gian và lượt sử dụng quyết định tình trạng áp dụng.
+                    </div>
                   </div>
 
                   <div className="col-12">
@@ -919,90 +955,83 @@ export default function PromotionPage({ create = false }) {
                   </div>
                 </div>
 
-                {form.scope_type === "all" ? (
-                  <div className="alert alert-light border d-flex align-items-center gap-3 py-3 px-3 mb-0">
-                    <i className="bi bi-check-circle-fill text-success fs-4" />
-                    <div>
-                      Chương trình khuyến mãi này sẽ áp dụng giảm giá cho{" "}
-                      <strong>toàn bộ danh mục sản phẩm</strong> đang bán tại hệ thống.
-                    </div>
-                  </div>
-                ) : (
+                {form.scope_type === "specific" && (
                   <div>
                     {/* Thanh tìm kiếm sản phẩm để thêm vào */}
-                    <div className="position-relative mb-3">
-                      <div className="input-group">
-                        <span className="input-group-text bg-white border-end-0">
-                          <i className="bi bi-search text-muted" />
-                        </span>
+                    <div
+                      className="position-relative mb-3"
+                      ref={productSearchRef}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") setIsProductSearchOpen(false);
+                      }}
+                    >
+                      <div className="adm-toolbar-search" style={{ maxWidth: "none", width: "100%" }}>
+                        <i className="bi bi-search" />
                         <input
                           type="text"
-                          className="form-control border-start-0"
+                          className="form-control"
+                          aria-label="Tìm sản phẩm theo tên hoặc mã"
+                          style={isSearching ? { paddingRight: 40 } : undefined}
                           placeholder="Tìm sản phẩm theo tên hoặc mã để thêm vào..."
                           value={productSearchQuery}
-                          onChange={(e) => setProductSearchQuery(e.target.value)}
+                          onFocus={() => setIsProductSearchOpen(true)}
+                          onChange={(e) => {
+                            setProductSearchQuery(e.target.value);
+                            setIsProductSearchOpen(true);
+                          }}
                         />
                         {isSearching && (
-                          <span className="input-group-text bg-white">
+                          <span className="position-absolute top-50 end-0 translate-middle-y me-3" role="status" aria-label="Đang tìm sản phẩm">
                             <span className="spinner-border spinner-border-sm text-dark" />
                           </span>
                         )}
                       </div>
 
+                      {isProductSearchOpen && searchConnectionError && <ConnectionErrorState message="Không thể tải danh sách sản phẩm!" onRetry={() => setSearchRevision((value) => value + 1)} />}
                       {/* Dropdown kết quả tìm kiếm */}
-                      {searchResults.length > 0 && (
-                        <div className="promo-prod-search-dropdown p-2 shadow">
-                          <div className="d-flex justify-content-between align-items-center px-2 py-1 border-bottom text-muted small">
-                            <span>Kết quả tìm kiếm ({searchResults.length})</span>
-                            <button
-                              type="button"
-                              className="form-link-sm border-0 bg-transparent p-0"
-                              onClick={() => setSearchResults([])}
-                            >
-                              Đóng
-                            </button>
-                          </div>
+                      {isProductSearchOpen && productSearchQuery.trim() && searchResults.length > 0 && (
+                        <div className="promo-prod-search-dropdown">
                           {searchResults.map((prod) => {
                             const isAdded = selectedProducts.some(
                               (p) => p.product_id === prod.product_id,
                             );
                             const imgUrl = getFirstImageUrl(prod);
+                            const originalPrice = Number(prod.original_price ?? prod.price ?? 0);
+                            const currentPrice = Number(prod.discount_price ?? prod.price ?? originalPrice);
 
                             return (
                               <div
                                 key={prod.product_id}
-                                className="promo-prod-item d-flex align-items-center justify-content-between p-2 rounded gap-2"
+                                className="promo-prod-item"
                               >
-                                <div className="d-flex align-items-center gap-2 overflow-hidden">
-                                  <ProductImage
-                                    src={imgUrl}
-                                    alt=""
-                                    className="adm-thumb"
-                                  />
-                                  <div className="text-truncate">
-                                    <div
-                                      className="fw-semibold text-dark text-truncate"
-                                    >
-                                      {prod.product_name}
-                                    </div>
-                                    <div
-                                      className="text-muted small"
-                                    >
-                                      {fmtVND(prod.price || prod.original_price)}
-                                    </div>
+                                <ProductImage
+                                  src={imgUrl}
+                                  alt=""
+                                  className="promo-prod-image"
+                                />
+                                <div className="promo-prod-info">
+                                  <div className="promo-prod-category">
+                                    {prod.category_name || "Chưa phân loại"}
+                                  </div>
+                                  <div className="promo-prod-name">{prod.product_name}</div>
+                                  <div className="promo-prod-prices">
+                                    <span className="promo-prod-price">{fmtVND(currentPrice)}</span>
+                                    {originalPrice > currentPrice && (
+                                      <del className="promo-prod-original">{fmtVND(originalPrice)}</del>
+                                    )}
                                   </div>
                                 </div>
                                 <button
                                   type="button"
-                                  className={`form-btn btn ${
-                                    isAdded
-                                      ? "btn-secondary disabled"
-                                      : "btn-outline-dark"
-                                  } mb-0 flex-shrink-0`}
-                                  disabled={isAdded}
-                                  onClick={() => handleAddProduct(prod)}
+                                  className={`promo-prod-add${isAdded ? " is-added" : ""}`}
+                                  aria-label={`${isAdded ? "Đã thêm" : "Thêm"} ${prod.product_name}`}
+                                  title={isAdded ? "Đã thêm" : "Thêm sản phẩm"}
+                                  aria-disabled={isAdded}
+                                  onClick={() => {
+                                    if (!isAdded) handleAddProduct(prod);
+                                  }}
                                 >
-                                  {isAdded ? "Đã thêm" : "+ Thêm"}
+                                  <i className={`bi ${isAdded ? "bi-check-lg" : "bi-plus-lg"}`} aria-hidden="true" />
                                 </button>
                               </div>
                             );
@@ -1014,7 +1043,7 @@ export default function PromotionPage({ create = false }) {
                     {/* Danh sách sản phẩm đã chọn */}
                     {selectedProducts.length === 0 ? (
                       <div className="page-empty py-4">
-                        <EmptyState text="Chưa có sản phẩm nào được chọn. Hãy tìm kiếm ở trên để thêm sản phẩm." />
+                        <EmptyState text="Không có sản phẩm nào để hiển thị" />
                       </div>
                     ) : (
                       <div>
@@ -1022,13 +1051,6 @@ export default function PromotionPage({ create = false }) {
                           <span className="small text-muted">
                             Danh sách {selectedProducts.length} sản phẩm áp dụng:
                           </span>
-                          <button
-                            type="button"
-                            className="form-btn btn btn-outline-danger mb-0"
-                            onClick={handleClearAllProducts}
-                          >
-                            <i className="bi bi-trash me-1" /> Xóa tất cả
-                          </button>
                         </div>
 
                         <div
@@ -1038,11 +1060,11 @@ export default function PromotionPage({ create = false }) {
                           <table className="table adm-table adm-product-selection-table mb-0">
                             <thead>
                               <tr>
-                                <th style={{ width: "6%" }} className="text-center">#</th>
+                                <th style={{ width: "6%" }} className="text-center" />
                                 <th style={{ width: "44%" }}>Sản phẩm</th>
                                 <th style={{ width: "22%" }} className="text-end">Giá gốc</th>
-                                <th style={{ width: "20%" }} className="text-end text-success">Giá sau giảm</th>
-                                <th style={{ width: "8%" }} className="text-center">Xóa</th>
+                                <th style={{ width: "20%" }} className="text-end">Giá sau giảm</th>
+                                <th style={{ width: "8%" }} className="text-center" />
                               </tr>
                             </thead>
                             <tbody>
@@ -1065,7 +1087,7 @@ export default function PromotionPage({ create = false }) {
                                       </div>
                                     </td>
                                     <td className="text-end text-nowrap">
-                                      <span className="text-muted" style={{ textDecoration: discounted < origPrice ? "line-through" : "none" }}>
+                                      <span className="text-muted fw-medium" style={{ textDecoration: discounted < origPrice ? "line-through" : "none" }}>
                                         {fmtVND(origPrice)}
                                       </span>
                                     </td>
@@ -1081,7 +1103,7 @@ export default function PromotionPage({ create = false }) {
                                         title="Xóa khỏi chương trình"
                                         onClick={() => handleRemoveProduct(p.product_id)}
                                       >
-                                        <i className="bi bi-x-lg" />
+                                        <i className="bi bi-trash" />
                                       </button>
                                     </td>
                                   </tr>
@@ -1187,7 +1209,7 @@ export default function PromotionPage({ create = false }) {
                       {form.code || "PROMOTIONCODE"}
                     </span>
                     <span
-                      className={`adm-status adm-status-wide rounded-pill text-${
+                      className={`adm-status rounded-pill text-${
                         PRODUCT_PROMOTION_STATUSES.find(
                           (s) => s.key === form.status,
                         )?.color || "secondary"
@@ -1195,7 +1217,7 @@ export default function PromotionPage({ create = false }) {
                         PRODUCT_PROMOTION_STATUSES.find(
                           (s) => s.key === form.status,
                         )?.color || "secondary"
-                      }-subtle px-2 py-1`}
+                      }-subtle`}
                     >
                       {PRODUCT_PROMOTION_STATUSES.find(
                         (s) => s.key === form.status,

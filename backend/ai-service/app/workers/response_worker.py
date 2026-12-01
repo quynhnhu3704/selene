@@ -18,7 +18,7 @@ def _format_fallback_reply(context: PipelineContext) -> str:
         )
 
     lines = ["Selene tìm thấy một số sản phẩm phù hợp cho bạn:"]
-    for item in context.retrieved_items[:3]:
+    for item in context.retrieved_items[:5]:
         name = item.product_name or item.text or f"Sản phẩm {item.id}"
         price = item.discount_price or item.original_price
         price_str = f" - {int(price):,}đ".replace(",", ".") if price else ""
@@ -92,11 +92,32 @@ class ResponseWorker(BaseWorker):
         messages.append({"role": "user", "content": user_payload})
 
         system_prompt = CHAT_SYSTEM_PROMPT
+        if context.conversation_intent == "compare":
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "CHẾ ĐỘ SO SÁNH (QUAN TRỌNG):\n"
+                "Khách hàng đang nhờ so sánh hoặc chọn giữa nhiều mẫu/màu trang phục (trong ảnh hoặc trong câu hỏi). "
+                "Hãy thực hiện đúng các bước sau:\n"
+                "- Nhận diện đầy đủ từng mẫu/màu theo thứ tự rõ ràng (ví dụ: Mẫu/Màu 1 bên trái, Mẫu/Màu 2 bên phải...).\n"
+                "- Nêu **ưu điểm** và **nhược điểm (điểm cần cân nhắc) một cách tinh tế, khéo léo, lịch sự** cho từng mẫu/màu "
+                "dựa trên đúng bối cảnh/dịp khách hỏi (ví dụ: đi biển, đi tiệc, khai trương, tôn da, độ nổi bật, sự thoải mái...).\n"
+                "- Kết luận nhẹ nhàng, rõ ràng nên chọn mẫu/màu nào phù hợp nhất và lý do.\n"
+                "- TUYỆT ĐỐI KHÔNG gợi ý thêm sản phẩm mới của cửa hàng."
+            )
+        elif context.images:
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "Khách hàng có gửi kèm hình ảnh trang phục để hỏi shop có mẫu tương tự không. "
+                "Hãy nhận xét ngắn gọn kiểu dáng, màu sắc của trang phục trong ảnh và đối chiếu với `qdrant_results` "
+                "để gợi ý đầy đủ 5 sản phẩm giống nhất hoặc tương tự nhất đang có tại Selene (nếu `qdrant_results` có đủ 5 mẫu; "
+                "nếu ít hơn thì gợi ý hết)."
+            )
         if context.user_memory:
             system_prompt = (
-                f"{CHAT_SYSTEM_PROMPT}\n\n"
+                f"{system_prompt}\n\n"
                 "Ngữ cảnh khách hàng từ các cuộc trò chuyện trước "
-                "(dùng để cá nhân hóa tư vấn, không tự bịa đặt thêm thông tin ngoài ngữ cảnh):\n"
+                "(dùng để cá nhân hóa tư vấn về gu thời trang/ngân sách, không tự bịa đặt thêm thông tin; "
+                "hạn chế tối đa và không tự ý nhắc lại cân nặng/chiều cao nếu khách không đề cập trong phiên hiện tại):\n"
                 f"{context.user_memory}"
             )
 
@@ -104,6 +125,7 @@ class ResponseWorker(BaseWorker):
             ai_reply = await self.llm_client.generate(
                 messages=messages,
                 system_prompt=system_prompt,
+                images=context.images or None,
             )
             if ai_reply:
                 context.reply = ai_reply
@@ -117,7 +139,7 @@ class ResponseWorker(BaseWorker):
                         if (item.product_name and item.product_name.casefold() in reply_lower)
                         or (item.product_id and item.product_id.casefold() in reply_lower)
                     ]
-                    if mentioned:
+                    if mentioned or context.images:
                         context.retrieved_items = mentioned
                 return context
         except Exception as exc:
