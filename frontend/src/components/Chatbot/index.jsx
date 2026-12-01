@@ -881,11 +881,12 @@ function Chatbot() {
   };
 
   // Gửi tin nhắn trong 1 cuộc trò chuyện duy nhất: mặc định AI trả lời, nếu AI lỗi/không xử lý được sẽ chuyển sang nhân viên
-  const send = async () => {
-    if ((!message.trim() && selectedFiles.length === 0) || sendingRef.current) return;
-    const text = message.trim();
-    const filesToSend = [...selectedFiles];
-    const previewsToSend = [...filePreviews];
+  const send = async (overrideText) => {
+    const isOverride = typeof overrideText === "string";
+    const text = (isOverride ? overrideText : message).trim();
+    if ((!text && selectedFiles.length === 0) || sendingRef.current) return;
+    const filesToSend = isOverride ? [] : [...selectedFiles];
+    const previewsToSend = isOverride ? [] : [...filePreviews];
     const replying = replyingTo;
 
     const isStaffHandling = conversationStatus === "processing" || handedOffToStaff;
@@ -997,6 +998,7 @@ function Chatbot() {
               content: botData.reply,
               text: botData.reply,
               products: Array.isArray(botData.products) ? botData.products : [],
+              quick_replies: Array.isArray(botData.quick_replies) ? botData.quick_replies : [],
               created_at: new Date().toISOString(),
             },
           ]);
@@ -1137,6 +1139,7 @@ function Chatbot() {
 
         let replyText = "";
         let replyProducts = [];
+        let replyQuickReplies = [];
         let shouldHandoff = false;
 
         try {
@@ -1154,6 +1157,7 @@ function Chatbot() {
           } else {
             replyText = botData.reply;
             replyProducts = Array.isArray(botData.products) ? botData.products : [];
+            replyQuickReplies = Array.isArray(botData.quick_replies) ? botData.quick_replies : [];
           }
         } catch (aiErr) {
           console.warn("AI Service error, handing off to staff:", aiErr);
@@ -1178,6 +1182,7 @@ function Chatbot() {
               const enrichedAiMsg = {
                 ...savedAiMsg,
                 products: replyProducts,
+                quick_replies: replyQuickReplies,
               };
               setMessages((prev) => {
                 const filtered = prev.filter(
@@ -1201,6 +1206,7 @@ function Chatbot() {
             content: replyText,
             text: replyText,
             products: replyProducts,
+            quick_replies: replyQuickReplies,
             created_at: new Date().toISOString(),
           },
         ]);
@@ -1706,6 +1712,48 @@ function Chatbot() {
                         ))}
                       </div>
                     )}
+                    {!isCustomer &&
+                      index === messages.length - 1 &&
+                      !isSending &&
+                      msg.quick_replies?.length > 0 && (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "6px",
+                            marginTop: "8px",
+                          }}
+                        >
+                          {msg.quick_replies.map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => send(chip)}
+                              style={{
+                                border: "1px solid #9b2c3b",
+                                backgroundColor: "#fff",
+                                color: "#9b2c3b",
+                                borderRadius: "999px",
+                                padding: "5px 12px",
+                                fontSize: "12px",
+                                fontWeight: 500,
+                                cursor: "pointer",
+                                transition: "all 0.15s ease",
+                              }}
+                              onMouseEnter={(e) => {
+                                e.currentTarget.style.backgroundColor = "#9b2c3b";
+                                e.currentTarget.style.color = "#fff";
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.style.backgroundColor = "#fff";
+                                e.currentTarget.style.color = "#9b2c3b";
+                              }}
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                         {/* Huy hiệu tổng hợp cảm xúc gắn ở chân tin nhắn (như ảnh mẫu) */}
                         {hasReactions && (
                           <ReactionBadge
