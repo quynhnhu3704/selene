@@ -215,7 +215,7 @@ export default function OrderDetail({ readOnly = false }) {
               <i className="bi bi-person" />
               Thông tin đơn hàng
             </h2>
-            <div className="row g-3">
+            <div className="row g-3 gx-4">
               <div className="col-md-6">
                 <div className="form-label">Mã đơn</div>
                 <div className="adm-order-field-value">{order.order_code}</div>
@@ -458,7 +458,7 @@ export default function OrderDetail({ readOnly = false }) {
               <i className="bi bi-credit-card" />
               Tổng thanh toán
             </h2>
-            <div className="row g-3">
+            <div className="row g-3 gx-4">
               <div className="col-md-4 d-flex flex-column">
                 <div className="form-label">Tiền hàng</div>
                 <div className="adm-order-field-value d-flex align-items-center flex-grow-1">

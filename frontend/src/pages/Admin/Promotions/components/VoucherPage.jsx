@@ -366,7 +366,7 @@ export default function VoucherPage({ create = false }) {
                   <span>Thông tin cơ bản</span>
                 </div>
 
-                <div className="row g-3">
+                <div className="row g-3 gx-4">
                   <div className="col-12 col-md-6">
                     <label className="form-label">
                       Mã Voucher <span className="text-danger">*</span>
@@ -441,7 +441,7 @@ export default function VoucherPage({ create = false }) {
                   </span>
                 </div>
 
-                <div className="row g-3">
+                <div className="row g-3 gx-4">
                   <div className="col-12 col-md-4">
                     <label className="form-label">Loại giảm giá</label>
                     <AdminSelect
@@ -596,7 +596,7 @@ export default function VoucherPage({ create = false }) {
                   </span>
                 </div>
 
-                <div className="row g-3">
+                <div className="row g-3 gx-4">
                   <div className="col-12 col-md-6">
                     <label className="form-label">
                       Ngày bắt đầu <span className="text-danger">*</span>

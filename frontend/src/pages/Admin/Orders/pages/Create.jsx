@@ -4,7 +4,7 @@ import MoneyInput from "../../components/MoneyInput";
 import Address from "../../../../components/common/Address";
 import AdminSaveButton from "../../components/AdminSaveButton";
 import AdminSelect from "../../components/AdminSelect";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { toast } from "react-toastify";
@@ -225,7 +225,7 @@ export default function CreateOrder() {
               <i className="bi bi-person" />
               Thông tin người nhận
             </h2>
-            <div className="row g-3">
+            <div className="row g-3 gx-4">
               <div className="col-md-6">
                 <label className="form-label" htmlFor="customer-search">
                   Tìm khách hàng
@@ -317,7 +317,7 @@ export default function CreateOrder() {
               <i className="bi bi-bag" />
               Sản phẩm trong đơn
             </h2>
-            <div className="row g-3">
+            <div className="row g-3 gx-4">
               <div className="col-md-6">
                 <label htmlFor="product-search" className="form-label">
                   Tìm sản phẩm
@@ -387,8 +387,15 @@ export default function CreateOrder() {
                     >
                       <i className="bi bi-tag" aria-hidden="true" />
                       <span>
-                      {variant.size} / {variant.color} — Còn{" "}
-                      {variant.stock_quantity}
+                        {[variant.color, variant.size].filter(Boolean).map((value, index) => (
+                          <Fragment key={index}>
+                            {index > 0 && <i className="bi bi-dash mx-1" aria-hidden="true" />}
+                            {value}
+                          </Fragment>
+                        ))}
+                      </span>
+                      <span className="adm-order-variant-stock">
+                        Còn {variant.stock_quantity}
                       </span>
                       <i className={`bi ${selected ? "bi-check-lg" : "bi-plus-lg"}`} aria-hidden="true" />
                     </button>
@@ -446,8 +453,8 @@ export default function CreateOrder() {
                                 <div className="adm-name">{item.product_name}</div>
                               </Link>
                               <div className="adm-order-options">
-                                {item.size && <span className="adm-order-option">{item.size}</span>}
                                 {item.color && <span className="adm-order-option">{item.color}</span>}
+                                {item.size && <span className="adm-order-option">{item.size}</span>}
                               </div>
                             </div>
                           </div>
@@ -457,7 +464,7 @@ export default function CreateOrder() {
                           <input
                             className="form-control text-center mx-auto adm-order-quantity"
                             style={{ width: 100 }}
-                            aria-label={`Số lượng ${item.product_name} ${item.size} ${item.color}`}
+                            aria-label={`Số lượng ${item.product_name} ${item.color} ${item.size}`}
                             required
                             type="number"
                             placeholder="Số lượng"
@@ -515,7 +522,7 @@ export default function CreateOrder() {
               <i className="bi bi-credit-card" />
               Thanh toán
             </h2>
-            <div className="row g-3">
+            <div className="row g-3 gx-4">
               <div className="col-md-4">
                 <label className="form-label" htmlFor="payment_method">
                   Thanh toán

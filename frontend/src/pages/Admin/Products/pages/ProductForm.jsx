@@ -448,7 +448,7 @@ export default function ProductForm({ mode = "edit" }) {
               ) : (
                 variants.map((variant, index) => (
                 <div className="edit-variant" key={variant.variant_id || index}>
-                    <div className="row g-3 align-items-end">
+                    <div className="row g-3 gx-4 align-items-end">
                     {/* Size */}
                     <div className="col-6 col-md-3">
                       <label className={`form-label${index > 0 ? " d-md-none" : ""}`} htmlFor={`variant-size-${index}`}>
@@ -561,7 +561,7 @@ export default function ProductForm({ mode = "edit" }) {
                 <i className="bi bi-tag" /> Giá & tồn kho
               </div>
 
-              <div className="row g-3">
+              <div className="row g-3 gx-4">
                 {/* Giá sản phẩm */}
                 <div className="col-12 col-md-6">
                   <label className="form-label" htmlFor="ep-price">
