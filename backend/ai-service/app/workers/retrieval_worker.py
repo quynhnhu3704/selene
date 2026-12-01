@@ -273,9 +273,17 @@ class RetrievalWorker(BaseWorker):
                     search_queries.append(name.strip())
                     existing_cf.add(name.casefold())
 
-        query_vectors = await self.embedding_client.embed_batch(
-            search_queries, task="retrieval.query"
-        )
+        try:
+            query_vectors = await asyncio.wait_for(
+                self.embedding_client.embed_batch(search_queries, task="retrieval.query"),
+                timeout=settings.embedding_timeout + 2,
+            )
+        except Exception as exc:
+            # Embedding chậm/lỗi: bỏ qua tìm kiếm để vẫn trả lời được thay vì treo cả request.
+            logger.warning("RetrievalWorker embedding skipped: %r", exc)
+            context.retrieved_items = []
+            context.matched = False
+            return context
 
         personalize_active = (
             context.conversation_intent in ("new_search", "alternative")

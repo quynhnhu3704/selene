@@ -17,7 +17,8 @@
     "dev:order": "npm run dev --prefix backend/order-service",
     "dev:product": "npm run dev --prefix backend/product-service",
     "dev:notify": "npm run dev --prefix backend/notify-service",
-    "dev:app": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 concurrently \"npm run dev:frontend\" \"npm run dev:gateway\" \"npm run dev:auth\" \"npm run dev:product\" \"npm run dev:order\" \"npm run dev:notify\" \"npm run dev:chat\"",
+    "dev:app": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 concurrently \"npm run dev:frontend\" \"npm run dev:gateway\" \"npm run dev:auth\" \"npm run dev:product\" \"npm run dev:order\" \"npm run dev:notify\" \"npm run dev:chat\" \"npm run dev:ai\"",
+    "dev:ai": "cd backend/ai-service && .venv\\Scripts\\python.exe -u -m app.main",
     "dev:chat": "npm run dev --prefix backend/chat-service"
   },
   "dependencies": {

@@ -116,11 +116,17 @@ class LLMClient:
         if system_prompt:
             body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
 
+        max_attempts = max(1, settings.llm_max_attempts)
         async with httpx.AsyncClient(timeout=settings.llm_timeout) as client:
-            for attempt in range(3):
+            for attempt in range(max_attempts):
                 resp = await client.post(url, headers=headers, json=body)
-                if resp.status_code in (429, 503) and attempt < 2:
-                    logger.warning("Gemini API transient %s, retrying (%s/2)...", resp.status_code, attempt + 1)
+                if resp.status_code in (429, 503) and attempt < max_attempts - 1:
+                    logger.warning(
+                        "Gemini API transient %s, retrying (%s/%s)...",
+                        resp.status_code,
+                        attempt + 1,
+                        max_attempts - 1,
+                    )
                     await asyncio.sleep(1.5 * (attempt + 1))
                     continue
                 if resp.is_error:

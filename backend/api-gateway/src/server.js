@@ -103,14 +103,21 @@ app.use(
     target: AI_SERVICE_URL,
     changeOrigin: true,
     pathRewrite: (path) => `/api/v1/chat${path === "/" ? "" : path}`,
-    proxyTimeout: 45000,
+    proxyTimeout: 60000, // frontend chờ 65s; ai-service tự giới hạn từng bước để trả lời trước mốc này
     on: {
       error: (err, req, res) => {
-        console.error("Proxy Error (Chatbot):", err.message);
-        res.writeHead(502, { "Content-Type": "application/json" });
+        console.error(
+          `Proxy Error (Chatbot -> ${AI_SERVICE_URL}):`,
+          err.code || "",
+          err.message,
+        );
+        if (res.headersSent || res.destroyed) return;
+        // ECONNREFUSED: ai-service chưa chạy; ETIMEDOUT/ECONNRESET: ai-service phản hồi quá lâu.
+        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code) ? 504 : 502;
+        res.writeHead(status, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
-            status: 502,
+            status,
             message: "Trợ lý ảo Selene đang tạm thời không hoạt động.",
           }),
         );

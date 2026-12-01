@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 
@@ -203,10 +204,13 @@ class ResponseWorker(BaseWorker):
             )
 
         try:
-            ai_reply = await self.llm_client.generate(
-                messages=messages,
-                system_prompt=system_prompt,
-                images=context.images or None,
+            ai_reply = await asyncio.wait_for(
+                self.llm_client.generate(
+                    messages=messages,
+                    system_prompt=system_prompt,
+                    images=context.images or None,
+                ),
+                timeout=settings.response_timeout,
             )
             if ai_reply:
                 context.reply = ai_reply
@@ -228,7 +232,7 @@ class ResponseWorker(BaseWorker):
                     )
                 return context
         except Exception as exc:
-            logger.error("ResponseWorker LLM error: %s", exc)
+            logger.error("ResponseWorker LLM error: %r", exc)
 
         context.reply = _format_fallback_reply(context)
         context.source = "qdrant-fallback"

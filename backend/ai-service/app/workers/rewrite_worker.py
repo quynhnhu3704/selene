@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -159,7 +160,12 @@ class RewriteWorker(BaseWorker):
             else []
         )
 
-        if not self.llm_client.is_configured():
+        # Bỏ bước gọi LLM viết lại câu hỏi với tin nhắn chỉ có chữ (tiết kiệm 1 lượt gọi LLM).
+        # Vẫn dùng LLM khi có ảnh vì cần hiểu ảnh để tạo truy vấn tìm kiếm.
+        use_llm_rewrite = self.llm_client.is_configured() and (
+            settings.rewrite_llm_enabled or bool(context.images)
+        )
+        if not use_llm_rewrite:
             context.conversation_intent = "followup" if fallback_active else "new_search"
             context.active_product_names = fallback_active
             context.is_vague_query = heuristic_vague
@@ -208,12 +214,15 @@ class RewriteWorker(BaseWorker):
         system_prompt = REWRITE_SYSTEM_PROMPT.format(query_count=query_count)
 
         try:
-            rewritten = await self.llm_client.generate(
-                messages=[{"role": "user", "content": prompt}],
-                system_prompt=system_prompt,
-                temperature=0.1,
-                max_tokens=320,
-                images=context.images or None,
+            rewritten = await asyncio.wait_for(
+                self.llm_client.generate(
+                    messages=[{"role": "user", "content": prompt}],
+                    system_prompt=system_prompt,
+                    temperature=0.1,
+                    max_tokens=320,
+                    images=context.images or None,
+                ),
+                timeout=settings.rewrite_timeout,
             )
             intent, is_vague, active_products, queries = _parse_rewrite_output(
                 rewritten or "", cleaned, query_count

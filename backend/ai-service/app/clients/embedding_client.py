@@ -102,12 +102,14 @@ class EmbeddingClient:
             "dimensions": self.dim,
             "input": texts,
         }
-        async with httpx.AsyncClient(timeout=settings.llm_timeout) as client:
-            for attempt in range(3):
+        max_attempts = max(1, settings.llm_max_attempts)
+        async with httpx.AsyncClient(timeout=settings.embedding_timeout) as client:
+            for attempt in range(max_attempts):
                 resp = await client.post(url, headers=headers, json=payload)
-                if resp.status_code in (429, 503) and attempt < 2:
+                if resp.status_code in (429, 503) and attempt < max_attempts - 1:
                     retry_after = resp.headers.get("Retry-After")
                     delay = float(retry_after) if retry_after and retry_after.isdigit() else 1.5 * (attempt + 1)
+                    delay = min(delay, 3.0)  # không chờ Retry-After quá lâu
                     logger.warning(
                         "Jina API transient %s, retrying in %.1fs (%s/2)...",
                         resp.status_code,

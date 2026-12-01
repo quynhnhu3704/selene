@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 1024
     llm_timeout: float = 60.0
 
+    # Giới hạn thời gian từng bước để tổng thời gian luôn nhỏ hơn proxyTimeout của Gateway.
+    # Hết thời gian thì bỏ qua bước đó (dùng heuristic / trả lời dự phòng) thay vì để Gateway trả 504.
+    rewrite_llm_enabled: bool = False  # False = bỏ bước gọi LLM viết lại câu hỏi (trừ khi có ảnh)
+    rewrite_timeout: float = 8.0
+    embedding_timeout: float = 10.0
+    response_timeout: float = 25.0
+    llm_max_attempts: int = 1  # số lần gọi LLM/embedding tối đa khi gặp 429/503
+
     # Query Rewrite LLM & Retrieval
     rewrite_llm_provider: str = ""  # empty = fallback to llm_provider
     rewrite_llm_model: str = ""  # empty = fallback to llm_model
