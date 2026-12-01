@@ -1,17 +1,21 @@
+import { ACTIVITY_STATUSES } from "./activityStatus";
+import { selectVouchers } from "./voucherList";
+import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Promotions/OrderDiscounts.jsx
 import { useState, useMemo, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { toast } from "react-toastify";
+import confirmLock from "../../../utils/confirmLock";
 import AdminSelect from "../components/AdminSelect";
 import Pagination from "../../../components/common/Pagination";
 import EmptyState from "../../../components/common/EmptyState";
 import Loading from "../../../components/common/Loading";
 import {
-  ORDER_DISCOUNT_STATUSES,
-  ORDER_SORT_OPTIONS,
+  PRODUCT_PROMOTION_FILTER_STATUSES,
+  PRODUCT_SORT_OPTIONS,
   getOrderDiscountStatus,
   fmtVND,
   formatDate,
@@ -22,6 +26,10 @@ import {
 } from "../../../services/voucher.service";
 
 const ITEMS_PER_PAGE = 8;
+const STATUS_TABS = [
+  { key: "", label: "Tất cả" },
+  ...ACTIVITY_STATUSES,
+];
 const STATUS_LABELS = {
   active: "Hoạt động",
   inactive: "Đã khóa",
@@ -70,15 +78,13 @@ const getVoucherDescription = (item) => {
 
 export default function OrderDiscounts() {
   const [discounts, setDiscounts] = useState([]);
+  const [updatingVoucherId, setUpdatingVoucherId] = useState("");
 
   const [connectionError, setConnectionError] = useState("");
   const [completedRequest, setCompletedRequest] = useState(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const loading = completedRequest !== refreshVersion;
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [sort, setSort] = useState("default");
-  const [page, setPage] = useState(1);
+  const { q, status, phase, sort, page, updateFilters } = usePromotionListParams();
 
   const composing = useRef(false);
 
@@ -116,10 +122,10 @@ export default function OrderDiscounts() {
         if (ignore) return;
         setDiscounts([]);
         if (isConnectionError(err)) {
-          setConnectionError(err.response?.data?.message || "Không thể tải danh sách voucher.");
+          setConnectionError(getAdminErrorMessage(err, "Không thể tải danh sách voucher."));
         } else {
           setConnectionError("");
-          toast.error(err.response?.data?.message || "Không thể tải danh sách voucher.");
+          toast.error(getAdminErrorMessage(err, "Không thể tải danh sách voucher."));
         }
       } finally {
         if (!ignore) setCompletedRequest(refreshVersion);
@@ -132,93 +138,69 @@ export default function OrderDiscounts() {
     };
   }, [refreshVersion]);
 
-  // Filter & Sort
-  const filteredDiscounts = useMemo(() => {
-    let result = [...discounts];
-
-    if (q.trim()) {
-      const keyword = q.toLowerCase().trim();
-      result = result.filter(
-        (item) =>
-          (item.code || "").toLowerCase().includes(keyword) ||
-          (item.name || "").toLowerCase().includes(keyword),
-      );
-    }
-
-    if (status) {
-      result = result.filter((item) => {
-        if (status === "out_of_stock") {
-          return item.status === "out_of_stock" || item.status === "depleted";
-        }
-        if (status === "inactive") {
-          return item.status === "inactive" || item.status === "locked";
-        }
-        return item.status === status;
-      });
-    }
-
-    if (sort === "newest") {
-      result.sort((a, b) => new Date(b.created_at || b.start_date || 0) - new Date(a.created_at || a.start_date || 0));
-    } else if (sort === "oldest") {
-      result.sort((a, b) => new Date(a.created_at || a.start_date || 0) - new Date(b.created_at || b.start_date || 0));
-    } else if (sort === "discount_desc") {
-      result.sort((a, b) => Number(b.discount_value || 0) - Number(a.discount_value || 0));
-    } else if (sort === "usage_desc") {
-      result.sort((a, b) => Number(b.used_quantity ?? b.used_count ?? 0) - Number(a.used_quantity ?? a.used_count ?? 0));
-    } else if (sort === "az") {
-      result.sort((a, b) => (a.code || "").localeCompare(b.code || ""));
-    }
-
-    return result;
-  }, [discounts, q, status, sort]);
+  // Apply filters and ordering to every fetched voucher before pagination.
+  const filteredDiscounts = useMemo(
+    () => selectVouchers(discounts, { q, status, phase, sort }),
+    [discounts, q, status, phase, sort],
+  );
 
   // Pagination calculation
   const totalItems = filteredDiscounts.length;
   const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE) || 1;
+  const currentPage = Math.min(page, totalPages);
   const paginatedDiscounts = useMemo(() => {
-    const start = (page - 1) * ITEMS_PER_PAGE;
+    const start = (currentPage - 1) * ITEMS_PER_PAGE;
     return filteredDiscounts.slice(start, start + ITEMS_PER_PAGE);
-  }, [filteredDiscounts, page]);
+  }, [filteredDiscounts, currentPage]);
 
   const handleReset = () => {
-    setQ("");
-    setStatus("");
-    setSort("default");
-    setPage(1);
+    updateFilters({ q: "", status: "", phase: "", sort: "default", page: 1 });
   };
 
   const handleToggleLock = async (item) => {
+    if (updatingVoucherId) return;
     const voucherId = item.voucher_id || item.id;
     const isInactive = item.status === "inactive" || item.status === "locked";
     const nextStatus = isInactive ? "active" : "inactive";
 
     try {
-      await updateAdminVoucherStatus(voucherId, nextStatus);
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Không thể đổi trạng thái voucher.");
-      return;
-    }
+      setUpdatingVoucherId(voucherId);
+      if (
+        !isInactive &&
+        !(await confirmLock(
+          "Khóa mã giảm giá",
+          `Khóa mã giảm giá "${item.code}"?`,
+        ))
+      )
+        return;
 
-    setRefreshVersion((version) => version + 1);
-    toast.info(
-      nextStatus === "inactive"
-        ? `Đã dừng hoạt động mã "${item.code}"`
-        : `Đã mở hoạt động lại mã "${item.code}"`,
-    );
+      await updateAdminVoucherStatus(voucherId, nextStatus);
+      updateFilters({ page: currentPage });
+      setRefreshVersion((version) => version + 1);
+      toast.info(
+        nextStatus === "inactive"
+          ? `Đã dừng hoạt động mã "${item.code}"`
+          : `Đã mở hoạt động lại mã "${item.code}"`,
+      );
+    } catch (err) {
+      toast.error(getAdminErrorMessage(err, "Không thể đổi trạng thái voucher."));
+    } finally {
+      setUpdatingVoucherId("");
+    }
   };
 
   return (
     <>
       <Helmet>
-        <title>Mã giảm giá đơn hàng | Selene</title>
+        <title>Mã giảm giá | Selene</title>
       </Helmet>
 
       {/* ── PAGE HEADER ── */}
       <div className="adm-page-head">
-        <div className="adm-page-title">Mã giảm giá đơn hàng</div>
+        <div className="adm-page-title">Mã giảm giá</div>
         <div className="d-flex gap-2 flex-wrap">
           <Link
-            to="/admin/khuyen-mai/ma-giam-gia/them-moi"
+            to={`/admin/uu-dai/ma-giam-gia/them-moi?returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`}
             className="form-btn btn btn-dark fw-semibold px-4"
           >
             <i className="bi bi-plus-lg me-2" />
@@ -241,12 +223,10 @@ export default function OrderDiscounts() {
             }}
             onCompositionEnd={(e) => {
               composing.current = false;
-              setQ(e.target.value);
-              setPage(1);
+              updateFilters({ q: e.target.value, page: 1 });
             }}
             onChange={(e) => {
-              setQ(e.target.value);
-              if (!composing.current) setPage(1);
+              updateFilters({ q: e.target.value, page: 1 });
             }}
           />
         </div>
@@ -254,18 +234,15 @@ export default function OrderDiscounts() {
         <AdminSelect
           icon="bi-funnel"
           aria-label="Lọc trạng thái mã giảm giá"
-          value={status}
+          value={phase}
           onChange={(e) => {
-            setStatus(e.target.value);
-            setPage(1);
+            updateFilters({ phase: e.target.value, page: 1 });
           }}
         >
           <option value="">Tất cả trạng thái</option>
-          {ORDER_DISCOUNT_STATUSES.filter(
-            (v, i, a) => a.findIndex((t) => t.key === v.key) === i,
-          ).map((item) => (
+          {PRODUCT_PROMOTION_FILTER_STATUSES.map((item) => (
             <option key={item.key} value={item.key}>
-              {STATUS_LABELS[item.key] || item.label}
+              {item.label}
             </option>
           ))}
         </AdminSelect>
@@ -275,11 +252,10 @@ export default function OrderDiscounts() {
           aria-label="Sắp xếp mã giảm giá"
           value={sort}
           onChange={(e) => {
-            setSort(e.target.value);
-            setPage(1);
+            updateFilters({ sort: e.target.value, page: 1 });
           }}
         >
-          {ORDER_SORT_OPTIONS.map((item) => (
+          {PRODUCT_SORT_OPTIONS.map((item) => (
             <option key={item.key} value={item.key}>
               {item.label}
             </option>
@@ -293,6 +269,21 @@ export default function OrderDiscounts() {
         >
           <i className="bi bi-arrow-counterclockwise me-1" /> Đặt lại
         </button>
+        <div className="adm-tabs" role="group" aria-label="Lọc trạng thái mã giảm giá">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              className={`adm-tab-btn${status === tab.key ? " active" : ""}`}
+              aria-pressed={status === tab.key}
+              onClick={() => {
+                updateFilters({ status: tab.key, page: 1 });
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* ── TABLE ── */}
@@ -302,8 +293,8 @@ export default function OrderDiscounts() {
               <tr>
                 <th className="text-center" style={{ width: "4%" }} />
                 <th style={{ width: "12%" }}>Mã giảm giá</th>
-                <th style={{ width: "18%" }}>Tên mã</th>
-                <th className="adm-promotion-full-color" style={{ width: "27%" }}>Áp dụng</th>
+                <th style={{ width: "18%" }}>Tên ưu đãi</th>
+                <th className="adm-promotion-full-color" style={{ width: "27%" }}>Chi tiết</th>
                 <th className="text-center adm-promotion-full-color" style={{ width: "12%" }}>Lượt dùng</th>
                 <th className="text-center" style={{ width: "12%" }}>Trạng thái</th>
                 <th className="text-center adm-promotion-full-color" style={{ width: "15%" }}>Thời gian</th>
@@ -331,13 +322,13 @@ export default function OrderDiscounts() {
                 </tr>
               ) : (
                 paginatedDiscounts.map((item, index) => {
-                  const state = getOrderDiscountStatus(item.status);
-                  const stt = (page - 1) * ITEMS_PER_PAGE + index + 1;
+                  const state = getOrderDiscountStatus(item.display_status || item.status);
+                  const stt = (currentPage - 1) * ITEMS_PER_PAGE + index + 1;
                   const usedQty = item.used_quantity ?? item.used_count ?? 0;
                   const totalQty = item.total_quantity ?? item.max_usage ?? "—";
 
                   const voucherKey = item.voucher_id || item.id;
-                  const editUrl = `/admin/khuyen-mai/ma-giam-gia/${voucherKey}/sua?returnUrl=${encodeURIComponent(
+                  const editUrl = `/admin/uu-dai/ma-giam-gia/${voucherKey}/sua?returnUrl=${encodeURIComponent(
                     window.location.pathname + window.location.search,
                   )}`;
 
@@ -379,7 +370,7 @@ export default function OrderDiscounts() {
                         <span
                           className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
                         >
-                          {STATUS_LABELS[item.status] || state.label}
+                          {STATUS_LABELS[item.display_status || item.status] || state.label}
                         </span>
                       </td>
                       <td className="text-center text-nowrap adm-promotion-full-color">
@@ -408,6 +399,7 @@ export default function OrderDiscounts() {
                                 : "Dừng hoạt động"
                             }
                             onClick={() => handleToggleLock(item)}
+                            disabled={Boolean(updatingVoucherId)}
                           >
                             <i
                               className={`bi ${
@@ -430,12 +422,12 @@ export default function OrderDiscounts() {
       {/* ── PAGINATION ── */}
       {!loading && totalItems > 0 && (
         <Pagination
-          page={page}
+          page={currentPage}
           totalPages={totalPages}
           totalItems={totalItems}
           displayedCount={paginatedDiscounts.length}
           label="mã giảm giá"
-          onPageChange={(nextPage) => setPage(nextPage)}
+          onPageChange={(nextPage) => updateFilters({ page: nextPage })}
         />
       )}
     </>

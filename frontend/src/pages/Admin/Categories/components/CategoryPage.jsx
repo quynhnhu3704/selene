@@ -1,3 +1,5 @@
+import ConnectionErrorState from "../../components/ConnectionErrorState";
+import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
 import AdminSaveButton from "../../components/AdminSaveButton";
 import AdminImageUpload from "../../components/AdminImageUpload";
 import { useEffect, useState } from "react";
@@ -38,12 +40,15 @@ export default function CategoryPage({ create = false, readOnly = false }) {
   const [loading, setLoading] = useState(!create);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [connectionError, setConnectionError] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   // Prepare request state before committing a changed route/filter.
-  const requestKey = JSON.stringify([create, categoryId]);
+  const requestKey = JSON.stringify([create, categoryId, revision]);
   const [previousRequestKey, setPreviousRequestKey] = useState(requestKey);
   if (previousRequestKey !== requestKey) {
     setPreviousRequestKey(requestKey);
+    setConnectionError(false);
     setLoading(!create);
     setError("");
   }
@@ -56,8 +61,9 @@ export default function CategoryPage({ create = false, readOnly = false }) {
         if (isCurrentRequest) setForm(res.data);
       })
       .catch((err) => {
+        if (isCurrentRequest) setConnectionError(isConnectionError(err));
         if (isCurrentRequest)
-          setError(err.response?.data?.message || "Không thể tải danh mục!");
+          setError(getAdminErrorMessage(err, "Không thể tải danh mục!"));
       })
       .finally(() => {
         if (isCurrentRequest) setLoading(false);
@@ -65,7 +71,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
     return () => {
       isCurrentRequest = false;
     };
-  }, [create, categoryId]);
+  }, [create, categoryId, revision]);
 
   useEffect(() => {
     if (preview) return () => URL.revokeObjectURL(preview);
@@ -109,7 +115,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
       toast.success(res.message);
       navigate(back);
     } catch (err) {
-      toast.error(err.response?.data?.message || "Không thể lưu danh mục!");
+      toast.error(getAdminErrorMessage(err, "Không thể lưu danh mục!"));
     } finally {
       setSaving(false);
     }
@@ -140,7 +146,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
           <Loading text="Đang tải danh mục..." />
         </div>
       ) : error ? (
-        <div className="alert alert-danger">{error}</div>
+        connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : <div className="alert alert-danger">{error}</div>
       ) : (
         <form id="category-form" className={readOnly ? "adm-detail-info" : undefined} onSubmit={handleSubmit}>
           <fieldset disabled={saving}>

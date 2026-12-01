@@ -231,6 +231,8 @@ export const getAllPromotions = async (options = {}) => {
 
     const filters = {
       status: options.status,
+      phase: options.phase,
+      sort: options.sort,
       q: options.q,
     };
 

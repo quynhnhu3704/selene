@@ -1,5 +1,5 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 import fallbackAvatar from "../../../assets/images/default-avatar.png";
 // frontend/src/pages/Admin/Orders/index.jsx
@@ -110,7 +110,7 @@ export default function AdminOrders() {
         if (isCurrentRequest) {
           setConnectionError(isConnectionError(err));
           setError(
-            err.response?.data?.message || "Không thể tải danh sách đơn hàng!",
+            getAdminErrorMessage(err, "Không thể tải danh sách đơn hàng!"),
           );
         }
       } finally {

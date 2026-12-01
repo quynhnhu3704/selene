@@ -1,3 +1,4 @@
+import { selectPromotions } from "../utils/promotionList.js";
 // backend\product-service\src\models\promotion.model.js
 import { supabase } from "../configs/supabase.js";
 
@@ -125,32 +126,27 @@ export const PromotionModel = {
 
   // Lấy danh sách khuyến mãi có phân trang (chỉ lấy danh sách các chương trình khuyến mãi)
   getPromotionsWithPagination: async (from, to, filters = {}) => {
-    let query = supabase
-      .from("promotions")
-      .select("*", { count: "exact" })
-      .order("created_at", { ascending: false });
-
-    if (filters.status) {
-      query = query.eq("status", filters.status);
+    // Filter and sort the complete result before pagination. Batch around API row caps.
+    const rows = [];
+    const batchSize = 500;
+    for (let offset = 0; ; offset += batchSize) {
+      let query = supabase.from("promotions").select("*")
+        .order("promotion_id").range(offset, offset + batchSize - 1);
+      if (filters.q) {
+        query = query.or(`name.ilike.%${filters.q}%,promotion_id.ilike.%${filters.q}%`);
+      }
+      const { data, error } = await query;
+      if (error) throw error;
+      rows.push(...(data || []));
+      if (!data || data.length < batchSize) break;
     }
-
-    if (filters.q) {
-      query = query.or(
-        `name.ilike.%${filters.q}%,promotion_id.ilike.%${filters.q}%`,
-      );
-    }
-
-    if (from !== undefined && to !== undefined) {
-      query = query.range(from, to);
-    }
-
-    const { data: promotions, error, count } = await query;
-    if (error) throw error;
-
-    return { data: promotions || [], count: count || 0 };
+    const selected = selectPromotions(rows, filters);
+    return {
+      data: from !== undefined && to !== undefined ? selected.slice(from, to + 1) : selected,
+      count: selected.length,
+    };
   },
 
-  // Đếm số lượng sản phẩm áp dụng cho danh sách promotion_id
   getAppliedProductsCountMap: async (promotionIds = []) => {
     if (!promotionIds || promotionIds.length === 0) return {};
     const { data, error } = await supabase

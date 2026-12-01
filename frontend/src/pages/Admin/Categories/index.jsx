@@ -1,5 +1,5 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError } from "../../../utils/connectionError";
+import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 // frontend\src\pages\Admin\Categories\index.jsx
 import { useEffect, useRef, useState } from "react";
@@ -140,7 +140,7 @@ export default function AdminCategories() {
         console.error(err);
         setConnectionError(isConnectionError(err));
         setError(
-          err.response?.data?.message || "Không thể tải danh sách danh mục!",
+          getAdminErrorMessage(err, "Không thể tải danh sách danh mục!"),
         );
       } finally {
         if (isCurrentRequest) setLoading(false);
@@ -243,8 +243,7 @@ export default function AdminCategories() {
       console.error(err);
 
       toast.error(
-        err.response?.data?.message ||
-          "Không thể cập nhật trạng thái danh mục!",
+        getAdminErrorMessage(err, "Không thể cập nhật trạng thái danh mục!"),
       );
     } finally {
       setUpdatingCategoryId("");
@@ -278,8 +277,7 @@ export default function AdminCategories() {
     } catch (err) {
       console.error(err);
       toast.error(
-        err.response?.data?.message ||
-          "Lỗi khi tải file hoặc xuất dữ liệu Excel!",
+        getAdminErrorMessage(err, "Lỗi khi tải file hoặc xuất dữ liệu Excel!"),
       );
     } finally {
       setExporting(false);
