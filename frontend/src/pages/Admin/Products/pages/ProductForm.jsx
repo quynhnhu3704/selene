@@ -329,7 +329,15 @@ export default function ProductForm({ mode = "edit" }) {
     }
   };
 
-  if (!loading && loadError) return <ConnectionErrorState message={loadError} onRetry={() => setRevision((value) => value + 1)} />;
+  if (!loading && loadError)
+    return (
+      <>
+        <Helmet>
+          <title>{`${pageTitle} | Selene`}</title>
+        </Helmet>
+        <ConnectionErrorState message={loadError} onRetry={() => setRevision((value) => value + 1)} />
+      </>
+    );
 
   if (loading) {
     return (
@@ -338,6 +346,9 @@ export default function ProductForm({ mode = "edit" }) {
         style={{ minHeight: "60vh" }}
       >
         <Loading text="Đang tải sản phẩm..." />
+        <Helmet>
+          <title>{`${pageTitle} | Selene`}</title>
+        </Helmet>
       </div>
     );
   }
@@ -363,7 +374,7 @@ export default function ProductForm({ mode = "edit" }) {
   return (
     <>
       <Helmet>
-        <title>{pageTitle} | Selene</title>
+        <title>{`${pageTitle} | Selene`}</title>
       </Helmet>
 
       <div className="ep-page">
@@ -383,7 +394,7 @@ export default function ProductForm({ mode = "edit" }) {
             {/* THÔNG TIN CHUNG */}
             <div className="edit-section">
               <div className="edit-section-title">
-                <i className="bi bi-info-circle" /> Thông tin chung
+                Thông tin chung
               </div>
 
               <div className="mb-3">
@@ -422,7 +433,7 @@ export default function ProductForm({ mode = "edit" }) {
             <div className="edit-section">
               <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
                 <div className="edit-section-title mb-0">
-                  <i className="bi bi-grid-3x3-gap" /> Biến thể sản phẩm
+                  Biến thể sản phẩm
                 </div>
                 <button
                   type="button"
@@ -434,8 +445,8 @@ export default function ProductForm({ mode = "edit" }) {
                 </button>
               </div>
 
-              <p className="adm-sub mb-3">
-                Biến thể hết tồn kho tự chuyển sang hết hàng. Dùng trạng thái
+              <p className="adm-sub mt-3 mb-3 py-0" style={{ color: "#871b1b" }}>
+                (*) Biến thể hết tồn kho tự chuyển sang hết hàng. Dùng trạng thái
                 khóa để ngừng bán biến thể đã lưu.
               </p>
               {variants.length === 0 ? (
@@ -558,7 +569,7 @@ export default function ProductForm({ mode = "edit" }) {
             {/* GIÁ & TỒN KHO */}
             <div className="edit-section">
               <div className="edit-section-title">
-                <i className="bi bi-tag" /> Giá & tồn kho
+                Giá & tồn kho
               </div>
 
               <div className="row g-3 gx-4">
@@ -599,8 +610,8 @@ export default function ProductForm({ mode = "edit" }) {
                       </span>
                     </div>
                   </div>
-                  <div className="adm-sub" style={{ marginTop: 5 }}>
-                    Tự tổng hợp từ các biến thể
+                  <div className="adm-sub mt-3 mb-0 py-0" style={{ color: "#871b1b" }}>
+                    (*) Tự tổng hợp từ các biến thể
                   </div>
                 </div>
 
@@ -642,7 +653,7 @@ export default function ProductForm({ mode = "edit" }) {
             {/* HÌNH ẢNH */}
             <div className="edit-section">
               <div className="edit-section-title">
-                <i className="bi bi-images" /> Hình ảnh sản phẩm
+                Hình ảnh sản phẩm
               </div>
 
               {/* Ảnh chính */}
@@ -725,10 +736,10 @@ export default function ProductForm({ mode = "edit" }) {
                 >
                   <i className="bi bi-plus-lg me-2" /> Thêm ảnh phụ
                 </button>
-                <div className="adm-sub" style={{ marginTop: 8 }}>
+                <div className="adm-sub mt-3 mb-0 py-0" style={{ color: "#871b1b" }}>
                   {readingImages
                     ? "Đang đọc ảnh..."
-                    : `${thumbs.length + (mainImg ? 1 : 0)}/10 ảnh · Mỗi ảnh tối đa 5 MB`}
+                    : `(*) ${thumbs.length + (mainImg ? 1 : 0)}/10 ảnh · Mỗi ảnh tối đa 5 MB`}
                 </div>
               </div>
               <input
@@ -745,7 +756,7 @@ export default function ProductForm({ mode = "edit" }) {
             {/* DANH MỤC */}
             <div className="edit-section">
               <div className="edit-section-title">
-                <i className="bi bi-folder2-open" /> Danh mục
+                Danh mục
               </div>
 
               <label className="form-label" htmlFor="product-category">
@@ -768,7 +779,7 @@ export default function ProductForm({ mode = "edit" }) {
             {product && (
               <div className="edit-section">
                 <div className="edit-section-title">
-                  <i className="bi bi-activity" /> Trạng thái sản phẩm
+                  Trạng thái sản phẩm
                 </div>
                 <div className="d-flex align-items-center justify-content-between">
                   <span
@@ -783,15 +794,10 @@ export default function ProductForm({ mode = "edit" }) {
                   </span>
                 </div>
                 <div
-                  style={{
-                    marginTop: 12,
-                    fontSize: 12,
-                    color: "#9ca0ac",
-                    fontWeight: 600,
-                    lineHeight: 1.6,
-                  }}
+                  className="adm-sub mt-3 mb-0 py-0"
+                  style={{ color: "#871b1b" }}
                 >
-                  Để thay đổi trạng thái, quay lại danh sách sản phẩm và dùng
+                  (*) Để thay đổi trạng thái, quay lại danh sách sản phẩm và dùng
                   nút khoá / mở khoá.
                 </div>
               </div>

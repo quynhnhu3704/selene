@@ -26,7 +26,7 @@ export function NewsImage({ article, className = "" }) {
 }
 
 export function NewsDate({ date }) {
-  return <time className="news-date" dateTime={date}><i className="bi bi-calendar4-week" aria-hidden="true" />{date.split("-").reverse().join(".")}</time>;
+  return <time className="news-date" dateTime={date}>{date.split("-").reverse().join("/")}</time>;
 }
 
 export function NewsCard({ article, compact = false }) {

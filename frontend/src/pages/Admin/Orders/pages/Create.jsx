@@ -193,6 +193,9 @@ export default function CreateOrder() {
   if (!canCreate)
     return (
       <div className="alert alert-danger">
+        <Helmet>
+          <title>Thêm đơn hàng | Selene</title>
+        </Helmet>
         Bạn không có quyền thêm đơn hàng.
       </div>
     );
@@ -222,7 +225,6 @@ export default function CreateOrder() {
         <fieldset disabled={saving}>
           <section className="edit-section">
             <h2 className="edit-section-title">
-              <i className="bi bi-person" />
               Thông tin người nhận
             </h2>
             <div className="row g-3 gx-4">
@@ -314,7 +316,6 @@ export default function CreateOrder() {
           </section>
           <section className="edit-section">
             <h2 className="edit-section-title">
-              <i className="bi bi-bag" />
               Sản phẩm trong đơn
             </h2>
             <div className="row g-3 gx-4">
@@ -519,7 +520,6 @@ export default function CreateOrder() {
           </section>
           <section className="edit-section">
             <h2 className="edit-section-title">
-              <i className="bi bi-credit-card" />
               Thanh toán
             </h2>
             <div className="row g-3 gx-4">

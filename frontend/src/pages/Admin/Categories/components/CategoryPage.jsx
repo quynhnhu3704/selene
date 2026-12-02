@@ -124,7 +124,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
   return (
     <>
       <Helmet>
-        <title>{title} | Selene</title>
+        <title>{`${title} | Selene`}</title>
       </Helmet>
       <div className="adm-form-head adm-page-head">
         <div className="adm-page-title">{title}</div>
@@ -153,7 +153,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
             <div className="row g-4">
               <div className="col-md-4">
                 <section className="edit-section">
-                  <h2 className="edit-section-title"><i className="bi bi-image" />Ảnh danh mục</h2>
+                  <h2 className="edit-section-title">Ảnh danh mục</h2>
                     <ProductImage
                       src={preview || form.image_url}
                       alt="Ảnh danh mục"
@@ -166,15 +166,15 @@ export default function CategoryPage({ create = false, readOnly = false }) {
                     accept="image/jpeg,image/png,image/webp,image/gif"
                     onChange={handleImageChange}
                   />
-                  <div className="adm-sub mt-3">
-                    Tối đa 5 MB. Tải lên ảnh mới để thay thế ảnh hiện tại.
+                  <div className="adm-sub mt-3 mb-0 py-0" style={{ color: "#871b1b" }}>
+                    (*) Tối đa 5 MB. Tải lên ảnh mới để thay thế ảnh hiện tại.
                   </div>
                   </>}
                 </section>
               </div>
               <div className="col-md-8">
                 <section className="edit-section">
-                  <h2 className="edit-section-title"><i className="bi bi-info-circle" />Thông tin danh mục</h2>
+                  <h2 className="edit-section-title">Thông tin danh mục</h2>
                   <div className="mb-4">
                     <label htmlFor={readOnly ? undefined : "category-name"} className="form-label">
                       Tên danh mục {!readOnly && <span className="text-danger">*</span>}

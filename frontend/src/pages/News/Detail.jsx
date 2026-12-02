@@ -35,7 +35,7 @@ export default function NewsDetail() {
             <Link to={categoryPath(article.category)} className="news-tag">{article.category}</Link>
             <h1>{article.title}</h1>
             <p className="news-detail-lead">{article.description}</p>
-            <div className="news-detail-meta"><NewsDate date={article.date} /><span className="news-detail-author"><i className="bi bi-person" aria-hidden="true" />{article.author}</span></div>
+            <div className="news-detail-meta"><NewsDate date={article.date} /><span className="news-detail-author">{article.author}</span></div>
           </header>
           <NewsImage article={article} className="news-detail-hero" />
           <div className="news-detail-copy">

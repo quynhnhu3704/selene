@@ -340,8 +340,7 @@ export default function Payment() {
     <>
       <Helmet>
         <title>
-          {isSePay ? "Thanh toán QR qua SePay" : "Chuyển khoản ngân hàng"} |
-          {" Selene"}
+          {`${isSePay ? "Thanh toán QR qua SePay" : "Chuyển khoản ngân hàng"} | Selene`}
         </title>
       </Helmet>
 

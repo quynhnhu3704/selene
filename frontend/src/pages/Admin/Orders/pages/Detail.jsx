@@ -145,12 +145,26 @@ export default function OrderDetail({ readOnly = false }) {
         style={{ minHeight: "60vh" }}
       >
         <Loading text="Đang tải đơn hàng..." />
+        <Helmet>
+          <title>{`${title} | Selene`}</title>
+        </Helmet>
       </div>
     );
-  if (error && connectionError) return <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />;
+  if (error && connectionError)
+    return (
+      <>
+        <Helmet>
+          <title>{`${title} | Selene`}</title>
+        </Helmet>
+        <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
+      </>
+    );
   if (error || !order || (!readOnly && !canEdit))
     return (
       <>
+        <Helmet>
+          <title>{`${title} | Selene`}</title>
+        </Helmet>
         <div className="alert alert-danger">
           {error || "Bạn không có quyền chỉnh sửa đơn hàng!"}
         </div>
@@ -179,7 +193,7 @@ export default function OrderDetail({ readOnly = false }) {
   return (
     <>
       <Helmet>
-        <title>{title} | Selene</title>
+        <title>{`${title} | Selene`}</title>
       </Helmet>
       <div className="adm-form-head adm-page-head">
         <div className="adm-page-title">{title}</div>
@@ -212,7 +226,6 @@ export default function OrderDetail({ readOnly = false }) {
         <fieldset disabled={saving}>
           <section className="edit-section">
             <h2 className="edit-section-title">
-              <i className="bi bi-person" />
               Thông tin đơn hàng
             </h2>
             <div className="row g-3 gx-4">
@@ -334,7 +347,6 @@ export default function OrderDetail({ readOnly = false }) {
           </section>
           <section className="edit-section">
             <h2 className="edit-section-title">
-              <i className="bi bi-bag" />
               Sản phẩm trong đơn
             </h2>
             <div className="row g-3">
@@ -388,31 +400,14 @@ export default function OrderDetail({ readOnly = false }) {
                                   </div>
                                 </Link>
                                 <div className="adm-order-options">
-                                  {item.size && <span className="adm-order-option">{item.size}</span>}
                                   {item.color && <span className="adm-order-option">{item.color}</span>}
+                                  {item.size && <span className="adm-order-option">{item.size}</span>}
                                 </div>
                               </div>
                             </div>
                           </td>
                           <td className="text-end text-nowrap adm-price">
-                            {editInformation ? (
-                              <MoneyInput
-                                className="form-control text-end ms-auto adm-order-unit-price"
-                                aria-label={`Đơn giá ${item.product_name}`}
-                                min="0"
-                                required
-                                value={item.unit_price}
-                                onChange={(e) =>
-                                  changeItem(
-                                    item.order_item_id,
-                                    "unit_price",
-                                    e.target.value,
-                                  )
-                                }
-                              />
-                            ) : (
-                              fmtVND(item.unit_price)
-                            )}
+                            {fmtVND(item.unit_price)}
                           </td>
                           <td className="text-center">
                             {editInformation ? (
@@ -455,7 +450,6 @@ export default function OrderDetail({ readOnly = false }) {
           </section>
           <section className="edit-section">
             <h2 className="edit-section-title">
-              <i className="bi bi-credit-card" />
               Tổng thanh toán
             </h2>
             <div className="row g-3 gx-4">

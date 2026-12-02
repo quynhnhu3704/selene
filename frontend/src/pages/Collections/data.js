@@ -39,17 +39,20 @@ export const slides = [
     description: "Thanh lịch, nhẹ nhàng và đầy cảm hứng cho mùa mới.",
     colors: ["Trắng", "Hồng", "Xanh"],
     signature: ["Spring", "Summer"],
+    image: "/images/collections/spring-summer-banner.png",
   },
   {
     title: "Dạ Tiệc Thanh Lịch",
     description: "Tinh tế, sang trọng và đầy nữ tính trong từng khoảnh khắc.",
     colors: ["Trắng", "Hồng"],
     signature: ["Elegant", "Evening"],
+    image: "/images/news/spring-summer-hero.png",
   },
   {
     title: "Thu Đông 2025",
     description: "Ấm áp, thời thượng và dễ ứng dụng mỗi ngày.",
     colors: ["Nâu", "Đen", "Xám"],
     signature: ["Autumn", "Winter"],
+    image: "/images/collections/autumn-winter-banner.png",
   },
 ];

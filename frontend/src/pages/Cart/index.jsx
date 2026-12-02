@@ -344,14 +344,14 @@ export default function Cart() {
                             )}
                           </div>
                           <div className="cart-item-options">
-                            {item.product.size && (
-                              <span className="cart-item-option">
-                                {item.product.size}
-                              </span>
-                            )}
                             {item.product.color && (
                               <span className="cart-item-option">
                                 {item.product.color}
+                              </span>
+                            )}
+                            {item.product.size && (
+                              <span className="cart-item-option">
+                                {item.product.size}
                               </span>
                             )}
                           </div>

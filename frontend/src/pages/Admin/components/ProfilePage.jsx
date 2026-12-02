@@ -135,11 +135,17 @@ export default function ProfilePage({
         style={{ minHeight: "60vh" }}
       >
         <Loading text="Đang tải hồ sơ..." />
+        <Helmet>
+          <title>{`${title} | Selene`}</title>
+        </Helmet>
       </div>
     );
   if (error)
     return (
       <>
+        <Helmet>
+          <title>{`${title} | Selene`}</title>
+        </Helmet>
         {connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : <div className="alert alert-danger">{error}</div>}
         <Link to={back}>Quay lại danh sách</Link>
       </>
@@ -147,7 +153,7 @@ export default function ProfilePage({
   return (
     <>
       <Helmet>
-        <title>{title} | Selene</title>
+        <title>{`${title} | Selene`}</title>
       </Helmet>
       <div className="adm-form-head adm-page-head">
         <div className="adm-page-title">{title}</div>
