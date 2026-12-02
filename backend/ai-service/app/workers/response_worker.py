@@ -198,7 +198,7 @@ def _build_quick_replies(
     is_vague_query: bool,
     conversation_intent: str,
 ) -> list[str]:
-    if conversation_intent == "compare":
+    if conversation_intent in ("compare", "chitchat"):
         return []
     if prefs.confidence_level not in ("empty", "low") and not is_vague_query:
         return []
@@ -217,7 +217,7 @@ def _build_contextual_quick_replies(
     retrieved_items: list,
     conversation_intent: str = "new_search",
 ) -> list[str]:
-    if conversation_intent == "compare":
+    if conversation_intent in ("compare", "chitchat"):
         return []
 
     focus = _extract_focus_question(ai_reply)
@@ -335,6 +335,15 @@ def _build_contextual_quick_replies(
 
 
 def _format_fallback_reply(context: PipelineContext) -> str:
+    if context.conversation_intent == "chitchat":
+        lowered = (context.original_message or "").strip().casefold()
+        if re.match(
+            r"^(?:xin\s*chào|chào(?:\s*(?:shop|bạn|selene|ad|em|anh|chị))?|\bhi\b|\bhello\b|\bhey\b|\balo\b|shop\s*ơi|selene\s*ơi|ad\s*ơi)\b",
+            lowered,
+        ):
+            return "Chào bạn! Selene rất vui được trò chuyện cùng bạn. Nếu bạn cần hỗ trợ gì cứ nhắn cho mình nhé! ✨"
+        return "Dạ vâng, cảm ơn bạn đã trò chuyện cùng Selene nhé! Khi nào bạn cần hỗ trợ thêm cứ nhắn cho mình bất cứ lúc nào ạ. ✨"
+
     if context.category_exhausted and context.active_category_label:
         cat_lower = context.active_category_label.lower()
         alt_suggestions = [
@@ -474,6 +483,17 @@ class ResponseWorker(BaseWorker):
                 "- Kết luận nhẹ nhàng, rõ ràng nên chọn mẫu/màu nào phù hợp nhất và lý do.\n"
                 "- TUYỆT ĐỐI KHÔNG gợi ý thêm sản phẩm mới của cửa hàng."
             )
+        elif context.conversation_intent == "chitchat":
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "CHẾ ĐỘ TRÒ CHUYỆN BÌNH THƯỜNG (QUAN TRỌNG):\n"
+                "Tin nhắn hiện tại của khách hàng KHÔNG mang tính chất tư vấn hay tìm kiếm sản phẩm "
+                "(chào hỏi, cảm ơn, từ chối/kết thúc tư vấn, xác nhận ngắn hoặc trò chuyện bình thường).\n"
+                "- Hãy trả lời tự nhiên, lịch sự, thân thiện và ngắn gọn đúng như một cuộc trò chuyện bình thường.\n"
+                "- TUYỆT ĐỐI KHÔNG gợi ý, liệt kê hay nhắc ép bất kỳ sản phẩm nào của cửa hàng.\n"
+                "- KHÔNG hỏi thêm các câu hỏi khảo sát gu thời trang.\n"
+                "- Dòng cuối cùng BẮT BUỘC trả về `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`."
+            )
         elif context.images:
             system_prompt = (
                 f"{system_prompt}\n\n"
@@ -535,7 +555,7 @@ class ResponseWorker(BaseWorker):
                     context.reply = clean_reply
                     context.source = settings.llm_provider.lower()
                     # Đồng bộ danh sách products trả về với những sản phẩm AI thực sự nhắc tới trong câu trả lời
-                    if context.conversation_intent == "compare":
+                    if context.conversation_intent in ("compare", "chitchat"):
                         context.retrieved_items = []
                     elif context.retrieved_items:
                         normalized_reply = _normalize_match_text(clean_reply)
@@ -545,9 +565,8 @@ class ResponseWorker(BaseWorker):
                             for item in context.retrieved_items
                             if _item_mentioned_in_reply(item, normalized_reply, reply_skus)
                         ]
-                        if mentioned:
-                            context.retrieved_items = mentioned
-                    if context.conversation_intent == "compare":
+                        context.retrieved_items = mentioned
+                    if context.conversation_intent in ("compare", "chitchat"):
                         context.quick_replies = []
                     elif llm_quick_replies is not None:
                         context.quick_replies = llm_quick_replies

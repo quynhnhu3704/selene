@@ -8,13 +8,16 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.schemas.chat import ChatRequest
 from app.schemas.context import PipelineContext, RetrievedItem, UserPreferenceProfile
+from app.services.chat_pipeline import ChatPipeline
 from app.workers.response_worker import ResponseWorker
 from app.workers.retrieval_worker import RetrievalWorker, _matches_category, _personalize_rerank
 from app.workers.rewrite_worker import (
     RewriteWorker,
     _extract_recent_category_from_history,
     _extract_shown_products_from_history,
+    _parse_rewrite_output,
     extract_all_categories,
 )
 
@@ -344,6 +347,135 @@ class TestConversationContinuity(unittest.TestCase):
 
         self.assertIn("áo khoác", out.reply.casefold())
         self.assertEqual(out.quick_replies, ["Set đồ", "Váy / Đầm", "Áo sơ mi"])
+
+    def test_chitchat_heuristic_detection(self):
+        worker = RewriteWorker(_StubLLMClient(configured=False))
+        chitchat_messages = [
+            "Chào shop",
+            "Cảm ơn shop nhiều nhé",
+            "Không cần đâu",
+            "Không, cảm ơn nhé",
+            "Thôi không cần tư vấn nữa",
+            "Để mình suy nghĩ thêm đã",
+            "Ok bạn",
+            "Dạ vâng",
+            "😊",
+        ]
+        for msg in chitchat_messages:
+            with self.subTest(msg=msg):
+                out = _run_coro(worker.run(PipelineContext(original_message=msg)))
+                self.assertEqual(out.conversation_intent, "chitchat")
+                self.assertEqual(out.rewritten_queries, [])
+                self.assertEqual(out.rewritten_query, "")
+
+    def test_chitchat_does_not_override_consultation_messages(self):
+        worker = RewriteWorker(_StubLLMClient(configured=False))
+
+        pairing_history = [
+            {
+                "role": "assistant",
+                "text": "Bạn có muốn mình gợi ý thêm áo phối cùng không?",
+            }
+        ]
+        out_pairing = _run_coro(
+            worker.run(PipelineContext(original_message="Có, gợi ý giúp mình", history=pairing_history))
+        )
+        self.assertEqual(out_pairing.conversation_intent, "new_search")
+        self.assertEqual(out_pairing.active_category, "ao")
+
+        occasion_history = [
+            {"role": "user", "text": "Cho mình xem áo khoác"},
+            {"role": "assistant", "text": "Bạn dự định mặc áo khoác đi làm hay đi chơi ạ?"},
+        ]
+        out_occasion = _run_coro(
+            worker.run(PipelineContext(original_message="Đi làm / Công sở", history=occasion_history))
+        )
+        self.assertEqual(out_occasion.conversation_intent, "new_search")
+        self.assertEqual(out_occasion.active_category, "ao_khoac")
+
+        out_alt = _run_coro(
+            worker.run(PipelineContext(original_message="Tư vấn mẫu khác nhé", history=occasion_history))
+        )
+        self.assertEqual(out_alt.conversation_intent, "alternative")
+
+        out_measure = _run_coro(
+            worker.run(PipelineContext(original_message="mình cao 1m5 nặng 42kg"))
+        )
+        self.assertEqual(out_measure.conversation_intent, "new_search")
+
+    def test_parse_rewrite_output_chitchat_preserves_empty_queries(self):
+        raw = '{"intent": "chitchat", "is_vague": false, "active_products": [], "queries": []}'
+        intent, is_vague, active, queries = _parse_rewrite_output(raw, "cảm ơn shop", 3)
+        self.assertEqual(intent, "chitchat")
+        self.assertFalse(is_vague)
+        self.assertEqual(active, [])
+        self.assertEqual(queries, [])
+
+    def test_chat_pipeline_skips_retrieval_for_chitchat(self):
+        class _CountingRetrievalWorker:
+            def __init__(self) -> None:
+                self.called = False
+
+            async def run(self, context: PipelineContext) -> PipelineContext:
+                self.called = True
+                return context
+
+        retrieval_worker = _CountingRetrievalWorker()
+        pipeline = ChatPipeline(
+            rewrite_worker=RewriteWorker(_StubLLMClient(configured=False)),
+            retrieval_worker=retrieval_worker,
+            response_worker=ResponseWorker(
+                _StubLLMClient(
+                    reply="Dạ không có gì ạ, chúc bạn một ngày vui vẻ! ✨\n<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>"
+                )
+            ),
+        )
+        res = _run_coro(pipeline.execute(ChatRequest(message="Cảm ơn shop nhiều nhé")))
+        self.assertFalse(retrieval_worker.called)
+        self.assertEqual(res.products, [])
+        self.assertEqual(res.quick_replies, [])
+
+    def test_response_worker_chitchat_mode_and_unconfigured_fallback(self):
+        ctx = PipelineContext(
+            original_message="Thôi không cần tư vấn nữa",
+            conversation_intent="chitchat",
+            retrieved_items=[
+                RetrievedItem(id="1", score=0.9, product_id="P1", product_name="ÁO KHOÁC TWEED K01")
+            ],
+        )
+        stub = _StubLLMClient(
+            reply="Dạ vâng, khi nào bạn cần tư vấn thêm cứ nhắn cho Selene nhé!"
+        )
+        worker = ResponseWorker(stub)
+        out = _run_coro(worker.run(ctx))
+
+        self.assertIn("CHẾ ĐỘ TRÒ CHUYỆN BÌNH THƯỜNG", stub.last_system_prompt)
+        self.assertEqual(out.retrieved_items, [])
+        self.assertEqual(out.quick_replies, [])
+
+        fallback_worker = ResponseWorker(_StubLLMClient(configured=False))
+        out_fallback = _run_coro(
+            fallback_worker.run(
+                PipelineContext(original_message="Chào shop", conversation_intent="chitchat")
+            )
+        )
+        self.assertIn("Chào bạn", out_fallback.reply)
+        self.assertEqual(out_fallback.quick_replies, [])
+
+    def test_response_worker_clears_unmentioned_products_on_normal_reply(self):
+        ctx = PipelineContext(
+            original_message="Hôm nay thời tiết thế nào nhỉ",
+            conversation_intent="new_search",
+            retrieved_items=[
+                RetrievedItem(id="1", score=0.8, product_id="P1", product_name="VÁY HOA NHÍ V01")
+            ],
+        )
+        stub = _StubLLMClient(
+            reply="Hôm nay thời tiết khá mát mẻ bạn nhé! Nếu cần mình hỗ trợ gì cứ nhắn nha."
+        )
+        worker = ResponseWorker(stub)
+        out = _run_coro(worker.run(ctx))
+        self.assertEqual(out.retrieved_items, [])
 
 
 if __name__ == "__main__":

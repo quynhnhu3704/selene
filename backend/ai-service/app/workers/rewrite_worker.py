@@ -13,7 +13,7 @@ from app.workers.base import BaseWorker
 logger = logging.getLogger(__name__)
 
 
-_VALID_INTENTS = {"compare", "followup", "alternative", "new_search"}
+_VALID_INTENTS = {"compare", "followup", "alternative", "new_search", "chitchat"}
 _SKU_PATTERN = re.compile(r"\b[A-Z]{1,3}\d{3,6}\b")
 _BOLD_PRODUCT_PATTERN = re.compile(r"\*\*([^*]{4,90})\*\*")
 _LIST_PRODUCT_PATTERN = re.compile(
@@ -144,6 +144,75 @@ _PAIRING_OFFER_PATTERN = re.compile(
     r"phối\s*cùng|mặc\s*cùng|kết\s*hợp|mix\s*đồ|phối\s*đồ",
     re.IGNORECASE,
 )
+
+_DECLINE_OR_END_CONSULTATION_PATTERN = re.compile(
+    r"(?:không\s*cần(?:\s*(?:đâu|nữa|tư\s*vấn|gợi\s*ý|xem\s*thêm))?"
+    r"|thôi\s*(?:không\s*cần|ạ\b|nhé\b|nha\b)"
+    r"|không\s*,?\s*cảm\s*ơn"
+    r"|không\s*muốn\s*xem\s*thêm"
+    r"|(?:đủ|ổn|xong|hết)\s*rồi"
+    r"|không\s*còn\s*gì\s*nữa"
+    r"|tạm\s*thời\s*vậy\s*thôi"
+    r"|để\s*(?:mình|em|tôi)\s*(?:xem\s*thêm|suy\s*nghĩ|cân\s*nhắc)"
+    r"|hôm\s*khác\s*(?:mình\s*|em\s*|tôi\s*)?quay\s*lại"
+    r"|(?:mình|em|tôi)\s*(?:đặt\s*hàng|mua)\s*rồi"
+    r"|tạm\s*biệt|\bbye\b|hẹn\s*gặp\s*lại)",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_NEW_REQUEST_PATTERN = re.compile(
+    r"(?:nhưng\s+(?:cho\s+(?:mình|em|tôi)\s+)?xem|tìm\s+(?:giúp|cho)|gợi\s*ý\s+(?:thêm|cho)|xem\s+(?:thử|mẫu)|tư\s*vấn\s+(?:thêm|về))",
+    re.IGNORECASE,
+)
+
+_CONSULTATION_KEYWORD_PATTERN = re.compile(
+    r"(?:\btìm\b|gợi\s*ý|tư\s*vấn|xem\s*mẫu|\bmua\b|\bđặt\b|\bsize\b|\bgiá\b|\bmàu\b|\bphối\b"
+    r"|mặc\s*đi|công\s*sở|đi\s*làm|đi\s*chơi|dự\s*tiệc|du\s*lịch|đi\s*biển|đi\s*học"
+    r"|dáng\s*ngắn|dáng\s*dài|\bphom\b|\bform\b|tông\s*sáng|tông\s*tối|\bpastel\b|ngân\s*sách"
+    r"|\d+\s*kg|\d+\s*cm|1m\d)",
+    re.IGNORECASE,
+)
+
+_CHITCHAT_PATTERN = re.compile(
+    r"^(?:"
+    r"(?:xin\s*chào|chào(?:\s*(?:shop|bạn|selene|ad|em|anh|chị))?|\bhi\b|\bhello\b|\bhey\b|\balo\b|shop\s*ơi|selene\s*ơi|ad\s*ơi)"
+    r"|(?:cảm\s*ơn|cám\s*ơn|thanks?|thank\s*you|\btks\b|\bty\b)(?:\s+(?:shop|bạn|selene|ad|nhiều|nhé|nha|ạ))*"
+    r"|chúc\s*(?:shop|bạn|selene).*"
+    r"|(?:ok|oke|okay|okie)(?:\s*(?:bạn|shop|nhé|nha|ạ))*"
+    r"|(?:ừ|ừm|uh|uhm|vâng|dạ|dạ\s*vâng|rồi\s*ạ|được\s*rồi|hiểu\s*rồi|đã\s*hiểu|mình\s*hiểu\s*rồi)"
+    r"|(?:tuyệt\s*vời|đẹp\s*quá|xinh\s*quá|hay\s*quá|tốt\s*quá|dễ\s*thương\s*quá|hihi+|haha+|hehe+|kkk+)"
+    r"|bạn\s*(?:tên\s*gì|là\s*ai|là\s*(?:bot|ai)\s*à|có\s*khỏe\s*không)"
+    r"|hôm\s*nay\s*bạn\s*thế\s*nào"
+    r")[\s!.,?~❤️💕✨😊🙏👍]*$",
+    re.IGNORECASE,
+)
+
+
+def _is_chitchat_message(cleaned: str, has_images: bool = False) -> bool:
+    """Return True if the message is normal chitchat, greeting, thanks, or end-of-consultation."""
+    if has_images:
+        return False
+    if not cleaned:
+        return True
+    # Pure emoji / punctuation without any alphanumeric characters
+    if not any(ch.isalnum() for ch in cleaned):
+        return True
+
+    if _DECLINE_OR_END_CONSULTATION_PATTERN.search(cleaned):
+        if not extract_primary_category(cleaned)[0] and not _EXPLICIT_NEW_REQUEST_PATTERN.search(cleaned):
+            return True
+
+    if (
+        extract_primary_category(cleaned)[0]
+        or _FOLLOWUP_HINT_PATTERN.search(cleaned)
+        or _ALTERNATIVE_HINT_PATTERN.search(cleaned)
+        or _COMPARE_HINT_PATTERN.search(cleaned)
+        or _VAGUE_QUERY_PATTERN.search(cleaned)
+        or _CONSULTATION_KEYWORD_PATTERN.search(cleaned)
+    ):
+        return False
+
+    return bool(_CHITCHAT_PATTERN.match(cleaned))
 
 
 def extract_all_categories(text: str) -> list[tuple[str, str]]:
@@ -455,7 +524,9 @@ def _parse_rewrite_output(
                     if isinstance(raw_queries, list)
                     else []
                 )
-                return intent, is_vague, active_products, queries or [fallback_query]
+                return intent, is_vague, active_products, queries or (
+                    [] if intent in ("compare", "chitchat") else [fallback_query]
+                )
         except json.JSONDecodeError:
             pass
 
@@ -535,6 +606,19 @@ class RewriteWorker(BaseWorker):
                     context.rewritten_queries = _dedupe_preserve_order(offer_queries, query_count)
                     context.rewritten_query = context.rewritten_queries[0]
                     return context
+
+            # 1b. Tin nhắn chào hỏi, cảm ơn, từ chối hoặc trò chuyện bình thường không mang tính tư vấn
+            if _is_chitchat_message(cleaned, has_images=bool(context.images)):
+                context.conversation_intent = "chitchat"
+                context.active_category = ""
+                context.active_category_label = ""
+                context.active_product_names = []
+                context.excluded_product_names = []
+                context.category_exhausted = False
+                context.is_vague_query = False
+                context.rewritten_queries = []
+                context.rewritten_query = ""
+                return context
 
             # 2. Khách muốn xem mẫu khác / thay thế / chê mẫu vừa gợi ý
             if is_alternative_hint and (not msg_cat_key or msg_cat_key == history_cat_key):
@@ -672,15 +756,21 @@ class RewriteWorker(BaseWorker):
             )
         except Exception as exc:
             logger.warning("RewriteWorker fallback to original query: %s", exc)
-            intent = "alternative" if is_alternative_hint else ("followup" if fallback_active else "new_search")
-            is_vague = heuristic_vague
-            active_products = fallback_active
-            queries = [cleaned]
+            if _is_chitchat_message(cleaned, has_images=bool(context.images)):
+                intent = "chitchat"
+                is_vague = False
+                active_products = []
+                queries = []
+            else:
+                intent = "alternative" if is_alternative_hint else ("followup" if fallback_active else "new_search")
+                is_vague = heuristic_vague
+                active_products = fallback_active
+                queries = [cleaned]
 
         if is_alternative_hint and intent == "new_search" and (not msg_cat_key or msg_cat_key == history_cat_key):
             intent = "alternative"
 
-        if not active_products and fallback_active and intent != "alternative":
+        if not active_products and fallback_active and intent not in ("alternative", "chitchat"):
             active_products = fallback_active
             if intent == "new_search":
                 intent = "followup"
@@ -690,8 +780,8 @@ class RewriteWorker(BaseWorker):
             active_products = []
             queries = []
 
-        if intent == "compare":
-            context.conversation_intent = "compare"
+        if intent in ("compare", "chitchat"):
+            context.conversation_intent = intent
             context.active_category = ""
             context.active_category_label = ""
             context.is_vague_query = False

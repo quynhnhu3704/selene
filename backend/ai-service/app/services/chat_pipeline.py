@@ -114,7 +114,7 @@ class ChatPipeline:
                 logger.warning("Skip building user preferences: %r", exc)
 
         context = await self.rewrite_worker.run(context)
-        if context.conversation_intent != "compare":
+        if context.conversation_intent not in ("compare", "chitchat"):
             context = await self.retrieval_worker.run(context)
         context = await self.response_worker.run(context)
 
