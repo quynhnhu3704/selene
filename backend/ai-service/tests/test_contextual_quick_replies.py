@@ -12,6 +12,7 @@ from app.workers.response_worker import (
     ResponseWorker,
     _build_contextual_quick_replies,
     _extract_quick_replies_from_reply,
+    _filter_multi_product_quick_replies,
 )
 
 
@@ -125,6 +126,61 @@ class TestContextualQuickReplies(unittest.TestCase):
         out = asyncio.run(worker.run(ctx))
         self.assertEqual(out.reply, "Bạn thích mặc váy liền hay chân váy rời ạ?")
         self.assertEqual(out.quick_replies, ["Váy liền", "Chân váy rời", "Xem cả hai"])
+
+    def test_multi_product_contextual_quick_replies_exclude_single_product_actions(self):
+        items = [
+            RetrievedItem(id="1", score=0.9, product_id="P1", product_name="Đầm liền thiết kế A"),
+            RetrievedItem(id="2", score=0.88, product_id="P2", product_name="Set đầm kèm áo B"),
+        ]
+        chips = _build_contextual_quick_replies(
+            "Selene gửi bạn 2 mẫu đầm phù hợp nhé!",
+            items,
+        )
+        self.assertEqual(chips, ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"])
+
+        compare_style_chips = _build_contextual_quick_replies(
+            "Selene xin gửi phần so sánh nhanh các mẫu đầm vừa gợi ý để bạn dễ dàng lựa chọn theo sở thích nhé:",
+            items,
+        )
+        self.assertEqual(compare_style_chips, ["Lọc theo tầm giá", "Xem mẫu khác nhé"])
+
+    def test_filter_multi_product_quick_replies_strips_size_checkout_accessories(self):
+        raw_chips = [
+            "Tư vấn size",
+            "Tư vấn chọn size giúp mình",
+            "Chốt đơn",
+            "Đặt hàng ngay",
+            "Gợi ý phụ kiện",
+            "Gợi ý cách phối đồ",
+            "So sánh các mẫu trên",
+            "Lọc theo tầm giá",
+            "Xem mẫu khác nhé",
+        ]
+        self.assertEqual(
+            _filter_multi_product_quick_replies(raw_chips, 2),
+            ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"],
+        )
+        self.assertEqual(_filter_multi_product_quick_replies(raw_chips, 1), raw_chips)
+
+    def test_response_worker_filters_single_product_quick_replies_for_multiple_products(self):
+        ctx = PipelineContext(
+            original_message="gợi ý cho mình vài mẫu đầm đi tiệc",
+            conversation_intent="new_search",
+            retrieved_items=[
+                RetrievedItem(id="1", score=0.9, product_id="P1", product_name="Đầm A"),
+                RetrievedItem(id="2", score=0.85, product_id="P2", product_name="Đầm B"),
+            ],
+        )
+        worker = ResponseWorker(
+            _StubLLMClient(
+                "Selene gợi ý bạn 2 mẫu phù hợp:\n"
+                "1. **Đầm A**: Thanh lịch\n"
+                "2. **Đầm B**: Trẻ trung\n"
+                '<<QUICK_REPLIES>>["Tư vấn size", "Chốt đơn", "Gợi ý phụ kiện", "Xem mẫu khác nhé"]<</QUICK_REPLIES>>'
+            )
+        )
+        out = asyncio.run(worker.run(ctx))
+        self.assertEqual(out.quick_replies, ["Xem mẫu khác nhé"])
 
 
 if __name__ == "__main__":

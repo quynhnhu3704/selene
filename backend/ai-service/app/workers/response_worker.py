@@ -26,6 +26,25 @@ _MEASUREMENT_PREMISE_RE = re.compile(
 )
 _SKU_TOKEN_RE = re.compile(r"\b[A-Za-z]{1,4}\d{2,6}\b")
 _MARKDOWN_STRIP_RE = re.compile(r"[*_`]+")
+_SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE = re.compile(
+    r"(?:tư\s*vấn|chọn|hỏi|xem|bảng|mặc)\s*(?:lại\s*)?(?:chọn\s*)?size"
+    r"|\bsize\s*(?:nào|phù\s*hợp|giúp)|\bsố\s*đo\b"
+    r"|chốt\s*(?:đơn|mẫu|luôn|ngay)|lên\s*đơn|đặt\s*(?:hàng|mua|luôn|ngay)"
+    r"|mua\s*(?:ngay|luôn|mẫu\s*này)|thêm\s*vào\s*giỏ|thanh\s*toán"
+    r"|phụ\s*kiện|phối\s*(?:đồ|cùng|kèm)|mix\s*đồ|cách\s*phối",
+    flags=re.IGNORECASE,
+)
+
+
+def _filter_multi_product_quick_replies(chips: list[str], product_count: int) -> list[str]:
+    """Strip single-product actions (size, checkout, accessories/pairing) when advising 2+ products."""
+    if product_count < 2:
+        return chips
+    return [
+        chip
+        for chip in chips
+        if isinstance(chip, str) and not _SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE.search(chip)
+    ]
 
 
 def _normalize_match_text(text: str) -> str:
@@ -293,7 +312,8 @@ def _build_contextual_quick_replies(
                     combined.append(opt)
         return combined[:4]
 
-    # 3. Hỏi số đo / chiều cao / cân nặng để chọn size (chỉ khi thực sự đang hỏi xin số đo)
+    # 3. Hỏi số đo / chiều cao / cân nặng để chọn size (chỉ khi thực sự đang hỏi xin số đo cho 1 sản phẩm)
+    product_count = len(retrieved_items or [])
     has_measurement_term = any(
         kw in focus_cf
         for kw in ("chiều cao", "cân nặng", "số đo", "vòng eo", "vòng ngực", "vòng hông", "chọn size", "tư vấn size")
@@ -315,13 +335,16 @@ def _build_contextual_quick_replies(
         )
     ) or ("?" in focus and any(kw in focus_cf for kw in ("chọn size", "tư vấn size", "số đo")))
     if has_measurement_term and asks_for_measurement:
-        if retrieved_items:
+        if product_count == 1:
             return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]
-        return []
+        if product_count == 0:
+            return []
 
-    # 4. Đang gợi ý danh sách sản phẩm
-    if len(retrieved_items or []) >= 2:
-        return ["Tư vấn chọn size giúp mình", "Gợi ý cách phối đồ", "Xem mẫu khác nhé"]
+    # 4. Đang gợi ý danh sách sản phẩm (2+ sản phẩm: không gợi ý tư vấn size, chốt đơn, phụ kiện)
+    if product_count >= 2:
+        if "so sánh" in (ai_reply or "").casefold():
+            return ["Lọc theo tầm giá", "Xem mẫu khác nhé"]
+        return ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"]
 
     # 5. Câu đề nghị Có / Không
     has_yes_no_offer = any(
@@ -569,12 +592,18 @@ class ResponseWorker(BaseWorker):
                     if context.conversation_intent in ("compare", "chitchat"):
                         context.quick_replies = []
                     elif llm_quick_replies is not None:
-                        context.quick_replies = llm_quick_replies
+                        context.quick_replies = _filter_multi_product_quick_replies(
+                            llm_quick_replies,
+                            len(context.retrieved_items),
+                        )
                     else:
-                        context.quick_replies = _build_contextual_quick_replies(
-                            clean_reply,
-                            context.retrieved_items,
-                            context.conversation_intent,
+                        context.quick_replies = _filter_multi_product_quick_replies(
+                            _build_contextual_quick_replies(
+                                clean_reply,
+                                context.retrieved_items,
+                                context.conversation_intent,
+                            ),
+                            len(context.retrieved_items),
                         )
                     return context
         except Exception as exc:

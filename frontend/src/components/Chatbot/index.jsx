@@ -160,6 +160,17 @@ function matchOrderedOptions(text, patterns) {
   return matched.map((item) => item[1]);
 }
 
+const SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE =
+  /(?:tư\s*vấn|chọn|hỏi|xem|bảng|mặc)\s*(?:lại\s*)?(?:chọn\s*)?size|\bsize\s*(?:nào|phù\s*hợp|giúp)|\bsố\s*đo\b|chốt\s*(?:đơn|mẫu|luôn|ngay)|lên\s*đơn|đặt\s*(?:hàng|mua|luôn|ngay)|mua\s*(?:ngay|luôn|mẫu\s*này)|thêm\s*vào\s*giỏ|thanh\s*toán|phụ\s*kiện|phối\s*(?:đồ|cùng|kèm)|mix\s*đồ|cách\s*phối/i;
+
+function filterMultiProductQuickReplies(chips, productCount = 0) {
+  if (!Array.isArray(chips)) return [];
+  if (productCount < 2) return chips;
+  return chips.filter(
+    (chip) => typeof chip === "string" && !SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE.test(chip)
+  );
+}
+
 // Gợi ý các nút tương tác nhanh bám sát câu hỏi cuối cùng của AI, tránh lan man
 function buildContextualQuickReplies(text, productCount = 0) {
   const focus = extractFocusQuestion(text);
@@ -279,19 +290,26 @@ function buildContextualQuickReplies(text, productCount = 0) {
     return combined.slice(0, 4);
   }
 
-  // 3. Chỉ gợi ý số đo khi AI thực sự đang hỏi xin chiều cao/cân nặng/số đo
+  // 3. Chỉ gợi ý số đo khi AI thực sự đang hỏi xin chiều cao/cân nặng/số đo cho 1 sản phẩm
   const hasMeasurementTerm = /chiều cao|cân nặng|số đo|vòng eo|vòng ngực|vòng hông|chọn size|tư vấn size/i.test(lower);
   const asksForMeasurement =
     /cho mình biết|cho mình xin|cho shop|chia sẻ|cung cấp|gửi thêm|nhắn thêm|hỏi thêm|cao bao nhiêu|nặng bao nhiêu|bao nhiêu kg/i.test(
       lower
     ) || (focus.includes("?") && /chọn size|tư vấn size|số đo/i.test(lower));
   if (hasMeasurementTerm && asksForMeasurement) {
-    return productCount > 0 ? ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"] : [];
+    if (productCount === 1) {
+      return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"];
+    }
+    if (productCount === 0) {
+      return [];
+    }
   }
 
-  // 4. Đang gợi ý danh sách sản phẩm
+  // 4. Đang gợi ý danh sách sản phẩm (2+ sản phẩm: không gợi ý tư vấn size, chốt đơn, phụ kiện)
   if (productCount >= 2) {
-    return ["Tư vấn chọn size giúp mình", "Gợi ý cách phối đồ", "Xem mẫu khác nhé"];
+    return String(text || "").toLowerCase().includes("so sánh")
+      ? ["Lọc theo tầm giá", "Xem mẫu khác nhé"]
+      : ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"];
   }
 
   // 5. Câu đề nghị Có / Không
@@ -1790,12 +1808,16 @@ function Chatbot() {
                 fileUrl && messageType === "image" && (!attachmentsList || attachmentsList.length <= 1)
               );
               const hasProducts = !isCustomer && Array.isArray(msg.products) && msg.products.length > 0;
+              const productCount = hasProducts ? msg.products.length : 0;
               const hasExplicitQuickReplies = Array.isArray(msg.quick_replies);
               const effectiveQuickReplies =
                 !isCustomer && !isStaff && !msg.isError
-                  ? hasExplicitQuickReplies
-                    ? msg.quick_replies
-                    : buildContextualQuickReplies(textContent, hasProducts ? msg.products.length : 0)
+                  ? filterMultiProductQuickReplies(
+                      hasExplicitQuickReplies
+                        ? msg.quick_replies
+                        : buildContextualQuickReplies(textContent, productCount),
+                      productCount
+                    )
                   : [];
               const parsedProductMsg = hasProducts
                 ? parseBotProductMessage(textContent, msg.products)

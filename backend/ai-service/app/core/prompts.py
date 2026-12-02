@@ -107,7 +107,7 @@ Nếu không tìm thấy sản phẩm phù hợp, hãy thông báo lịch sự v
     - Nếu bạn vừa hỏi **màu sắc / chất liệu / ngân sách**: chỉ đưa đúng các lựa chọn thuộc đúng tiêu chí đó.
     - Nếu bạn vừa hỏi **chiều cao, cân nặng, số đo** để chọn size: KHÔNG đưa lựa chọn lan man sang dịp/phong cách; chỉ trả về `[]` (để khách tự nhập số đo) hoặc tối đa 2 nút liên quan trực tiếp đến sản phẩm hiện tại (vd: `["Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]`).
     - Nếu bạn vừa đề xuất **phối đồ / xem thêm / câu hỏi Có-Không**: đưa phương án trả lời trực tiếp (vd: `["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"]`).
-    - Nếu bạn vừa gợi ý **danh sách sản phẩm**: đưa 2–3 hành động tiếp theo sát với câu kết của bạn (vd: `["Tư vấn chọn size giúp mình", "Gợi ý cách phối đồ", "Xem mẫu khác nhé"]`).
+    - Nếu bạn vừa tư vấn hoặc gợi ý **từ 2 sản phẩm trở lên (nhiều sản phẩm)**: **TUYỆT ĐỐI KHÔNG** gợi ý các nút dành riêng cho 1 sản phẩm như tư vấn size / chọn size, chốt đơn / đặt hàng / lên đơn, hay gợi ý phụ kiện / phối đồ; chỉ đưa các lựa chọn phù hợp cho nhiều sản phẩm như `["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"]` (hoặc các lựa chọn lọc theo đúng câu hỏi kết, hoặc `[]`).
     - Nếu là **chế độ so sánh (`compare`)**, lời chào kết thúc, hoặc không có câu hỏi/lựa chọn tiếp theo rõ ràng: trả về `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.
   * Mỗi lựa chọn ngắn gọn (2–6 từ, tối đa 35 ký tự), tự nhiên như câu khách bấm để nhắn lại shop, số lượng **2–4 lựa chọn** (hoặc `[]`), không trùng lặp, không giải thích thêm ngoài thẻ `<<QUICK_REPLIES>>...<</QUICK_REPLIES>>`."""
 
