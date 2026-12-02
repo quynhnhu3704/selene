@@ -163,6 +163,19 @@ function matchOrderedOptions(text, patterns) {
 const SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE =
   /(?:tư\s*vấn|chọn|hỏi|xem|bảng|mặc)\s*(?:lại\s*)?(?:chọn\s*)?size|\bsize\s*(?:nào|phù\s*hợp|giúp)|\bsố\s*đo\b|chốt\s*(?:đơn|mẫu|luôn|ngay)|lên\s*đơn|đặt\s*(?:hàng|mua|luôn|ngay)|mua\s*(?:ngay|luôn|mẫu\s*này)|thêm\s*vào\s*giỏ|thanh\s*toán|phụ\s*kiện|phối\s*(?:đồ|cùng|kèm)|mix\s*đồ|cách\s*phối/i;
 
+const ACCESSORY_QUICK_REPLY_LABEL = "Gợi ý phụ kiện đi kèm";
+const ACCESSORY_ADVICE_ITEM_RE =
+  /(?:trang\s*sức|khuyên\s*tai|dây\s*chuyền|vòng\s*tay|giày|sandal|túi\s*xách|clutch|\bnón\b|\bmũ\b|mắt\s*kính|kính\s*mát)/gi;
+
+function isAccessoryAdviceText(text) {
+  const raw = String(text || "");
+  if (!/phụ\s*kiện/i.test(raw)) return false;
+  const matches = new Set(
+    Array.from(raw.matchAll(ACCESSORY_ADVICE_ITEM_RE), (m) => m[0].toLowerCase())
+  );
+  return matches.size >= 2;
+}
+
 function filterMultiProductQuickReplies(chips, productCount = 0) {
   if (!Array.isArray(chips)) return [];
   if (productCount < 2) return chips;
@@ -176,6 +189,10 @@ function buildContextualQuickReplies(text, productCount = 0) {
   const focus = extractFocusQuestion(text);
   if (!focus) return [];
   const lower = focus.toLowerCase();
+
+  if (isAccessoryAdviceText(text)) {
+    return ["Tư vấn chọn size mẫu này", "Lên đơn mẫu này", "Xem mẫu khác nhé"];
+  }
 
   // 1. Đề xuất phối đồ / kết hợp trang phục
   if (/phối cùng|áo phối|kết hợp|mix đồ|phối đồ|mặc cùng/i.test(lower)) {
@@ -298,7 +315,14 @@ function buildContextualQuickReplies(text, productCount = 0) {
     ) || (focus.includes("?") && /chọn size|tư vấn size|số đo/i.test(lower));
   if (hasMeasurementTerm && asksForMeasurement) {
     if (productCount === 1) {
-      return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"];
+      return isAccessoryAdviceText(text)
+        ? ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]
+        : [
+            "Để mình gửi số đo",
+            "Tư vấn kỹ hơn mẫu này",
+            ACCESSORY_QUICK_REPLY_LABEL,
+            "Xem mẫu khác nhé",
+          ];
     }
     if (productCount === 0) {
       return [];
@@ -312,10 +336,16 @@ function buildContextualQuickReplies(text, productCount = 0) {
       : ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"];
   }
 
-  // 5. Câu đề nghị Có / Không
+  // 5. Câu đề nghị Có / Không hoặc tư vấn tập trung 1 sản phẩm
   const isYesNoOffer =
     /(không|chưa)(\s*ạ)?\s*\??\s*[^\p{L}\p{N}]*$/iu.test(focus) ||
     /bạn (có )?muốn|gợi ý thêm|muốn mình|tìm mẫu khác|xem thêm/i.test(lower);
+  if (productCount === 1 && !isAccessoryAdviceText(text)) {
+    if (isYesNoOffer) {
+      return ["Có, mình muốn xem", ACCESSORY_QUICK_REPLY_LABEL, "Cho mình xem mẫu khác"];
+    }
+    return ["Tư vấn chọn size mẫu này", ACCESSORY_QUICK_REPLY_LABEL, "Xem mẫu khác nhé"];
+  }
   if (productCount > 0 || isYesNoOffer) {
     return ["Có, mình muốn xem", "Không, cảm ơn nhé", "Cho mình xem mẫu khác"];
   }

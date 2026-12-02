@@ -56,6 +56,7 @@ class PipelineContext(BaseModel):
     user_preferences: UserPreferenceProfile = Field(default_factory=UserPreferenceProfile)
     context_injected: bool = False
     is_vague_query: bool = False
+    is_accessory_request: bool = False
     explicit_override_traits: dict[str, list[str]] = Field(default_factory=dict)
     quick_replies: list[str] = Field(default_factory=list)
     conversation_intent: str = "new_search"

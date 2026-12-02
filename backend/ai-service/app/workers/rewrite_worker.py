@@ -114,9 +114,16 @@ _FOLLOWUP_HINT_PATTERN = re.compile(
     r"|^(?:vậy|thế|còn|nếu|nhưng|mà|cho\s+hỏi|hỏi\s+thêm)?\s*(?:nếu\s+)?(?:\d+\s*kg|\d+\s*cm|1m\d{1,2}|size\b|màu\b|giá\b|mẫu\s*(?:này|đó)|cái\s*(?:này|đó)|sản\s*phẩm\s*(?:này|đó)|nó\b)"
     r"|tư\s*vấn\s*(?:kỹ|chi\s*tiết)\s*hơn"
     r"|tư\s*vấn\s*chọn\s*size|chọn\s*size\s*giúp|mặc\s*size\s*nào|vừa\s*size\s*nào"
+    r"|lên\s*đơn|chốt\s*(?:đơn|mẫu)|đặt\s*(?:hàng|mua)"
     r"|(?:cao\s*1m\d{1,2}|1m\d{1,2}\s*(?:nặng\s*)?\d+\s*kg|\d+\s*kg\s*(?:mặc|vừa|size))"
     r"|gợi\s*ý\s*(?:cách\s*)?phối\s*đồ|phối\s*(?:với|cùng)\s*(?:gì|đồ\s*gì)"
     r"|(?:mẫu|cái|bộ)\s*(?:đầu\s*tiên|đầu\b|thứ\s*[1-5]|số\s*[1-5]))",
+    re.IGNORECASE,
+)
+
+_ACCESSORY_HINT_PATTERN = re.compile(
+    r"(?:(?:gợi\s*ý|tư\s*vấn|chọn|phối|mix|kết\s*hợp)\s*(?:thêm\s*)?(?:phụ\s*kiện|trang\s*sức|giày|túi\s*xách|mắt\s*kính|kính\s*mát|nón|mũ)"
+    r"|phụ\s*kiện\s*(?:đi\s*kèm|phối\s*cùng|kèm\s*theo|phù\s*hợp|hợp\s*với|cho\s*(?:mẫu|bộ|set|váy|đầm|áo|quần)))",
     re.IGNORECASE,
 )
 
@@ -166,7 +173,7 @@ _EXPLICIT_NEW_REQUEST_PATTERN = re.compile(
 )
 
 _CONSULTATION_KEYWORD_PATTERN = re.compile(
-    r"(?:\btìm\b|gợi\s*ý|tư\s*vấn|xem\s*mẫu|\bmua\b|\bđặt\b|\bsize\b|\bgiá\b|\bmàu\b|\bphối\b"
+    r"(?:\btìm\b|gợi\s*ý|tư\s*vấn|xem\s*mẫu|\bmua\b|\bđặt\b|\bsize\b|\bgiá\b|\bmàu\b|\bphối\b|phụ\s*kiện"
     r"|mặc\s*đi|công\s*sở|đi\s*làm|đi\s*chơi|dự\s*tiệc|du\s*lịch|đi\s*biển|đi\s*học"
     r"|dáng\s*ngắn|dáng\s*dài|\bphom\b|\bform\b|tông\s*sáng|tông\s*tối|\bpastel\b|ngân\s*sách"
     r"|\d+\s*kg|\d+\s*cm|1m\d)",
@@ -475,6 +482,14 @@ def _resolve_followup_products(
 
     recent_products = _extract_recent_products_from_history(history, limit=5)
     if not recent_products:
+        for item in reversed(history[-6:]):
+            if item.get("role") != "user":
+                continue
+            hist_match = _REPLY_PRODUCT_PREFIX_PATTERN.search(item.get("text") or "")
+            if hist_match:
+                target = " ".join(hist_match.group(1).split()).strip()
+                if target:
+                    return [target]
         return []
 
     ord_match = _ORDINAL_PRODUCT_PATTERN.search(cleaned)
@@ -569,6 +584,7 @@ class RewriteWorker(BaseWorker):
             context.excluded_product_names = []
             context.category_exhausted = False
             context.is_vague_query = False
+            context.is_accessory_request = False
             return context
 
         query_count = max(1, min(settings.rewrite_query_count, 5))
@@ -576,7 +592,12 @@ class RewriteWorker(BaseWorker):
         msg_cat_key, msg_cat_label = extract_primary_category(cleaned)
         history_cat_key, history_cat_label = _extract_recent_category_from_history(context.history)
         is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned))
-        is_followup_hint = bool(_FOLLOWUP_HINT_PATTERN.search(cleaned)) and not is_alternative_hint
+        is_accessory_hint = bool(_ACCESSORY_HINT_PATTERN.search(cleaned))
+        context.is_accessory_request = is_accessory_hint
+        is_followup_hint = (
+            bool(_FOLLOWUP_HINT_PATTERN.search(cleaned) or is_accessory_hint)
+            and not is_alternative_hint
+        )
         fallback_active = (
             _resolve_followup_products(cleaned, context.history)
             if is_followup_hint
@@ -774,6 +795,10 @@ class RewriteWorker(BaseWorker):
             active_products = fallback_active
             if intent == "new_search":
                 intent = "followup"
+
+        if is_accessory_hint and fallback_active and intent != "chitchat":
+            active_products = active_products or fallback_active
+            intent = "followup"
 
         if context.images and _COMPARE_HINT_PATTERN.search(cleaned):
             intent = "compare"

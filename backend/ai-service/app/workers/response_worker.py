@@ -35,6 +35,65 @@ _SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE = re.compile(
     flags=re.IGNORECASE,
 )
 
+ACCESSORY_QUICK_REPLY = "Gợi ý phụ kiện đi kèm"
+ORDER_QUICK_REPLY = "Lên đơn mẫu này"
+_ACCESSORY_CHIP_RE = re.compile(r"phụ\s*kiện", re.IGNORECASE)
+_ORDER_CHIP_RE = re.compile(
+    r"(?:lên\s*đơn|chốt\s*(?:đơn|mẫu)|đặt\s*(?:hàng|mua)|mua\s*(?:ngay|luôn))",
+    re.IGNORECASE,
+)
+_ACCESSORY_ADVICE_ITEM_RE = re.compile(
+    r"(?:trang\s*sức|khuyên\s*tai|dây\s*chuyền|vòng\s*tay|giày|sandal|túi\s*xách|clutch|\bnón\b|\bmũ\b|mắt\s*kính|kính\s*mát)",
+    re.IGNORECASE,
+)
+
+
+def _is_accessory_advice_reply(text: str) -> bool:
+    """Return True when the AI reply is already providing multi-category accessory recommendations."""
+    if not text or not _ACCESSORY_CHIP_RE.search(text):
+        return False
+    distinct_items = {m.group(0).casefold() for m in _ACCESSORY_ADVICE_ITEM_RE.finditer(text)}
+    return len(distinct_items) >= 2
+
+
+def _insert_chip_before_other(chips: list[str], label: str) -> list[str]:
+    result = [chip for chip in chips if isinstance(chip, str)]
+    if len(result) >= 4:
+        drop_idx = next(
+            (i for i in range(len(result) - 1, -1, -1) if "mẫu khác" not in result[i].casefold()),
+            len(result) - 1,
+        )
+        result.pop(drop_idx)
+
+    other_idx = next(
+        (i for i, chip in enumerate(result) if "mẫu khác" in chip.casefold()),
+        None,
+    )
+    if other_idx is not None:
+        result.insert(other_idx, label)
+    else:
+        result.append(label)
+    return result[:4]
+
+
+def _ensure_single_product_accessory_quick_reply(
+    chips: list[str],
+    product_count: int,
+    ai_reply: str = "",
+    is_accessory_request: bool = False,
+) -> list[str]:
+    """Ensure 'Gợi ý phụ kiện đi kèm' is present when focused on 1 product, and 'Lên đơn mẫu này' on accessory turns."""
+    if is_accessory_request:
+        filtered = [chip for chip in chips if isinstance(chip, str) and not _ACCESSORY_CHIP_RE.search(chip)]
+        if any(_ORDER_CHIP_RE.search(chip) for chip in filtered):
+            return filtered
+        return _insert_chip_before_other(filtered, ORDER_QUICK_REPLY)
+    if product_count != 1 or _is_accessory_advice_reply(ai_reply):
+        return chips
+    if any(isinstance(chip, str) and _ACCESSORY_CHIP_RE.search(chip) for chip in chips):
+        return chips
+    return _insert_chip_before_other(chips, ACCESSORY_QUICK_REPLY)
+
 
 def _filter_multi_product_quick_replies(chips: list[str], product_count: int) -> list[str]:
     """Strip single-product actions (size, checkout, accessories/pairing) when advising 2+ products."""
@@ -235,9 +294,12 @@ def _build_contextual_quick_replies(
     ai_reply: str,
     retrieved_items: list,
     conversation_intent: str = "new_search",
+    is_accessory_request: bool = False,
 ) -> list[str]:
     if conversation_intent in ("compare", "chitchat"):
         return []
+    if is_accessory_request:
+        return ["Tư vấn chọn size mẫu này", ORDER_QUICK_REPLY, "Xem mẫu khác nhé"]
 
     focus = _extract_focus_question(ai_reply)
     if not focus:
@@ -336,7 +398,7 @@ def _build_contextual_quick_replies(
     ) or ("?" in focus and any(kw in focus_cf for kw in ("chọn size", "tư vấn size", "số đo")))
     if has_measurement_term and asks_for_measurement:
         if product_count == 1:
-            return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]
+            return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", ACCESSORY_QUICK_REPLY, "Xem mẫu khác nhé"]
         if product_count == 0:
             return []
 
@@ -346,11 +408,15 @@ def _build_contextual_quick_replies(
             return ["Lọc theo tầm giá", "Xem mẫu khác nhé"]
         return ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"]
 
-    # 5. Câu đề nghị Có / Không
+    # 5. Câu đề nghị Có / Không hoặc tư vấn tập trung 1 sản phẩm
     has_yes_no_offer = any(
         kw in focus_cf
         for kw in ("không ạ", "chưa ạ", "bạn có muốn", "gợi ý thêm", "muốn mình", "xem thêm")
     )
+    if product_count == 1 and not _is_accessory_advice_reply(ai_reply):
+        if has_yes_no_offer:
+            return ["Có, mình muốn xem", ACCESSORY_QUICK_REPLY, "Cho mình xem mẫu khác"]
+        return ["Tư vấn chọn size mẫu này", ACCESSORY_QUICK_REPLY, "Xem mẫu khác nhé"]
     if retrieved_items or has_yes_no_offer:
         return ["Có, mình muốn xem", "Không, cảm ơn nhé", "Cho mình xem mẫu khác"]
 
@@ -366,6 +432,25 @@ def _format_fallback_reply(context: PipelineContext) -> str:
         ):
             return "Chào bạn! Selene rất vui được trò chuyện cùng bạn. Nếu bạn cần hỗ trợ gì cứ nhắn cho mình nhé! ✨"
         return "Dạ vâng, cảm ơn bạn đã trò chuyện cùng Selene nhé! Khi nào bạn cần hỗ trợ thêm cứ nhắn cho mình bất cứ lúc nào ạ. ✨"
+
+    if context.is_accessory_request:
+        target_name = (
+            context.active_product_names[0]
+            if context.active_product_names
+            else (
+                context.retrieved_items[0].product_name
+                if context.retrieved_items and context.retrieved_items[0].product_name
+                else "trang phục này"
+            )
+        )
+        return (
+            f"Để tổng thể với **{target_name}** hài hòa và nổi bật hơn, Selene gợi ý bạn phối cùng các phụ kiện sau nhé:\n"
+            "- **Trang sức**: Khuyên tai dáng mảnh hoặc ngọc trai nhỏ, kết hợp dây chuyền mảnh tông vàng nhạt/bạc để tạo điểm nhấn tinh tế ở phần cổ.\n"
+            "- **Giày / Dép**: Sandal quai mảnh hoặc giày cao gót mũi nhọn tông nude/trắng/đen giúp tôn dáng và kéo dài đôi chân; nếu muốn trẻ trung năng động có thể chọn loafer hoặc sneaker trắng.\n"
+            "- **Túi xách**: Túi kẹp nách hoặc túi mini phom cứng tông trung tính (kem, be, đen) để cân bằng tổng thể.\n"
+            "- **Nón / Mũ**: Nón cói vành vừa khi đi chơi/du lịch ngoài trời, hoặc mũ beret thanh lịch khi dạo phố.\n"
+            "- **Mắt kính**: Kính mát gọng mảnh hoặc dáng mắt mèo tông nâu trà/đen giúp set đồ thêm thời thượng."
+        )
 
     if context.category_exhausted and context.active_category_label:
         cat_lower = context.active_category_label.lower()
@@ -425,10 +510,18 @@ class ResponseWorker(BaseWorker):
         if not self.llm_client.is_configured():
             context.reply = _format_fallback_reply(context)
             context.source = "qdrant-fallback"
-            context.quick_replies = _build_contextual_quick_replies(
-                context.reply,
-                context.retrieved_items,
-                context.conversation_intent,
+            if context.is_accessory_request:
+                context.retrieved_items = []
+            context.quick_replies = _ensure_single_product_accessory_quick_reply(
+                _build_contextual_quick_replies(
+                    context.reply,
+                    context.retrieved_items,
+                    context.conversation_intent,
+                    is_accessory_request=context.is_accessory_request,
+                ),
+                len(context.retrieved_items),
+                ai_reply=context.reply,
+                is_accessory_request=context.is_accessory_request,
             )
             return context
 
@@ -474,6 +567,7 @@ class ResponseWorker(BaseWorker):
                 "excluded_products": context.excluded_product_names,
                 "personalization_mode": personalization_mode,
                 "is_vague_query": context.is_vague_query,
+                "is_accessory_request": context.is_accessory_request,
                 "missing_dimensions": prefs.missing_dimensions,
                 "active_products_in_conversation": context.active_product_names,
                 "rewritten_query": context.rewritten_query,
@@ -516,6 +610,23 @@ class ResponseWorker(BaseWorker):
                 "- TUYỆT ĐỐI KHÔNG gợi ý, liệt kê hay nhắc ép bất kỳ sản phẩm nào của cửa hàng.\n"
                 "- KHÔNG hỏi thêm các câu hỏi khảo sát gu thời trang.\n"
                 "- Dòng cuối cùng BẮT BUỘC trả về `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`."
+            )
+        elif context.is_accessory_request:
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "CHẾ ĐỘ TƯ VẤN PHỤ KIỆN ĐI KÈM (QUAN TRỌNG):\n"
+                "Khách hàng đang muốn được gợi ý phụ kiện đi kèm phù hợp với trang phục đang tư vấn "
+                "(dựa theo `active_products_in_conversation` và `qdrant_results`). Hãy đóng vai stylist riêng của Selene:\n"
+                "- Mở đầu nhắc lại tự nhiên đúng tên trang phục đang tư vấn (in đậm `**TÊN SẢN PHẨM**` nếu có) để nối mạch hội thoại.\n"
+                "- Gợi ý 4–5 nhóm phụ kiện hài hòa với kiểu dáng, màu sắc, chất liệu và dịp mặc của bộ trang phục đó:\n"
+                "  * **Trang sức**: khuyên tai, dây chuyền, vòng tay, nhẫn (chọn kiểu dáng & tông vàng/bạc/ngọc trai hợp cổ áo/độ nổi bật).\n"
+                "  * **Giày / Dép**: giày cao gót, sandal quai mảnh, loafer, boots hoặc sneaker (nêu rõ kiểu dáng & màu sắc phù hợp).\n"
+                "  * **Túi xách**: clutch, túi kẹp nách, túi mini hoặc tote (phom dáng & tông màu phối hợp).\n"
+                "  * **Nón / Mũ**: nón cói, mũ beret, mũ bucket hoặc lưỡi trai (gợi ý kèm hoàn cảnh nên đội để tổng thể không bị rối).\n"
+                "  * **Mắt kính**: kính mắt mèo, gọng mảnh, gọng vuông/oval (tông gọng/tròng phù hợp phong cách bộ đồ).\n"
+                "- Trình bày bằng các gạch đầu dòng ngắn gọn, giải thích ngắn vì sao món phụ kiện đó tôn lên bộ trang phục.\n"
+                "- TUYỆT ĐỐI KHÔNG gợi ý thêm sản phẩm quần áo mới của cửa hàng.\n"
+                "- Trong `<<QUICK_REPLIES>>`, KHÔNG lặp lại nút `\"Gợi ý phụ kiện đi kèm\"`; hãy gợi ý bước tiếp theo như `[\"Tư vấn chọn size mẫu này\", \"Lên đơn mẫu này\", \"Xem mẫu khác nhé\"]`."
             )
         elif context.images:
             system_prompt = (
@@ -578,7 +689,7 @@ class ResponseWorker(BaseWorker):
                     context.reply = clean_reply
                     context.source = settings.llm_provider.lower()
                     # Đồng bộ danh sách products trả về với những sản phẩm AI thực sự nhắc tới trong câu trả lời
-                    if context.conversation_intent in ("compare", "chitchat"):
+                    if context.conversation_intent in ("compare", "chitchat") or context.is_accessory_request:
                         context.retrieved_items = []
                     elif context.retrieved_items:
                         normalized_reply = _normalize_match_text(clean_reply)
@@ -592,18 +703,29 @@ class ResponseWorker(BaseWorker):
                     if context.conversation_intent in ("compare", "chitchat"):
                         context.quick_replies = []
                     elif llm_quick_replies is not None:
-                        context.quick_replies = _filter_multi_product_quick_replies(
-                            llm_quick_replies,
-                            len(context.retrieved_items),
-                        )
-                    else:
-                        context.quick_replies = _filter_multi_product_quick_replies(
-                            _build_contextual_quick_replies(
-                                clean_reply,
-                                context.retrieved_items,
-                                context.conversation_intent,
+                        context.quick_replies = _ensure_single_product_accessory_quick_reply(
+                            _filter_multi_product_quick_replies(
+                                llm_quick_replies,
+                                len(context.retrieved_items),
                             ),
                             len(context.retrieved_items),
+                            ai_reply=clean_reply,
+                            is_accessory_request=context.is_accessory_request,
+                        )
+                    else:
+                        context.quick_replies = _ensure_single_product_accessory_quick_reply(
+                            _filter_multi_product_quick_replies(
+                                _build_contextual_quick_replies(
+                                    clean_reply,
+                                    context.retrieved_items,
+                                    context.conversation_intent,
+                                    is_accessory_request=context.is_accessory_request,
+                                ),
+                                len(context.retrieved_items),
+                            ),
+                            len(context.retrieved_items),
+                            ai_reply=clean_reply,
+                            is_accessory_request=context.is_accessory_request,
                         )
                     return context
         except Exception as exc:
@@ -611,9 +733,17 @@ class ResponseWorker(BaseWorker):
 
         context.reply = _format_fallback_reply(context)
         context.source = "qdrant-fallback"
-        context.quick_replies = _build_contextual_quick_replies(
-            context.reply,
-            context.retrieved_items,
-            context.conversation_intent,
+        if context.is_accessory_request:
+            context.retrieved_items = []
+        context.quick_replies = _ensure_single_product_accessory_quick_reply(
+            _build_contextual_quick_replies(
+                context.reply,
+                context.retrieved_items,
+                context.conversation_intent,
+                is_accessory_request=context.is_accessory_request,
+            ),
+            len(context.retrieved_items),
+            ai_reply=context.reply,
+            is_accessory_request=context.is_accessory_request,
         )
         return context
