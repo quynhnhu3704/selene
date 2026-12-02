@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import re
+import unicodedata
 
 from app.clients.llm_client import LLMClient
 from app.core.config import settings
@@ -23,6 +24,34 @@ _MEASUREMENT_PREMISE_RE = re.compile(
     r"^\s*(?:với|theo|dựa trên|dựa vào)?\s*(?:chiều cao|cân nặng|số đo|thông số)[^,?]*,\s*",
     flags=re.IGNORECASE,
 )
+_SKU_TOKEN_RE = re.compile(r"\b[A-Za-z]{1,4}\d{2,6}\b")
+_MARKDOWN_STRIP_RE = re.compile(r"[*_`]+")
+
+
+def _normalize_match_text(text: str) -> str:
+    normalized = unicodedata.normalize("NFC", text or "").replace("\u00a0", " ")
+    normalized = _MARKDOWN_STRIP_RE.sub("", normalized)
+    return " ".join(normalized.split()).casefold()
+
+
+def _extract_sku_tokens(text: str) -> set[str]:
+    return {m.casefold() for m in _SKU_TOKEN_RE.findall(text or "")}
+
+
+def _item_mentioned_in_reply(item, normalized_reply: str, reply_skus: set[str]) -> bool:
+    if item.product_name:
+        norm_name = _normalize_match_text(item.product_name)
+        if norm_name and norm_name in normalized_reply:
+            return True
+    if item.product_id:
+        norm_id = _normalize_match_text(str(item.product_id))
+        if norm_id and norm_id in normalized_reply:
+            return True
+    item_skus = _extract_sku_tokens(item.product_name or "")
+    payload_sku = (item.payload or {}).get("sku") if isinstance(item.payload, dict) else None
+    if payload_sku:
+        item_skus.update(_extract_sku_tokens(str(payload_sku)))
+    return bool(item_skus and reply_skus.intersection(item_skus))
 
 _QUICK_REPLY_OPTIONS: dict[str, list[str]] = {
     "category": ["Set đồ", "Váy / Đầm", "Áo", "Quần"],
@@ -506,15 +535,17 @@ class ResponseWorker(BaseWorker):
                     context.reply = clean_reply
                     context.source = settings.llm_provider.lower()
                     # Đồng bộ danh sách products trả về với những sản phẩm AI thực sự nhắc tới trong câu trả lời
-                    if context.retrieved_items:
-                        reply_lower = clean_reply.casefold()
+                    if context.conversation_intent == "compare":
+                        context.retrieved_items = []
+                    elif context.retrieved_items:
+                        normalized_reply = _normalize_match_text(clean_reply)
+                        reply_skus = _extract_sku_tokens(clean_reply)
                         mentioned = [
                             item
                             for item in context.retrieved_items
-                            if (item.product_name and item.product_name.casefold() in reply_lower)
-                            or (item.product_id and item.product_id.casefold() in reply_lower)
+                            if _item_mentioned_in_reply(item, normalized_reply, reply_skus)
                         ]
-                        if mentioned or context.images:
+                        if mentioned:
                             context.retrieved_items = mentioned
                     if context.conversation_intent == "compare":
                         context.quick_replies = []
