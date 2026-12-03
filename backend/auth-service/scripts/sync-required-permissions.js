@@ -2,7 +2,7 @@ import { supabase } from "../src/configs/supabase.js";
 
 // Idempotent: add missing API permissions and grant only to the protected owner.
 for (const [name, description] of [
-  ["permission:create", "Thêm quyền hệ thống (chỉ chủ cửa hàng)"],
+  ["permission:create", "Thêm quyền hệ thống"],
   ["chat:reply", "Trả lời tin nhắn khách hàng"],
 ]) {
   const found = await supabase.from("permissions").select("permission_id").eq("name", name).maybeSingle();

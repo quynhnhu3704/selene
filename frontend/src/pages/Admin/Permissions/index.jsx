@@ -21,8 +21,15 @@ import {
   matrixSelection,
 } from "./constants";
 
+const HIDDEN_PERMISSION_GROUPS = new Set(["review", "role", "variant"]);
+
 export default function AdminPermissions() {
-  const [permissions, setPermissions] = useState([]);
+  const [allPermissions, setPermissions] = useState([]);
+  const permissions = allPermissions.filter(
+    (permission) =>
+      permission.enforced &&
+      !HIDDEN_PERMISSION_GROUPS.has(permission.name.split(":")[0]),
+  );
   const [roles, setRoles] = useState([]);
   const [selected, setSelected] = useState(new Set());
   const [saved, setSaved] = useState(new Set());
@@ -302,26 +309,34 @@ export default function AdminPermissions() {
             </button>
           </div>
           <div
-            className="d-flex justify-content-between gap-2 flex-wrap mb-3 small text-muted"
+            className="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3"
             aria-live="polite"
           >
-            <span>
-              {visible.length}/{permissions.length} quyền · {roles.length} vai
-              trò
-            </span>
-            <span className={dirty ? "text-warning-emphasis fw-semibold" : ""}>
-              {dirty
-                ? `${changes.length} thay đổi chưa lưu`
-                : "Không có thay đổi chưa lưu"}
+            <div className="d-flex align-items-center gap-3 flex-wrap">
+              <span className="adm-status adm-status-wide rounded-pill bg-danger-subtle text-danger-emphasis">
+                {visible.length}/{permissions.length} quyền
+              </span>
+              <span className="adm-status adm-status-wide rounded-pill bg-primary-subtle text-primary-emphasis">
+                {roles.length} vai trò
+              </span>
+            </div>
+            <span
+              className={`adm-status adm-status-wide rounded-pill ${
+                changes.length > 0
+                  ? "bg-warning-subtle text-warning-emphasis"
+                  : "bg-secondary-subtle text-secondary-emphasis"
+              }`}
+            >
+              {changes.length} thay đổi chưa lưu
             </span>
           </div>
           <div className="adm-table-wrap table-responsive">
             <table className="table adm-table mb-0 permission-table">
               <thead>
                 <tr>
-                  <th>Chức năng / Quyền hạn</th>
+                  <th className="align-middle">Quyền hạn</th>
                   {roles.map((role) => (
-                    <th key={role.role_id} className="text-center">
+                    <th key={role.role_id} className="text-center align-middle">
                       {ROLE_LABELS[role.role_id] || role.name}
                       <div className="fw-normal text-muted small mt-1">
                         {Number(role.role_id) === 1
@@ -337,9 +352,9 @@ export default function AdminPermissions() {
               {visibleGroups.map(({ key, rows }) => (
                 <tbody key={key}>
                   <tr className="permission-group">
-                    <th scope="row">
+                    <th scope="row" className="align-middle">
                       {GROUP_LABELS[key] || key}
-                      <span className="ms-2 text-muted fw-normal small">
+                      <span className="adm-status adm-status-wide rounded-pill bg-secondary-subtle text-secondary-emphasis fw-medium ms-2">
                         {rows.length} quyền
                       </span>
                     </th>
@@ -380,8 +395,7 @@ export default function AdminPermissions() {
                       <td>
                         <div className="fw-semibold">
                           {permissionLabel(permission)}
-                          {!permission.enforced && <span className="badge bg-warning-subtle text-warning-emphasis ms-2">Chưa tích hợp API</span>}
-                          {permission.owner_only && <span className="badge bg-secondary-subtle text-secondary ms-2">Chỉ chủ cửa hàng</span>}
+                          {permission.owner_only && <span className="badge text-primary bg-primary-subtle ms-2">Chủ cửa hàng</span>}
                           {permission.status !== "active" && (
                             <span className="badge bg-secondary-subtle text-secondary ms-2">
                               Ngừng hoạt động
@@ -433,14 +447,6 @@ export default function AdminPermissions() {
               )}
             </table>
           </div>
-          <p className="small text-muted mt-3 mb-0">
-            Checkbox ở hàng tên nhóm chọn các quyền đang hoạt động và đang hiển
-            thị. Ô có nền vàng là thay đổi chưa lưu. Quyền chưa tích hợp API
-            chỉ có thể thu hồi, không cấp mới. Quyền ngừng hoạt động không có hiệu lực.
-            Các trang sản phẩm công khai không yêu cầu quyền xem. Biến thể dùng quyền sản phẩm;
-            duyệt, giao và hoàn tất đơn dùng quyền cập nhật đơn hàng.
-            Chat cần quyền xem kèm quyền thao tác tương ứng. Thay đổi có hiệu lực từ yêu cầu API tiếp theo.
-          </p>
         </>
       )}
     </div>

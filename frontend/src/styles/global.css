@@ -2677,6 +2677,10 @@ td.adm-promotion-full-color * {
   font-size: 13px;
   color: #666666;
 }
+.rb-search-loading {
+  /* Bootstrap sizes the spinner border in em; match page loading states. */
+  font-size: 1rem;
+}
 .rb-search-dropdown .rb-search-all {
   display: block;
   width: 100%;

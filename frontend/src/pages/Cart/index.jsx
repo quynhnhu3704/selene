@@ -151,13 +151,13 @@ export default function Cart() {
 
   const handleDelete = async (id) => {
     const res = await Swal.fire({
-      title: "Xoá sản phẩm?",
-      text: "Sản phẩm sẽ bị xoá khỏi giỏ hàng.",
-      icon: "question",
+      title: "Xoá sản phẩm",
+      text: "Xoá sản phẩm này khỏi giỏ hàng?",
       showCancelButton: true,
       confirmButtonText: "Xoá",
       cancelButtonText: "Huỷ",
       reverseButtons: true,
+      focusCancel: true,
       buttonsStyling: false,
       customClass: {
         popup: "se-swal-popup",
@@ -181,11 +181,11 @@ export default function Cart() {
     const res = await Swal.fire({
       title: `Xoá tất cả ${cartItems.length} sản phẩm?`,
       text: "Toàn bộ sản phẩm sẽ bị xoá khỏi giỏ hàng.",
-      icon: "question",
       showCancelButton: true,
       confirmButtonText: "Xoá tất cả",
       cancelButtonText: "Huỷ",
       reverseButtons: true,
+      focusCancel: true,
       buttonsStyling: false,
       customClass: {
         popup: "se-swal-popup",
