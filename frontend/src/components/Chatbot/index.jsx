@@ -501,6 +501,7 @@ function resolveMedia(message) {
 }
 
 const GUEST_CHAT_STORAGE_KEY = "selene_chatbot_guest_messages";
+const getHandoffStorageKey = (convId) => `selene_handoff_${convId}`;
 
 function loadGuestMessages() {
   try {
@@ -877,6 +878,24 @@ function Chatbot() {
           if (socketRef.current) {
             socketRef.current.emit("conversation:join", data.conversation_id);
           }
+          if (data.status === "closed") {
+            setHandedOffToStaff(false);
+            try {
+              sessionStorage.removeItem(getHandoffStorageKey(data.conversation_id));
+            } catch {
+              // Bỏ qua lỗi sessionStorage
+            }
+          } else {
+            try {
+              if (sessionStorage.getItem(getHandoffStorageKey(data.conversation_id)) === "1") {
+                setHandedOffToStaff(true);
+              }
+            } catch {
+              // Bỏ qua lỗi sessionStorage
+            }
+          }
+        } else if (data.status === "closed") {
+          setHandedOffToStaff(false);
         }
         if (Array.isArray(data.messages)) {
           setMessages((prev) => {
@@ -1026,6 +1045,17 @@ function Chatbot() {
             conversationIdRef.current = payload.conversation_id;
             setConversationId(payload.conversation_id);
             socket.emit("conversation:join", payload.conversation_id);
+          }
+          if (payload?.status === "closed") {
+            setHandedOffToStaff(false);
+            const targetConvId = payload?.conversation_id || conversationIdRef.current;
+            if (targetConvId) {
+              try {
+                sessionStorage.removeItem(getHandoffStorageKey(targetConvId));
+              } catch {
+                // Bỏ qua lỗi sessionStorage
+              }
+            }
           }
           fetchHistory(true);
         });
@@ -1275,7 +1305,10 @@ function Chatbot() {
 
     const isReplyingToStaff =
       replying?.sender_role === "staff" || replying?.sender_role === "admin";
-    const isStaffHandling = conversationStatus === "processing" || handedOffToStaff;
+    const isStaffHandling =
+      conversationStatus === "processing" ||
+      conversationStatus === "active" ||
+      handedOffToStaff;
     const isAllImages =
       filesToSend.length > 0 && filesToSend.every((f) => f.type?.startsWith("image/"));
     const shouldUseAi =
@@ -1369,7 +1402,25 @@ function Chatbot() {
         });
         const botData = aiRes?.data || aiRes || {};
         const botProducts = Array.isArray(botData.products) ? botData.products : [];
-        if (!botData.reply && botProducts.length === 0) {
+        if (botData.handoff_to_staff) {
+          const guestHandoffText = botData.reply
+            ? `${botData.reply}\n\nBạn vui lòng đăng nhập tài khoản để nhân viên Selene kết nối trực tiếp và lên đơn nhanh nhất nhé!`
+            : "Dạ vâng ạ! Để nhân viên Selene kết nối trực tiếp và hỗ trợ lên đơn nhanh nhất cho bạn, bạn vui lòng đăng nhập tài khoản nhé! ✨";
+          setMessages((prev) => [
+            ...prev,
+            {
+              message_id: "ai-handoff-" + Date.now(),
+              role: "bot",
+              sender_role: "ai",
+              content: guestHandoffText,
+              text: guestHandoffText,
+              requiresLogin: true,
+              products: [],
+              quick_replies: [],
+              created_at: new Date().toISOString(),
+            },
+          ]);
+        } else if (!botData.reply && botProducts.length === 0) {
           setHandedOffToStaff(true);
           const handoffText =
             "Mình chưa tìm thấy thông tin phù hợp cho yêu cầu này. Bạn vui lòng đăng nhập để mình chuyển cuộc trò chuyện sang nhân viên hỗ trợ Selene nhé!";
@@ -1568,8 +1619,17 @@ function Chatbot() {
           });
           const botData = aiRes?.data || aiRes || {};
           const botProducts = Array.isArray(botData.products) ? botData.products : [];
-          if (!botData.reply && botProducts.length === 0) {
+          if (botData.handoff_to_staff) {
             shouldHandoff = true;
+            replyText =
+              botData.reply ||
+              "Dạ vâng ạ! Mình xin phép chuyển cuộc trò chuyện sang cho nhân viên hỗ trợ Selene để lên đơn ngay cho bạn nhé!";
+            replyProducts = [];
+            replyQuickReplies = [];
+          } else if (!botData.reply && botProducts.length === 0) {
+            shouldHandoff = true;
+            replyText =
+              "Trợ lý AI chưa thể xử lý đầy đủ yêu cầu này. Mình xin phép chuyển cuộc trò chuyện sang cho nhân viên hỗ trợ Selene để tư vấn chi tiết hơn cho bạn nhé!";
           } else {
             replyText = botData.reply || "Selene tìm thấy một số sản phẩm phù hợp cho bạn:";
             replyProducts = botProducts;
@@ -1583,8 +1643,17 @@ function Chatbot() {
 
         if (shouldHandoff) {
           setHandedOffToStaff(true);
-          replyText =
-            "Trợ lý AI chưa thể xử lý đầy đủ yêu cầu này. Mình xin phép chuyển cuộc trò chuyện sang cho nhân viên hỗ trợ Selene để tư vấn chi tiết hơn cho bạn nhé!";
+          if (activeConvId) {
+            try {
+              sessionStorage.setItem(getHandoffStorageKey(activeConvId), "1");
+            } catch {
+              // Bỏ qua lỗi sessionStorage
+            }
+          }
+          if (!replyText) {
+            replyText =
+              "Trợ lý AI chưa thể xử lý đầy đủ yêu cầu này. Mình xin phép chuyển cuộc trò chuyện sang cho nhân viên hỗ trợ Selene để tư vấn chi tiết hơn cho bạn nhé!";
+          }
         }
 
         if (activeConvId) {
@@ -1701,7 +1770,7 @@ function Chatbot() {
               <div className="header-info">
                 <h5 className="fw-semibold mb-0">Trợ lý ảo Selene</h5>
                 <span className="status">
-                  {conversationStatus === "processing"
+                  {conversationStatus === "processing" || conversationStatus === "active"
                     ? "Nhân viên đang hỗ trợ"
                     : handedOffToStaff || conversationStatus === "waiting"
                     ? "Đang chờ nhân viên"
@@ -2128,6 +2197,27 @@ function Chatbot() {
                     {/* 5. Tin nhắn văn bản thuần túy */}
                     {!fileUrl && (!attachmentsList || attachmentsList.length === 0) && (
                       <div className="bubble-content">{renderFormattedText(displayText)}</div>
+                    )}
+
+                    {msg.requiresLogin && (
+                      <div style={{ marginTop: "8px" }}>
+                        <Link
+                          to="/tai-khoan/dang-nhap"
+                          style={{
+                            display: "inline-block",
+                            border: "1px solid #9b2c3b",
+                            backgroundColor: "#9b2c3b",
+                            color: "#fff",
+                            borderRadius: "999px",
+                            padding: "5px 14px",
+                            fontSize: "12px",
+                            fontWeight: 500,
+                            textDecoration: "none",
+                          }}
+                        >
+                          Đăng nhập để kết nối nhân viên
+                        </Link>
+                      </div>
                     )}
 
                     {timeString && !hasProducts && <div className="bubble-time">{timeString}</div>}
@@ -2601,6 +2691,10 @@ function Chatbot() {
                   ? `Thêm chú thích cho ${filePreviews.length} tệp tin (tùy chọn)...`
                   : replyingTo
                   ? "Trả lời tin nhắn..."
+                  : conversationStatus === "processing" ||
+                    conversationStatus === "active" ||
+                    handedOffToStaff
+                  ? "Nhắn tin cho nhân viên hỗ trợ..."
                   : "Hỏi về trang phục, so sánh, giá tốt..."
               }
               aria-label="Tin nhắn cho trợ lý Selene"

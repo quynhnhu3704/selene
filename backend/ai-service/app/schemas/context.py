@@ -72,3 +72,5 @@ class PipelineContext(BaseModel):
     matched: bool = False
     reply: str = ""
     source: str = "qdrant"
+    handoff_to_staff: bool = False
+    handoff_reason: str | None = None

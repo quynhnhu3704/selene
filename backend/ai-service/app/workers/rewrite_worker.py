@@ -13,7 +13,7 @@ from app.workers.base import BaseWorker
 logger = logging.getLogger(__name__)
 
 
-_VALID_INTENTS = {"compare", "followup", "alternative", "new_search", "chitchat"}
+_VALID_INTENTS = {"compare", "followup", "alternative", "new_search", "chitchat", "order_handoff"}
 _SKU_PATTERN = re.compile(r"\b[A-Z]{1,3}\d{3,6}\b")
 _BOLD_PRODUCT_PATTERN = re.compile(r"\*\*([^*]{4,90})\*\*")
 _LIST_PRODUCT_PATTERN = re.compile(
@@ -89,6 +89,28 @@ _NON_PRODUCT_BOLD_PATTERNS = re.compile(
     r"^(?:ưu\s*điểm|nhược\s*điểm|lưu\s*ý|kết\s*luận|gợi\s*ý|size\s*\d+|màu\s+\w+|tất\s*cả|gợi\s*ý\s+mẫu\s+khác)",
     re.IGNORECASE,
 )
+
+_NON_SELLABLE_ITEM_PATTERN = re.compile(
+    r"(?<!\w)(?:"
+    r"phụ\s*kiện|trang\s*sức|khuyên\s*tai|bông\s*tai|dây\s*chuyền|vòng\s*cổ|vòng\s*tay|lắc\s*tay|nhẫn|đồng\s*hồ"
+    r"|giày|dép|sandal|boots|sneaker|túi\s*xách|túi|clutch|ví|nón|mũ|mắt\s*kính|kính\s*mát|thắt\s*lưng|khăn\s*choàng"
+    r"|nhân\s*viên\s*hỗ\s*trợ(?:\s*selene)?|số\s*điện\s*thoại|địa\s*chỉ\s*nhận\s*hàng"
+    r"|mô\s*tả\s*trang\s*phục|bối\s*cảnh\s*sử\s*dụng|tên/mã\s*sản\s*phẩm|size/màu\s*sắc|màu\s*sắc"
+    r")(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _is_non_product_label(text: str) -> bool:
+    """Return True if a bold/list label is a heading or non-sellable accessory rather than a store garment."""
+    cleaned = " ".join((text or "").split()).strip(" :.-")
+    if not cleaned:
+        return True
+    if _NON_PRODUCT_BOLD_PATTERNS.search(cleaned):
+        return True
+    if extract_primary_category(cleaned)[0]:
+        return False
+    return bool(_NON_SELLABLE_ITEM_PATTERN.search(cleaned))
 
 _ALTERNATIVE_HINT_PATTERN = re.compile(
     r"(?:tư\s*vấn\s*(?:thêm\s*)?(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*khác"
@@ -235,6 +257,49 @@ _CHITCHAT_PATTERN = re.compile(
 )
 
 
+_ORDER_HANDOFF_EXCLUDE_PATTERN = re.compile(
+    r"(?:"
+    r"chưa\s*(?:chốt|đặt|mua|lấy|lên\s*đơn)"
+    r"|không\s*(?:chốt|đặt|mua|lấy|lên\s*đơn)"
+    r"|đừng\s*(?:chốt|đặt|lên\s*đơn)"
+    r"|hủy\s*đơn"
+    r"|thôi\s*(?:không|chưa)"
+    r"|(?:đã|mới|vừa)\s*(?:đặt|mua|chốt|lên\s*đơn)"
+    r"|(?:đặt\s*hàng|đặt\s*mua|mua|chốt\s*đơn)\s*rồi"
+    r"|phí\s*ship|tiền\s*ship"
+    r"|ship\s*(?:bao\s*nhiêu|mất\s*mấy|mấy\s*ngày)"
+    r"|giao\s*hàng\s*(?:mất\s*mấy|bao\s*lâu|mấy\s*ngày)"
+    r"|cách\s*(?:đặt\s*hàng|mua\s*hàng|thanh\s*toán)"
+    r"|(?:kiểm\s*tra|tra\s*cứu|xem\s*lại)\s*đơn(?:\s*hàng)?"
+    r")",
+    re.IGNORECASE,
+)
+
+_ORDER_HANDOFF_PATTERN = re.compile(
+    r"(?:"
+    r"lên\s*đơn|tạo\s*đơn(?:\s*hàng)?"
+    r"|(?<!\w)chốt\s*(?:đơn|mẫu|cái|bộ|set|chiếc|sản\s*phẩm|size|màu|luôn|ngay|nhé|nha|ạ|đi|giúp|cho)"
+    r"|(?:mình|em|tôi|cho\s*(?:mình|em|tôi))\s*chốt\b"
+    r"|đặt\s*(?:đơn|hàng|mua|luôn|ngay|(?:giúp|cho)\s*(?:mình|em|tôi)|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm)\s*(?:này|đó|trên|đầu|thứ\s*[1-5]|số\s*[1-5])|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+)"
+    r"|(?:cho\s*(?:mình|em|tôi)|mình|em|tôi)\s*đặt\s+(?:mẫu|cái|bộ|set|chiếc|em\s*này|\d+)"
+    r"|mua\s*(?:luôn|ngay|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm)\s*(?:này|đó|trên|đầu|thứ\s*[1-5]|số\s*[1-5]))"
+    r"|(?:mình|em|tôi|cho\s*(?:mình|em|tôi))\s*lấy\s*(?:(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm)\s*(?:này|đó|trên|đầu|thứ\s*[1-5]|số\s*[1-5])|em\s*này|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+|màu\s+\w+|luôn|ngay)"
+    r"|(?:ship|giao\s*hàng|gửi\s*hàng)\s*(?:cho\s*(?:mình|em|tôi)|giúp\s*(?:mình|em|tôi)|luôn|ngay|(?:mẫu|bộ|cái|set)\s*(?:này|đó))"
+    r"|(?:thanh\s*toán|chuyển\s*khoản)\s*(?:luôn|ngay|giúp\s*(?:mình|em|tôi)|nhé|nha|ạ)"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_order_handoff_message(cleaned: str) -> bool:
+    """Return True when the customer expresses clear order-closing / checkout intent."""
+    if not cleaned:
+        return False
+    if _ORDER_HANDOFF_EXCLUDE_PATTERN.search(cleaned):
+        return False
+    return bool(_ORDER_HANDOFF_PATTERN.search(cleaned))
+
+
 def _is_chitchat_message(cleaned: str, has_images: bool = False) -> bool:
     """Return True if the message is normal chitchat, greeting, thanks, or end-of-consultation."""
     if has_images:
@@ -244,6 +309,8 @@ def _is_chitchat_message(cleaned: str, has_images: bool = False) -> bool:
     # Pure emoji / punctuation without any alphanumeric characters
     if not any(ch.isalnum() for ch in cleaned):
         return True
+    if _is_order_handoff_message(cleaned):
+        return False
 
     if _DECLINE_OR_END_CONSULTATION_PATTERN.search(cleaned):
         if not extract_primary_category(cleaned)[0] and not _EXPLICIT_NEW_REQUEST_PATTERN.search(cleaned):
@@ -322,11 +389,11 @@ def _extract_products_from_text(text: str) -> list[str]:
         return found
     for match in _BOLD_PRODUCT_PATTERN.findall(text):
         cleaned = " ".join(match.split()).strip(" :.-")
-        if len(cleaned) >= 4 and not _NON_PRODUCT_BOLD_PATTERNS.search(cleaned):
+        if len(cleaned) >= 4 and not _is_non_product_label(cleaned):
             found.append(cleaned)
     for match in _LIST_PRODUCT_PATTERN.findall(text):
         cleaned = " ".join(match.split()).strip(" :.-")
-        if len(cleaned) >= 4 and not _NON_PRODUCT_BOLD_PATTERNS.search(cleaned):
+        if len(cleaned) >= 4 and not _is_non_product_label(cleaned):
             found.append(cleaned)
     if not found:
         for sku in _SKU_PATTERN.findall(text):
@@ -667,7 +734,14 @@ def _parse_rewrite_output(
                 is_vague = bool(parsed.get("is_vague", False))
                 raw_active = parsed.get("active_products")
                 active_products = (
-                    _dedupe_preserve_order([str(x) for x in raw_active if str(x).strip()], 4)
+                    _dedupe_preserve_order(
+                        [
+                            str(x)
+                            for x in raw_active
+                            if str(x).strip() and not _is_non_product_label(str(x))
+                        ],
+                        4,
+                    )
                     if isinstance(raw_active, list)
                     else []
                 )
@@ -678,7 +752,7 @@ def _parse_rewrite_output(
                     else []
                 )
                 return intent, is_vague, active_products, queries or (
-                    [] if intent in ("compare", "chitchat") else [fallback_query]
+                    [] if intent in ("compare", "chitchat", "order_handoff") else [fallback_query]
                 )
         except json.JSONDecodeError:
             pass
@@ -712,6 +786,8 @@ class RewriteWorker(BaseWorker):
     async def run(self, context: PipelineContext) -> PipelineContext:
         cleaned = " ".join(context.original_message.split())
         context.explicit_override_traits = _extract_explicit_traits(cleaned)
+        context.handoff_to_staff = False
+        context.handoff_reason = None
         if not cleaned:
             context.rewritten_query = ""
             context.rewritten_queries = []
@@ -729,6 +805,7 @@ class RewriteWorker(BaseWorker):
 
         query_count = max(1, min(settings.rewrite_query_count, 5))
         heuristic_vague = bool(_VAGUE_QUERY_PATTERN.search(cleaned))
+        is_order_handoff = _is_order_handoff_message(cleaned)
         msg_cat_key, msg_cat_label = extract_primary_category(cleaned)
         history_cat_key, history_cat_label = _extract_recent_category_from_history(context.history)
         is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned))
@@ -750,7 +827,7 @@ class RewriteWorker(BaseWorker):
             context.accessory_usage_context = ""
 
         is_followup_hint = (
-            bool(_FOLLOWUP_HINT_PATTERN.search(cleaned) or is_accessory_hint)
+            bool(_FOLLOWUP_HINT_PATTERN.search(cleaned) or is_accessory_hint or is_order_handoff)
             and not is_alternative_hint
         )
         fallback_active = (
@@ -766,6 +843,36 @@ class RewriteWorker(BaseWorker):
         )
         if not use_llm_rewrite:
             context.category_exhausted = False
+
+            # 0. Khách có ý định chốt đơn / lên đơn -> chuyển sang nhân viên hỗ trợ
+            if is_order_handoff:
+                resolved_key = (
+                    msg_cat_key
+                    or (extract_primary_category(fallback_active[0])[0] if fallback_active else "")
+                    or history_cat_key
+                )
+                resolved_label = (
+                    msg_cat_label
+                    or (extract_primary_category(fallback_active[0])[1] if fallback_active else "")
+                    or history_cat_label
+                )
+                context.handoff_to_staff = True
+                context.handoff_reason = "order_intent"
+                context.conversation_intent = "followup" if fallback_active else "order_handoff"
+                context.active_category = resolved_key
+                context.active_category_label = resolved_label
+                context.active_product_names = fallback_active
+                context.excluded_product_names = []
+                context.is_vague_query = False
+                context.rewritten_queries = (
+                    _dedupe_preserve_order([*fallback_active, cleaned], query_count)
+                    if fallback_active
+                    else []
+                )
+                context.rewritten_query = (
+                    context.rewritten_queries[0] if context.rewritten_queries else ""
+                )
+                return context
 
             # 1. Reply đồng ý theo đề xuất của bot ở lượt trước (vd: "Có, gợi ý giúp mình" sau khi bot hỏi gợi ý áo phối cùng)
             if not msg_cat_key and context.history:
@@ -979,6 +1086,39 @@ class RewriteWorker(BaseWorker):
             intent = "compare"
             active_products = []
             queries = []
+
+        if intent == "order_handoff" or is_order_handoff:
+            resolved_active = [
+                p for p in (active_products or fallback_active) if not _is_non_product_label(p)
+            ]
+            resolved_key = (
+                msg_cat_key
+                or (extract_primary_category(resolved_active[0])[0] if resolved_active else "")
+                or history_cat_key
+            )
+            resolved_label = (
+                msg_cat_label
+                or (extract_primary_category(resolved_active[0])[1] if resolved_active else "")
+                or history_cat_label
+            )
+            context.handoff_to_staff = True
+            context.handoff_reason = "order_intent"
+            context.conversation_intent = "followup" if resolved_active else "order_handoff"
+            context.active_category = resolved_key
+            context.active_category_label = resolved_label
+            context.is_vague_query = False
+            context.active_product_names = resolved_active
+            context.excluded_product_names = []
+            context.category_exhausted = False
+            context.rewritten_queries = (
+                _dedupe_preserve_order([*resolved_active, cleaned], query_count)
+                if resolved_active
+                else []
+            )
+            context.rewritten_query = (
+                context.rewritten_queries[0] if context.rewritten_queries else ""
+            )
+            return context
 
         if intent in ("compare", "chitchat"):
             context.conversation_intent = intent

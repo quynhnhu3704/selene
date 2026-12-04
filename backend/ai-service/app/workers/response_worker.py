@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.prompts import CHAT_SYSTEM_PROMPT
 from app.schemas.context import PipelineContext, UserPreferenceProfile
 from app.workers.base import BaseWorker
+from app.workers.rewrite_worker import _is_non_product_label
 
 logger = logging.getLogger(__name__)
 
@@ -577,6 +578,28 @@ def _format_fallback_reply(context: PipelineContext) -> str:
     return "\n".join(lines)
 
 
+def _format_order_handoff_reply(context: PipelineContext) -> str:
+    product_names = [
+        name.strip()
+        for name in (context.active_product_names or [])
+        if str(name).strip() and not _is_non_product_label(str(name))
+    ]
+    if product_names:
+        products_label = ", ".join(f"**{name}**" for name in product_names)
+        return (
+            f"Dạ vâng ạ! Selene đã ghi nhận yêu cầu chốt đơn cho {products_label}. "
+            "Mình xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** để lên đơn ngay cho bạn nhé! ✨\n"
+            "Trong lúc chờ nhân viên tiếp nhận, bạn có thể nhắn thêm **size/màu sắc** (nếu chưa chọn), "
+            "**số điện thoại** và **địa chỉ nhận hàng** để được xử lý nhanh nhất ạ."
+        )
+    return (
+        "Dạ vâng ạ! Selene đã ghi nhận yêu cầu chốt đơn của bạn. "
+        "Mình xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** để lên đơn ngay cho bạn nhé! ✨\n"
+        "Trong lúc chờ nhân viên tiếp nhận, bạn có thể nhắn trước **tên/mã sản phẩm, size, màu sắc, "
+        "số điện thoại** và **địa chỉ nhận hàng** để nhân viên hỗ trợ nhanh nhất ạ."
+    )
+
+
 class ResponseWorker(BaseWorker):
     """Generates the final user-facing answer using LLM, Qdrant context, and personalization mode."""
 
@@ -584,6 +607,13 @@ class ResponseWorker(BaseWorker):
         self.llm_client = llm_client
 
     async def run(self, context: PipelineContext) -> PipelineContext:
+        if context.handoff_to_staff:
+            context.reply = _format_order_handoff_reply(context)
+            context.retrieved_items = []
+            context.quick_replies = []
+            context.source = "handoff"
+            return context
+
         prefs = context.user_preferences
         personalization_mode = (
             "personalized"

@@ -53,6 +53,8 @@ class ChatResponseData(BaseModel):
     source: str
     context_injected: bool = False
     quick_replies: list[str] = Field(default_factory=list)
+    handoff_to_staff: bool = False
+    handoff_reason: str | None = None
 
 
 class ChatResponse(BaseModel):
