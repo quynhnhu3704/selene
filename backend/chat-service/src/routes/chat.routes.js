@@ -8,6 +8,7 @@ import {
   sendTextMessage,
   sendAttachmentMessage,
   replyMessage,
+  syncGuestMessages,
   assignConversation,
   closeConversation,
 } from "../controllers/conversation.controller.js";
@@ -37,6 +38,9 @@ router.get(
 
 // 3. Lấy danh sách 10 tin nhắn theo ID cuộc hội thoại hỗ trợ cho customer
 router.get("/my-conversation/messages", getMyMessages);
+
+// 3b. Đồng bộ tin nhắn từ localStorage của khách vãng lai vào DB sau khi đăng nhập
+router.post("/my-conversation/sync-guest-messages", syncGuestMessages);
 
 // 4. Gửi 1 tin nhắn loại text (dùng chung, tự động tạo cuộc hội thoại nếu chưa có)
 router.post("/messages/text", sendTextMessage);

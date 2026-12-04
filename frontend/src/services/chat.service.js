@@ -118,6 +118,14 @@ export const getMyMessages = async (params = {}) => {
   return await http.get("/chat/my-conversation/messages", { params });
 };
 
+/**
+ * Đồng bộ tin nhắn của khách hàng từ localStorage vào DB sau khi đăng nhập
+ * @param {Object} payload - { messages: Array, handoff_to_staff?: boolean }
+ */
+export const syncGuestMessages = async (payload) => {
+  return await http.post("/chat/my-conversation/sync-guest-messages", payload);
+};
+
 // Aliases cho tương thích linh hoạt
 export const getMyConversationMessages = getMyMessages;
 export const getCustomerMessages = getMyMessages;

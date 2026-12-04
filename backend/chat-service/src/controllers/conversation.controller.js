@@ -531,5 +531,36 @@ export const replyMessage = async (req, res, next) => {
   }
 };
 
+// Đồng bộ tin nhắn của khách hàng từ localStorage vào DB sau khi đăng nhập
+export const syncGuestMessages = async (req, res, next) => {
+  try {
+    const user = req.user;
+    const result = await MessageService.syncGuestMessages(user, {
+      messages: req.body?.messages,
+      handoff_to_staff: Boolean(req.body?.handoff_to_staff),
+    });
+
+    const io = req.app.get("io");
+    if (io) {
+      try {
+        for (const msg of result.messages) {
+          io.to(`conversation:${result.conversation.conversation_id}`).emit("message:new", msg);
+        }
+        notifyConversation(io, result.conversation);
+      } catch (socketErr) {
+        console.warn("[syncGuestMessages] Socket emission warning:", socketErr.message);
+      }
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Đồng bộ lịch sử trò chuyện thành công!",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 
 

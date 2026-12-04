@@ -291,7 +291,14 @@ export const MessageService = {
       conversation_id: createdMessage.conversation_id,
       sender_id: createdMessage.sender_id,
       sender_type: createdMessage.sender_type || "user",
-      sender_role: isCustomer ? "customer" : userRole === "admin" ? "admin" : "staff",
+      sender_role:
+        createdMessage.sender_type === "ai"
+          ? "ai"
+          : isCustomer
+            ? "customer"
+            : userRole === "admin"
+              ? "admin"
+              : "staff",
       message_type: "text",
       content: createdMessage.content,
       attachments: [],
@@ -974,6 +981,243 @@ export const MessageService = {
       messages: createdMessages,
       conversation,
       is_new_conversation: isNewConv,
+    };
+  },
+
+  /**
+   * Đồng bộ tin nhắn của khách vãng lai từ localStorage vào DB sau khi đăng nhập
+   * và chuyển trạng thái hội thoại sang chờ nhân viên hỗ trợ nếu có yêu cầu handoff.
+   */
+  syncGuestMessages: async (user, { messages = [], handoff_to_staff = false } = {}) => {
+    const customerId = String(user?.accountId || user?.account_id || user?.id || "");
+    if (!customerId) {
+      throw { status: 401, message: "Không xác định được thông tin người gửi!" };
+    }
+    if (user?.role !== "customer") {
+      throw { status: 403, message: "Chỉ khách hàng mới có thể đồng bộ lịch sử trò chuyện!" };
+    }
+    if (!Array.isArray(messages) || messages.length === 0) {
+      throw { status: 400, message: "Danh sách tin nhắn cần đồng bộ không hợp lệ!" };
+    }
+
+    const recentMessages = messages.slice(-50);
+    const validMessages = recentMessages.filter((msg) => {
+      if (!msg || typeof msg !== "object") return false;
+      const hasContent = typeof msg.content === "string" && msg.content.trim().length > 0;
+      const hasAttachment =
+        Array.isArray(msg.attachments) &&
+        msg.attachments.some((att) => att && typeof att.file_url === "string" && att.file_url.trim());
+      return hasContent || hasAttachment;
+    });
+
+    if (validMessages.length === 0) {
+      throw { status: 400, message: "Không có tin nhắn hợp lệ để đồng bộ!" };
+    }
+
+    let conversation = await ConversationModel.findOpenByCustomerId(customerId);
+    let isNewConversation = false;
+    const now = new Date().toISOString();
+
+    if (!conversation) {
+      isNewConversation = true;
+      let customerName = "Khách hàng";
+      try {
+        const customerProfile = await CustomerModel.findByAccountId(customerId);
+        if (customerProfile?.full_name && customerProfile.full_name !== "Khách hàng") {
+          customerName = customerProfile.full_name;
+        } else if (user?.full_name || user?.username) {
+          customerName = user.full_name || user.username;
+        }
+      } catch {
+        if (user?.full_name || user?.username) {
+          customerName = user.full_name || user.username;
+        }
+      }
+
+      conversation = await ConversationModel.create({
+        conversation_id: crypto.randomUUID(),
+        customer_id: customerId,
+        customer_name: customerName,
+        status: "pending",
+        last_message: null,
+        last_message_at: now,
+      });
+
+      try {
+        await ConversationModel.addParticipant({
+          conversation_id: conversation.conversation_id,
+          account_id: customerId,
+          role: "customer",
+          last_read_at: now,
+        });
+      } catch (err) {
+        console.warn("[MessageService.syncGuestMessages] Warning adding participant:", err.message);
+      }
+    } else if (conversation.status === "open" && handoff_to_staff) {
+      try {
+        await ConversationModel.update(conversation.conversation_id, { status: "pending" });
+        conversation.status = "pending";
+      } catch (err) {
+        console.warn("[MessageService.syncGuestMessages] Warning updating status to pending:", err.message);
+      }
+    }
+
+    const guestIdToSavedId = new Map();
+    const savedMessages = [];
+    let lastTimestampMs = 0;
+
+    for (const msg of validMessages) {
+      const parsedTs = msg.created_at ? Date.parse(msg.created_at) : NaN;
+      let ts = Number.isFinite(parsedTs) ? parsedTs : Date.now();
+      if (ts <= lastTimestampMs) {
+        ts = lastTimestampMs + 1;
+      }
+      lastTimestampMs = ts;
+      const createdAt = new Date(ts).toISOString();
+
+      const senderType = msg.sender_type === "ai" ? "ai" : "user";
+      const senderIdForRow = senderType === "ai" ? null : customerId;
+      const replyToMessageId = msg.reply_to_guest_message_id
+        ? guestIdToSavedId.get(String(msg.reply_to_guest_message_id)) || null
+        : null;
+
+      const finalAttachments = [];
+      const dataUrlFiles = [];
+      if (Array.isArray(msg.attachments)) {
+        for (const att of msg.attachments) {
+          const url = typeof att?.file_url === "string" ? att.file_url.trim() : "";
+          if (!url) continue;
+          if (url.startsWith("data:")) {
+            const match = url.match(/^data:([^;]+);base64,(.+)$/);
+            if (match) {
+              const mimetype = att.file_type || match[1] || "image/jpeg";
+              const buffer = Buffer.from(match[2], "base64");
+              const ext = mimetype.split("/")[1] || "jpg";
+              dataUrlFiles.push({
+                originalname: att.file_name || `guest-image-${Date.now()}.${ext}`,
+                buffer,
+                mimetype,
+                size: att.file_size || buffer.length,
+              });
+            }
+          } else if (url.startsWith("http://") || url.startsWith("https://")) {
+            finalAttachments.push({
+              file_url: url,
+              file_name: att.file_name || "file",
+              file_size: att.file_size != null ? Number(att.file_size) : null,
+              file_type: att.file_type || "application/octet-stream",
+              message_type:
+                att.message_type ||
+                getMessageTypeFromMime(att.file_type || "", att.file_name || url),
+            });
+          }
+        }
+      }
+
+      if (dataUrlFiles.length > 0) {
+        try {
+          const uploaded = await uploadMultipleChatFiles(dataUrlFiles);
+          finalAttachments.push(...uploaded);
+        } catch (uploadErr) {
+          console.warn(
+            "[MessageService.syncGuestMessages] Warning uploading data URL attachment:",
+            uploadErr.message
+          );
+        }
+      }
+
+      const finalMessageType =
+        finalAttachments.length > 0 ? determineOverallMessageType(finalAttachments) : "text";
+
+      let cleanContent = typeof msg.content === "string" ? msg.content.trim().slice(0, 2000) : "";
+      if (!cleanContent && finalAttachments.length > 0) {
+        cleanContent = generatePreviewText(finalAttachments, "");
+      }
+      if (!cleanContent) continue;
+
+      const messageId = crypto.randomUUID();
+      const firstAtt = finalAttachments[0] || null;
+
+      const createdMessage = await MessageModel.create({
+        messageId,
+        conversationId: conversation.conversation_id,
+        senderId: senderIdForRow,
+        senderType,
+        messageType: finalMessageType,
+        content: cleanContent,
+        attachments: finalAttachments,
+        fileUrl: firstAtt?.file_url || null,
+        fileName: firstAtt?.file_name || null,
+        fileSize: firstAtt?.file_size || null,
+        fileType: firstAtt?.file_type || null,
+        replyToMessageId,
+        status: "sent",
+        createdAt,
+      });
+
+      if (msg.guest_message_id) {
+        guestIdToSavedId.set(String(msg.guest_message_id), String(createdMessage.message_id));
+      }
+
+      const savedAtts = createdMessage.attachments || [];
+      const mainAtt = savedAtts[0] || null;
+      savedMessages.push({
+        message_id: createdMessage.message_id,
+        conversation_id: createdMessage.conversation_id,
+        sender_id: createdMessage.sender_id,
+        sender_type: createdMessage.sender_type || senderType,
+        sender_role: senderType === "ai" ? "ai" : "customer",
+        message_type: createdMessage.message_type || finalMessageType,
+        content: createdMessage.content,
+        attachments: savedAtts,
+        file_url: mainAtt?.file_url || null,
+        file_name: mainAtt?.file_name || null,
+        file_size: mainAtt?.file_size || null,
+        file_type: mainAtt?.file_type || null,
+        reply_to_message_id: createdMessage.reply_to_message_id || null,
+        reply_to: null,
+        status: createdMessage.status || "sent",
+        is_read: createdMessage.status === "seen",
+        created_at: createdMessage.created_at || createdAt,
+        updated_at: createdMessage.updated_at || createdMessage.created_at || createdAt,
+      });
+    }
+
+    if (savedMessages.length === 0) {
+      throw { status: 400, message: "Không có tin nhắn hợp lệ để đồng bộ!" };
+    }
+
+    const lastMsg = savedMessages[savedMessages.length - 1];
+    try {
+      await ConversationModel.update(conversation.conversation_id, {
+        last_message_id: lastMsg.message_id,
+        last_message: lastMsg.content,
+        last_message_at: lastMsg.created_at,
+      });
+      conversation.last_message_id = lastMsg.message_id;
+      conversation.last_message = lastMsg.content;
+      conversation.last_message_at = lastMsg.created_at;
+    } catch (err) {
+      console.warn("[MessageService.syncGuestMessages] Warning updating conversation:", err.message);
+    }
+
+    try {
+      await ConversationModel.upsertParticipant({
+        conversation_id: conversation.conversation_id,
+        account_id: customerId,
+        role: "customer",
+        last_read_message_id: lastMsg.message_id,
+        last_read_at: lastMsg.created_at,
+      });
+    } catch (err) {
+      console.warn("[MessageService.syncGuestMessages] Warning updating participant:", err.message);
+    }
+
+    return {
+      conversation,
+      messages: savedMessages,
+      is_new_conversation: isNewConversation,
+      handoff_to_staff: Boolean(handoff_to_staff),
     };
   },
 

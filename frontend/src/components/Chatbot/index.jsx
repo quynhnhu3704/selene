@@ -12,6 +12,7 @@ import {
   replyMessage,
   reactToMessage,
   removeReaction,
+  syncGuestMessages,
 } from "../../services/chat.service";
 import { createChatSocket } from "../../socket/chat.socket";
 import { getUser, isLoggedIn } from "../../utils/auth";
@@ -522,6 +523,7 @@ function resolveMedia(message) {
 }
 
 const GUEST_CHAT_STORAGE_KEY = "selene_chatbot_guest_messages";
+const GUEST_PENDING_HANDOFF_KEY = "selene_chatbot_guest_pending_handoff";
 const getHandoffStorageKey = (convId) => `selene_handoff_${convId}`;
 
 function loadGuestMessages() {
@@ -557,8 +559,14 @@ function Chatbot() {
   const [detailModalMessageId, setDetailModalMessageId] = useState(null);
   const [cardReactions, setCardReactions] = useState({});
 
-  const currentUser = getUser();
+  const [authState, setAuthState] = useState(() => ({
+    loggedIn: isLoggedIn(),
+    user: getUser(),
+  }));
+  const loggedIn = authState.loggedIn;
+  const currentUser = authState.user;
   const currentAccountId = currentUser?.accountId || currentUser?.account_id || currentUser?.id;
+  const currentUserRole = (currentUser?.role || "customer").toLowerCase();
 
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
@@ -567,12 +575,30 @@ function Chatbot() {
   const isAtBottomRef = useRef(true);
   const shouldScrollToBottomRef = useRef(false);
   const sendingRef = useRef(false);
+  const syncingGuestRef = useRef(false);
   const fileInputRef = useRef(null);
   const inputRef = useRef(null);
   const socketRef = useRef(null);
   const conversationIdRef = useRef(null);
   const openRef = useRef(open);
   const messagesRef = useRef(messages);
+
+  useEffect(() => {
+    const syncAuthState = () => {
+      setAuthState({
+        loggedIn: isLoggedIn(),
+        user: getUser(),
+      });
+    };
+    window.addEventListener("selene-auth-changed", syncAuthState);
+    window.addEventListener("login-success", syncAuthState);
+    window.addEventListener("storage", syncAuthState);
+    return () => {
+      window.removeEventListener("selene-auth-changed", syncAuthState);
+      window.removeEventListener("login-success", syncAuthState);
+      window.removeEventListener("storage", syncAuthState);
+    };
+  }, []);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -884,7 +910,7 @@ function Chatbot() {
 
   // Tải danh sách tin nhắn của khách hàng từ getMyMessages
   const fetchHistory = useCallback(async (isSilent = false) => {
-    if (!isLoggedIn()) return;
+    if (!isLoggedIn() || syncingGuestRef.current) return;
     if (!isSilent) setIsLoadingMessages(true);
 
     try {
@@ -1013,16 +1039,16 @@ function Chatbot() {
 
   // Tự động tải lại tin nhắn định kỳ mỗi 3.5s khi đang mở khung chat để nhận ngay tin nhắn mới từ admin
   useEffect(() => {
-    if (!open || !isLoggedIn()) return;
+    if (!open || !loggedIn) return;
     const interval = setInterval(() => {
       fetchHistory(true);
     }, 3500);
     return () => clearInterval(interval);
-  }, [open, fetchHistory]);
+  }, [open, loggedIn, fetchHistory]);
 
   // Lắng nghe cập nhật realtime qua Socket.IO
   useEffect(() => {
-    if (!isLoggedIn()) return;
+    if (!loggedIn) return;
     let socket = null;
     try {
       socket = createChatSocket();
@@ -1119,7 +1145,131 @@ function Chatbot() {
       }
       socketRef.current = null;
     };
-  }, [fetchHistory]);
+  }, [loggedIn, currentAccountId, fetchHistory]);
+
+  // Khi người dùng đăng nhập thành công: đồng bộ tin nhắn localStorage vào DB và chuyển sang chế độ nhân viên nếu có handoff
+  useEffect(() => {
+    if (!loggedIn) {
+      setConversationId(null);
+      conversationIdRef.current = null;
+      setConversationStatus("open");
+      setHandedOffToStaff(false);
+      setPagination(null);
+      setMessages(loadGuestMessages());
+      return;
+    }
+
+    const guestMessages = loadGuestMessages();
+    let hasPendingHandoff = false;
+    try {
+      hasPendingHandoff =
+        localStorage.getItem(GUEST_PENDING_HANDOFF_KEY) === "1" ||
+        guestMessages.some((m) => m.requiresLogin);
+    } catch {
+      hasPendingHandoff = guestMessages.some((m) => m.requiresLogin);
+    }
+
+    if (
+      currentUserRole === "customer" &&
+      hasPendingHandoff &&
+      guestMessages.length > 0 &&
+      !syncingGuestRef.current
+    ) {
+      const payloadMessages = guestMessages
+        .filter((m) => !m.isError)
+        .map((m) => {
+          const isAi = m.sender_role === "ai" || m.sender_type === "ai" || m.role === "bot";
+          const rawAttachments = Array.isArray(m.attachments) ? m.attachments : [];
+          const normalizedAttachments =
+            rawAttachments.length > 0
+              ? rawAttachments
+                  .filter((att) => att?.file_url)
+                  .map((att) => ({
+                    file_url: att.file_url,
+                    file_name: att.file_name || null,
+                    file_size: att.file_size != null ? Number(att.file_size) : null,
+                    file_type: att.file_type || null,
+                  }))
+              : m.file_url
+                ? [
+                    {
+                      file_url: m.file_url,
+                      file_name: m.file_name || null,
+                      file_size: m.file_size != null ? Number(m.file_size) : null,
+                      file_type: m.file_type || null,
+                    },
+                  ]
+                : [];
+          return {
+            guest_message_id: m.message_id || null,
+            sender_type: isAi ? "ai" : "user",
+            content: String(m.content || m.text || "").slice(0, 2000),
+            created_at: m.created_at || new Date().toISOString(),
+            reply_to_guest_message_id: m.reply_to_message_id || null,
+            attachments: normalizedAttachments,
+          };
+        })
+        .filter((m) => m.content.trim().length > 0 || m.attachments.length > 0);
+
+      if (payloadMessages.length > 0) {
+        syncingGuestRef.current = true;
+        (async () => {
+          try {
+            const res = await syncGuestMessages({
+              messages: payloadMessages,
+              handoff_to_staff: true,
+            });
+            const data = res?.data?.data;
+            const syncedConv = data?.conversation;
+            const syncedMsgs = Array.isArray(data?.messages) ? data.messages : [];
+
+            try {
+              localStorage.removeItem(GUEST_CHAT_STORAGE_KEY);
+              localStorage.removeItem(GUEST_PENDING_HANDOFF_KEY);
+            } catch {
+              // Bỏ qua lỗi localStorage
+            }
+
+            if (syncedConv?.conversation_id) {
+              setConversationId(syncedConv.conversation_id);
+              conversationIdRef.current = syncedConv.conversation_id;
+              setConversationStatus(syncedConv.status || "pending");
+              if (socketRef.current) {
+                socketRef.current.emit("conversation:join", syncedConv.conversation_id);
+              }
+              try {
+                sessionStorage.setItem(getHandoffStorageKey(syncedConv.conversation_id), "1");
+              } catch {
+                // Bỏ qua lỗi sessionStorage
+              }
+            }
+
+            setHandedOffToStaff(true);
+            shouldScrollToBottomRef.current = true;
+            isAtBottomRef.current = true;
+            setMessages(syncedMsgs);
+            setOpen(true);
+          } catch (err) {
+            console.warn("Không thể đồng bộ tin nhắn khách vãng lai:", err);
+          } finally {
+            syncingGuestRef.current = false;
+            fetchHistory(true);
+          }
+        })();
+        return;
+      }
+    }
+
+    setMessages((prev) => {
+      const hasGuestOnly = prev.some((m) =>
+        /^(?:guest-|ai-bot-|ai-handoff-|ai-retry-)/.test(String(m.message_id || ""))
+      );
+      return hasGuestOnly ? [] : prev;
+    });
+    if (openRef.current) {
+      fetchHistory(false);
+    }
+  }, [loggedIn, currentAccountId, currentUserRole, fetchHistory]);
 
   // Tải thêm tin nhắn cũ hơn
   const handleLoadMore = async () => {
@@ -1424,6 +1574,11 @@ function Chatbot() {
         const botData = aiRes?.data || aiRes || {};
         const botProducts = Array.isArray(botData.products) ? botData.products : [];
         if (botData.handoff_to_staff) {
+          try {
+            localStorage.setItem(GUEST_PENDING_HANDOFF_KEY, "1");
+          } catch {
+            // Bỏ qua lỗi localStorage
+          }
           const guestHandoffText =
             botData.reply ||
             "Dạ vâng ạ! Để nhân viên Selene kết nối trực tiếp và hỗ trợ lên đơn nhanh nhất cho bạn, bạn vui lòng đăng nhập tài khoản nhé! ✨";
@@ -1443,6 +1598,11 @@ function Chatbot() {
           ]);
         } else if (!botData.reply && botProducts.length === 0) {
           setHandedOffToStaff(true);
+          try {
+            localStorage.setItem(GUEST_PENDING_HANDOFF_KEY, "1");
+          } catch {
+            // Bỏ qua lỗi localStorage
+          }
           const handoffText =
             "Mình chưa tìm thấy thông tin phù hợp cho yêu cầu này. Bạn vui lòng đăng nhập để mình chuyển cuộc trò chuyện sang nhân viên hỗ trợ Selene nhé!";
           setMessages((prev) => [
@@ -1453,6 +1613,7 @@ function Chatbot() {
               sender_role: "ai",
               content: handoffText,
               text: handoffText,
+              requiresLogin: true,
               created_at: new Date().toISOString(),
             },
           ]);
@@ -2228,7 +2389,7 @@ function Chatbot() {
                       <div className="bubble-content">{renderFormattedText(displayText)}</div>
                     )}
 
-                    {msg.requiresLogin && (
+                    {msg.requiresLogin && !loggedIn && (
                       <div
                         style={{
                           marginTop: "10px",

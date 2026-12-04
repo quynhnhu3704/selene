@@ -359,8 +359,9 @@ export const MessageModel = {
     messageType = "text",
     replyToMessageId = null,
     status = "sent",
+    createdAt = null,
   }) => {
-    const now = new Date().toISOString();
+    const now = createdAt || new Date().toISOString();
     const newMsgId = messageId || crypto.randomUUID();
 
     // Chuẩn hóa danh sách tệp đính kèm

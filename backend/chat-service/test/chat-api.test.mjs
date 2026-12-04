@@ -127,4 +127,36 @@ test('all support routes: authentication, ownership, text, assignment, attachmen
       assert.equal((await received).message_id,sent.data.message.message_id);
     } finally {socket.disconnect();stranger.disconnect();}
   });
+  await t.test('sync-guest-messages rejects non-customer/empty and syncs guest history with handoff',async()=>{
+    assert.equal((await request('/my-conversation/sync-guest-messages',{user:staff,method:'POST',body:{messages:[{content:'hi'}]}})).status,403);
+    assert.equal((await request('/my-conversation/sync-guest-messages',{user:{...customer,accountId:'guest-sync-user'},method:'POST',body:{messages:[]}})).status,400);
+
+    const guestUser={accountId:'guest-sync-user',role:'customer',role_id:3,permissions:[]};
+    const tinyPng='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const syncRes=await request('/my-conversation/sync-guest-messages',{
+      user:guestUser,
+      method:'POST',
+      body:{
+        handoff_to_staff:true,
+        messages:[
+          {guest_message_id:'g-1',sender_type:'user',content:'Mình muốn đặt áo SM09872',created_at:'2026-12-04T14:00:00.000Z',attachments:[{file_url:tinyPng,file_name:'ao.png',file_type:'image/png'}]},
+          {guest_message_id:'g-2',sender_type:'ai',content:'Dạ vâng, để mình chuyển nhân viên hỗ trợ bạn nhé!',created_at:'2026-12-04T14:00:01.000Z',reply_to_guest_message_id:'g-1'},
+        ],
+      },
+    });
+    assert.equal(syncRes.status,201);
+    assert.equal(syncRes.data.conversation.status,'pending');
+    assert.equal(syncRes.data.messages.length,2);
+    assert.equal(syncRes.data.messages[0].sender_role,'customer');
+    assert.match(syncRes.data.messages[0].attachments[0].file_url,/^https:\/\/storage\.test\//);
+    assert.equal(syncRes.data.messages[1].sender_role,'ai');
+    assert.equal(syncRes.data.messages[1].sender_id,null);
+    assert.equal(syncRes.data.messages[1].reply_to_message_id,syncRes.data.messages[0].message_id);
+
+    const historyRes=await request('/my-conversation/messages',{user:guestUser});
+    assert.equal(historyRes.status,200);
+    assert.equal(historyRes.data.messages.length,2);
+    assert.equal(historyRes.data.messages[0].content,'Mình muốn đặt áo SM09872');
+    assert.equal(historyRes.data.messages[1].sender_role,'ai');
+  });
 });
