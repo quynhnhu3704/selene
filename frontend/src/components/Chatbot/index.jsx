@@ -22,6 +22,7 @@ import {
 } from "../SupportChat/MessageReaction";
 import { toast } from "react-toastify";
 import ProductImage from "../common/ProductImage";
+import { parseChatDate, formatChatTime } from "../../utils/chatTime";
 
 import BOT_AVATAR from "../../assets/images/default-chatbot.png";
 import CHATBOT_ICON from "../../assets/images/chatbot.png";
@@ -163,6 +164,8 @@ function matchOrderedOptions(text, patterns) {
 const SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE =
   /(?:tư\s*vấn|chọn|hỏi|xem|bảng|mặc)\s*(?:lại\s*)?(?:chọn\s*)?size|\bsize\s*(?:nào|phù\s*hợp|giúp)|\bsố\s*đo\b|chốt\s*(?:đơn|mẫu|luôn|ngay)|lên\s*đơn|đặt\s*(?:hàng|mua|luôn|ngay)|mua\s*(?:ngay|luôn|mẫu\s*này)|thêm\s*vào\s*giỏ|thanh\s*toán|phụ\s*kiện|phối\s*(?:đồ|cùng|kèm)|mix\s*đồ|cách\s*phối/i;
 
+const DISALLOWED_QUICK_REPLY_RE = /so\s*sánh/i;
+
 const ACCESSORY_QUICK_REPLY_LABEL = "Gợi ý phụ kiện đi kèm";
 const ACCESSORY_ADVICE_ITEM_RE =
   /(?:trang\s*sức|khuyên\s*tai|dây\s*chuyền|vòng\s*tay|giày|sandal|túi\s*xách|clutch|\bnón\b|\bmũ\b|mắt\s*kính|kính\s*mát)/gi;
@@ -178,10 +181,11 @@ function isAccessoryAdviceText(text) {
 
 function filterMultiProductQuickReplies(chips, productCount = 0) {
   if (!Array.isArray(chips)) return [];
-  if (productCount < 2) return chips;
-  return chips.filter(
-    (chip) => typeof chip === "string" && !SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE.test(chip)
+  const allowed = chips.filter(
+    (chip) => typeof chip === "string" && !DISALLOWED_QUICK_REPLY_RE.test(chip)
   );
+  if (productCount < 2) return allowed;
+  return allowed.filter((chip) => !SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE.test(chip));
 }
 
 // Gợi ý các nút tương tác nhanh bám sát câu hỏi cuối cùng của AI, tránh lan man
@@ -190,7 +194,7 @@ function buildContextualQuickReplies(text, productCount = 0) {
   if (!focus) return [];
   const lower = focus.toLowerCase();
 
-  if (isAccessoryAdviceText(text)) {
+  if (isAccessoryAdviceText(text) && !/dịp nào|bối cảnh|hoàn cảnh|mặc đi đâu/i.test(lower)) {
     return ["Tư vấn chọn size mẫu này", "Lên đơn mẫu này", "Xem mẫu khác nhé"];
   }
 
@@ -329,11 +333,9 @@ function buildContextualQuickReplies(text, productCount = 0) {
     }
   }
 
-  // 4. Đang gợi ý danh sách sản phẩm (2+ sản phẩm: không gợi ý tư vấn size, chốt đơn, phụ kiện)
+  // 4. Đang gợi ý danh sách sản phẩm (2+ sản phẩm: không gợi ý tư vấn size, chốt đơn, phụ kiện, so sánh)
   if (productCount >= 2) {
-    return String(text || "").toLowerCase().includes("so sánh")
-      ? ["Lọc theo tầm giá", "Xem mẫu khác nhé"]
-      : ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"];
+    return ["Lọc theo tầm giá", "Xem mẫu khác nhé"];
   }
 
   // 5. Câu đề nghị Có / Không hoặc tư vấn tập trung 1 sản phẩm
@@ -697,7 +699,7 @@ function Chatbot() {
               if (m.message_id) map.set(String(m.message_id), m);
             });
             return Array.from(map.values()).sort(
-              (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0)
+              (a, b) => (parseChatDate(a.created_at)?.getTime() || 0) - (parseChatDate(b.created_at)?.getTime() || 0)
             );
           });
           setPagination(data?.pagination || null);
@@ -941,7 +943,7 @@ function Chatbot() {
               });
             });
             return Array.from(map.values()).sort(
-              (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0)
+              (a, b) => (parseChatDate(a.created_at)?.getTime() || 0) - (parseChatDate(b.created_at)?.getTime() || 0)
             );
           });
         }
@@ -1770,12 +1772,7 @@ function Chatbot() {
                 !isAiMessage && !isStaff && (msg.sender_role === "customer" || msg.role === "user");
               const { fileUrl, fileName, fileSize, messageType, displayCaption, attachmentsList } = resolveMedia(msg);
               const textContent = displayCaption || msg.content || msg.text || "";
-              const timeString = msg.created_at
-                ? new Date(msg.created_at).toLocaleTimeString("vi-VN", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "";
+              const timeString = formatChatTime(msg.created_at);
 
               const hasReactions =
                 Boolean(msg.reaction_summary?.total > 0) ||

@@ -148,7 +148,7 @@ class TestContextualQuickReplies(unittest.TestCase):
             "Selene gửi bạn 2 mẫu đầm phù hợp nhé!",
             items,
         )
-        self.assertEqual(chips, ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"])
+        self.assertEqual(chips, ["Lọc theo tầm giá", "Xem mẫu khác nhé"])
 
         compare_style_chips = _build_contextual_quick_replies(
             "Selene xin gửi phần so sánh nhanh các mẫu đầm vừa gợi ý để bạn dễ dàng lựa chọn theo sở thích nhé:",
@@ -170,9 +170,20 @@ class TestContextualQuickReplies(unittest.TestCase):
         ]
         self.assertEqual(
             _filter_multi_product_quick_replies(raw_chips, 2),
-            ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"],
+            ["Lọc theo tầm giá", "Xem mẫu khác nhé"],
         )
-        self.assertEqual(_filter_multi_product_quick_replies(raw_chips, 1), raw_chips)
+        self.assertEqual(
+            _filter_multi_product_quick_replies(raw_chips, 1),
+            [c for c in raw_chips if c != "So sánh các mẫu trên"],
+        )
+
+    def test_extract_quick_replies_strips_compare_chip(self):
+        raw = (
+            "Selene gợi ý 2 mẫu:\n"
+            '<<QUICK_REPLIES>>["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"]<</QUICK_REPLIES>>'
+        )
+        _, chips = _extract_quick_replies_from_reply(raw)
+        self.assertEqual(chips, ["Lọc theo tầm giá", "Xem mẫu khác nhé"])
 
     def test_response_worker_filters_single_product_quick_replies_for_multiple_products(self):
         ctx = PipelineContext(
@@ -220,10 +231,10 @@ class TestContextualQuickReplies(unittest.TestCase):
         # 2 products -> unchanged (no accessory chip added)
         self.assertEqual(
             _ensure_single_product_accessory_quick_reply(
-                ["So sánh các mẫu trên", "Xem mẫu khác nhé"],
+                ["Lọc theo tầm giá", "Xem mẫu khác nhé"],
                 product_count=2,
             ),
-            ["So sánh các mẫu trên", "Xem mẫu khác nhé"],
+            ["Lọc theo tầm giá", "Xem mẫu khác nhé"],
         )
         # Accessory request turn -> strips accessory chip and ensures order chip
         self.assertEqual(
@@ -342,6 +353,150 @@ class TestContextualQuickReplies(unittest.TestCase):
         self.assertTrue(out.is_accessory_request)
         self.assertEqual(out.active_product_names, ["Đầm Midi Dáng Xòe D01"])
         self.assertIn("Đầm Midi Dáng Xòe D01", out.rewritten_queries)
+
+    def test_custom_outfit_and_usage_context_skips_retrieval_and_passes_accessory_context(self):
+        import json
+        from app.schemas.chat import ChatRequest
+        from app.services.chat_pipeline import ChatPipeline
+
+        class _FailIfCalledRetrieval:
+            async def run(self, context):
+                raise AssertionError("RetrievalWorker should not run for custom-outfit accessory requests")
+
+        history = [
+            {"role": "assistant", "text": "Mẫu **Áo Sơ Mi Trắng A01** rất thanh lịch."}
+        ]
+        msg = "Mình mặc đầm lụa đen dáng dài cổ V đi tiệc cưới buổi tối, gợi ý phụ kiện đi kèm giúp mình"
+        rewrite_worker = RewriteWorker(_StubLLMClient(configured=False))
+        rewritten = asyncio.run(
+            rewrite_worker.run(PipelineContext(original_message=msg, history=history))
+        )
+        self.assertTrue(rewritten.is_accessory_request)
+        self.assertEqual(rewritten.active_product_names, [])
+        self.assertEqual(rewritten.accessory_outfit_description, msg)
+        self.assertIn("đi tiệc cưới", rewritten.accessory_usage_context)
+        self.assertIn("buổi tối", rewritten.accessory_usage_context)
+
+        stub_llm = _StubLLMClient(
+            "Với đầm lụa đen dáng dài cổ V khi đi tiệc cưới buổi tối, bạn có thể phối:\n"
+            "- **Trang sức**: Khuyên tai ngọc trai dáng thả.\n"
+            "- **Giày**: Cao gót mũi nhọn ánh kim.\n"
+            "- **Túi xách**: Clutch cầm tay.\n"
+            '<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>'
+        )
+        pipeline = ChatPipeline(
+            rewrite_worker=RewriteWorker(_StubLLMClient(configured=False)),
+            retrieval_worker=_FailIfCalledRetrieval(),
+            response_worker=ResponseWorker(stub_llm),
+        )
+        res = asyncio.run(
+            pipeline.execute(ChatRequest(message=msg, history=history))
+        )
+        self.assertEqual(res.products, [])
+        self.assertEqual(res.quick_replies, [])
+        self.assertIn("Mô tả trang phục", stub_llm.last_system_prompt)
+        self.assertIn("Bối cảnh sử dụng trang phục", stub_llm.last_system_prompt)
+        payload = json.loads(stub_llm.last_messages[-1]["content"])
+        acc_ctx = payload["accessory_context"]
+        self.assertFalse(acc_ctx["has_active_product"])
+        self.assertEqual(acc_ctx["customer_outfit_description"], msg)
+        self.assertIn("đi tiệc cưới", acc_ctx["usage_context"])
+
+    def test_active_product_accessory_reads_history_usage_context_and_product_description(self):
+        import json
+
+        history = [
+            {"role": "user", "text": "Tìm giúp mình đầm đi làm công sở"},
+            {"role": "assistant", "text": "Mẫu **Đầm Midi Dáng Xòe D01** rất thanh lịch."},
+        ]
+        rewritten = asyncio.run(
+            RewriteWorker(_StubLLMClient(configured=False)).run(
+                PipelineContext(original_message="Gợi ý phụ kiện đi kèm", history=history)
+            )
+        )
+        self.assertTrue(rewritten.is_accessory_request)
+        self.assertEqual(rewritten.active_product_names, ["Đầm Midi Dáng Xòe D01"])
+        self.assertIn("đi làm / công sở", rewritten.accessory_usage_context)
+
+        stub_llm = _StubLLMClient(
+            "Với **Đầm Midi Dáng Xòe D01** khi đi làm công sở, bạn phối:\n"
+            "- **Trang sức**: Khuyên tai nụ ngọc trai.\n"
+            "- **Giày**: Giày slingback kem.\n"
+            "- **Túi xách**: Túi tote phom cứng.\n"
+            '<<QUICK_REPLIES>>["Tư vấn chọn size mẫu này", "Xem mẫu khác nhé"]<</QUICK_REPLIES>>'
+        )
+        rewritten.retrieved_items = [
+            RetrievedItem(
+                id="1",
+                score=0.92,
+                product_id="P1",
+                product_name="Đầm Midi Dáng Xòe D01",
+                category_name="Đầm / Váy",
+                description="Đầm midi cổ vuông chất tuyết mưa đứng phom màu kem sữa.",
+                payload={"colors": ["Kem"], "length": "Midi", "fit": "Xòe"},
+            )
+        ]
+        out = asyncio.run(ResponseWorker(stub_llm).run(rewritten))
+        payload = json.loads(stub_llm.last_messages[-1]["content"])
+        acc_ctx = payload["accessory_context"]
+        self.assertTrue(acc_ctx["has_active_product"])
+        self.assertIn("đi làm / công sở", acc_ctx["usage_context"])
+        self.assertEqual(
+            acc_ctx["active_products"][0]["description"],
+            "Đầm midi cổ vuông chất tuyết mưa đứng phom màu kem sữa.",
+        )
+        self.assertEqual(
+            out.quick_replies,
+            ["Tư vấn chọn size mẫu này", ORDER_QUICK_REPLY, "Xem mẫu khác nhé"],
+        )
+
+    def test_two_turn_accessory_clarification_extracts_outfit_and_context(self):
+        history = [
+            {"role": "user", "text": "Gợi ý phụ kiện đi kèm giúp mình"},
+            {
+                "role": "assistant",
+                "text": "Để Selene gợi ý phụ kiện chuẩn gu nhất, bạn chia sẻ giúp mình mô tả trang phục và bối cảnh sử dụng nhé!",
+            },
+        ]
+        out = asyncio.run(
+            RewriteWorker(_StubLLMClient(configured=False)).run(
+                PipelineContext(original_message="Mình mặc váy hoa nhí pastel đi biển", history=history)
+            )
+        )
+        self.assertTrue(out.is_accessory_request)
+        self.assertEqual(out.active_product_names, [])
+        self.assertEqual(out.accessory_outfit_description, "Mình mặc váy hoa nhí pastel đi biển")
+        self.assertIn("du lịch / đi biển", out.accessory_usage_context)
+
+    def test_unconfigured_llm_accessory_fallback_handles_missing_and_present_context(self):
+        worker = ResponseWorker(_StubLLMClient(configured=False))
+
+        missing_out = asyncio.run(
+            worker.run(
+                PipelineContext(
+                    original_message="Gợi ý phụ kiện đi kèm",
+                    conversation_intent="followup",
+                    is_accessory_request=True,
+                )
+            )
+        )
+        self.assertIn("mô tả trang phục", missing_out.reply.lower())
+        self.assertIn("bối cảnh sử dụng", missing_out.reply.lower())
+
+        present_out = asyncio.run(
+            worker.run(
+                PipelineContext(
+                    original_message="Gợi ý phụ kiện",
+                    conversation_intent="followup",
+                    is_accessory_request=True,
+                    accessory_outfit_description="đầm lụa đen cổ V",
+                    accessory_usage_context="đi tiệc cưới, buổi tối",
+                )
+            )
+        )
+        self.assertIn("đầm lụa đen cổ V", present_out.reply)
+        self.assertIn("đi tiệc cưới, buổi tối", present_out.reply)
+        self.assertEqual(present_out.quick_replies, [])
 
 
 if __name__ == "__main__":

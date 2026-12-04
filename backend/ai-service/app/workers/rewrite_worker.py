@@ -122,10 +122,50 @@ _FOLLOWUP_HINT_PATTERN = re.compile(
 )
 
 _ACCESSORY_HINT_PATTERN = re.compile(
-    r"(?:(?:gợi\s*ý|tư\s*vấn|chọn|phối|mix|kết\s*hợp)\s*(?:thêm\s*)?(?:phụ\s*kiện|trang\s*sức|giày|túi\s*xách|mắt\s*kính|kính\s*mát|nón|mũ)"
-    r"|phụ\s*kiện\s*(?:đi\s*kèm|phối\s*cùng|kèm\s*theo|phù\s*hợp|hợp\s*với|cho\s*(?:mẫu|bộ|set|váy|đầm|áo|quần)))",
+    r"(?:(?:gợi\s*ý|tư\s*vấn|chọn|phối|mix|kết\s*hợp|mang|đeo|dùng)\s*(?:thêm\s*)?(?:phụ\s*kiện|trang\s*sức|khuyên\s*tai|dây\s*chuyền|vòng\s*tay|giày|sandal|túi\s*xách|clutch|mắt\s*kính|kính\s*mát|nón|mũ)"
+    r"|phụ\s*kiện\s*(?:đi\s*kèm|phối\s*cùng|kèm\s*theo|phù\s*hợp|hợp\s*với|nào|gì|cho\b|với\b))",
     re.IGNORECASE,
 )
+
+_ACCESSORY_CLARIFICATION_PROMPT_PATTERN = re.compile(
+    r"(?=.*phụ\s*kiện).*(?:trang\s*phục|bộ\s*đồ|mô\s*tả|bối\s*cảnh|dịp|hoàn\s*cảnh|mặc\s*đi\s*đâu|tinh\s*chỉnh)",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_ACTIVE_PRODUCT_REF_PATTERN = re.compile(
+    r"(?:^\[Về\s+sản\s+phẩm:"
+    r"|(?:mẫu|bộ|set|váy|đầm|áo|quần|sản\s*phẩm|chiếc|cái)\s*(?:này|đó|trên|vừa\s*rồi)"
+    r"|(?:mẫu|cái|bộ|sản\s*phẩm|chiếc)\s*(?:đầu\s*tiên|đầu\b|thứ\s*[1-5]|số\s*[1-5]))",
+    re.IGNORECASE,
+)
+
+_ACCESSORY_CLARIFICATION_NON_ANSWER_PATTERN = re.compile(
+    r"(?:tư\s*vấn\s*size|chọn\s*size|lên\s*đơn|chốt\s*đơn|đặt\s*hàng|xem\s*mẫu|tìm\s*mẫu|shop\s*có\s*bán)",
+    re.IGNORECASE,
+)
+
+_CLOTHING_DESCRIPTOR_PATTERN = re.compile(
+    r"(?:màu\s+\w+|trắng|đen|đỏ|xanh|be|kem|nâu|hồng|tím|vàng|pastel|lụa|voan|cotton|linen|ren|tweed|kaki|jean|denim|dáng\s*(?:ngắn|dài|xòe|ôm|suông)|midi|maxi|cổ\s*(?:v|tròn|vuông|lọ|yếm|tim)|tay\s*(?:dài|ngắn|lỡ|phồng)|hai\s*dây|trễ\s*vai|họa\s*tiết|hoa\s*nhí)",
+    re.IGNORECASE,
+)
+
+_USAGE_CONTEXT_RULES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"tiệc\s*cưới|đám\s*cưới", re.IGNORECASE), "đi tiệc cưới"),
+    (re.compile(r"tiệc\s*tối|dạ\s*tiệc|\bgala\b", re.IGNORECASE), "tiệc tối / dạ tiệc"),
+    (re.compile(r"dự\s*tiệc|đi\s*tiệc|sự\s*kiện|khai\s*trương|sinh\s*nhật", re.IGNORECASE), "dự tiệc / sự kiện"),
+    (re.compile(r"phỏng\s*vấn", re.IGNORECASE), "đi phỏng vấn"),
+    (re.compile(r"đi\s*làm|công\s*sở|văn\s*phòng|đi\s*họp", re.IGNORECASE), "đi làm / công sở"),
+    (re.compile(r"đi\s*chơi|cafe|cà\s*phê|dạo\s*phố|hẹn\s*hò", re.IGNORECASE), "đi chơi / cafe / hẹn hò"),
+    (re.compile(r"du\s*lịch|đi\s*biển|nghỉ\s*dưỡng|dã\s*ngoại|picnic", re.IGNORECASE), "du lịch / đi biển"),
+    (re.compile(r"đi\s*học|đến\s*trường", re.IGNORECASE), "đi học"),
+    (re.compile(r"hằng\s*ngày|hàng\s*ngày|thường\s*ngày", re.IGNORECASE), "mặc hằng ngày"),
+    (re.compile(r"buổi\s*tối", re.IGNORECASE), "buổi tối"),
+    (re.compile(r"buổi\s*sáng|ban\s*ngày", re.IGNORECASE), "ban ngày"),
+    (re.compile(r"ngoài\s*trời", re.IGNORECASE), "ngoài trời"),
+    (re.compile(r"trong\s*nhà", re.IGNORECASE), "trong nhà"),
+    (re.compile(r"trời\s*nắng|mùa\s*hè", re.IGNORECASE), "trời nắng / mùa hè"),
+    (re.compile(r"trời\s*lạnh|thu\s*đông|mùa\s*đông", re.IGNORECASE), "trời lạnh / thu đông"),
+]
 
 _COMPARE_HINT_PATTERN = re.compile(
     r"(?:so\s*sánh|nên\s+(?:chọn|mặc)\s+(?:bộ|mẫu|cái|màu|váy|áo|đầm)\s*nào|(?:bộ|mẫu|cái|màu)\s+nào\s+(?:hợp|đẹp|tốt|ổn)\s*hơn|chọn\s+giúp|giữa\s+.+\s+(?:và|với|hay)\s+)",
@@ -469,6 +509,104 @@ def _clean_alternative_modifier(text: str) -> str:
     return " ".join(stripped.split()).strip()
 
 
+def _extract_usage_labels(text: str) -> list[str]:
+    labels: list[str] = []
+    if not text:
+        return labels
+    for pattern, label in _USAGE_CONTEXT_RULES:
+        if pattern.search(text) and label not in labels:
+            labels.append(label)
+    return labels
+
+
+def _extract_usage_context(cleaned: str, history: list[dict[str, str]]) -> str:
+    """Extract usage context / occasion from current message first, then recent history."""
+    current_labels = _extract_usage_labels(cleaned)
+    if current_labels:
+        return ", ".join(current_labels)
+
+    recent = history[-8:]
+    for role_group in (("user",), ("assistant", "bot", "model")):
+        for item in reversed(recent):
+            if item.get("role") not in role_group:
+                continue
+            labels = _extract_usage_labels(item.get("text") or "")
+            if labels:
+                return ", ".join(labels)
+    return ""
+
+
+def _mentions_recent_product(cleaned: str, history: list[dict[str, str]]) -> bool:
+    recent_products = _extract_recent_products_from_history(history, limit=5)
+    if not recent_products:
+        return False
+    lowered = " ".join((cleaned or "").split()).casefold()
+    for prod in recent_products:
+        norm_prod = " ".join(prod.split()).casefold()
+        if norm_prod and norm_prod in lowered:
+            return True
+        skus = _SKU_PATTERN.findall(prod)
+        if any(sku.casefold() in lowered for sku in skus):
+            return True
+    return False
+
+
+def _is_custom_outfit_description(cleaned: str, history: list[dict[str, str]]) -> bool:
+    """Return True when the user describes their own outfit rather than referring to a store product."""
+    if not cleaned:
+        return False
+    if _EXPLICIT_ACTIVE_PRODUCT_REF_PATTERN.search(cleaned):
+        return False
+    if _mentions_recent_product(cleaned, history):
+        return False
+    return bool(extract_primary_category(cleaned)[0])
+
+
+def _is_answering_accessory_clarification(cleaned: str, history: list[dict[str, str]]) -> bool:
+    """Return True if the user is replying to the bot's accessory clarification prompt."""
+    if not cleaned or not history:
+        return False
+    last_assistant = next(
+        (
+            item.get("text", "")
+            for item in reversed(history[-2:])
+            if item.get("role") in ("assistant", "bot", "model") and item.get("text")
+        ),
+        "",
+    )
+    if not last_assistant:
+        return False
+    last_sentence = _extract_last_sentence(last_assistant)
+    if not _ACCESSORY_CLARIFICATION_PROMPT_PATTERN.search(last_sentence):
+        return False
+    if (
+        _ALTERNATIVE_HINT_PATTERN.search(cleaned)
+        or _COMPARE_HINT_PATTERN.search(cleaned)
+        or _ACCESSORY_CLARIFICATION_NON_ANSWER_PATTERN.search(cleaned)
+        or _is_chitchat_message(cleaned, has_images=False)
+    ):
+        return False
+    return True
+
+
+def _extract_customer_outfit_description(cleaned: str, history: list[dict[str, str]]) -> str:
+    """Extract customer-provided outfit description from the current message or recent accessory turns."""
+    if _is_custom_outfit_description(cleaned, history):
+        return cleaned
+
+    if _is_answering_accessory_clarification(cleaned, history) and _CLOTHING_DESCRIPTOR_PATTERN.search(cleaned):
+        if not _ACCESSORY_CLARIFICATION_NON_ANSWER_PATTERN.search(cleaned):
+            return cleaned
+
+    for item in reversed(history[-4:]):
+        if item.get("role") != "user":
+            continue
+        prev_text = " ".join((item.get("text") or "").split())
+        if _is_custom_outfit_description(prev_text, history):
+            return prev_text
+    return ""
+
+
 def _resolve_followup_products(
     cleaned: str,
     history: list[dict[str, str]],
@@ -585,6 +723,8 @@ class RewriteWorker(BaseWorker):
             context.category_exhausted = False
             context.is_vague_query = False
             context.is_accessory_request = False
+            context.accessory_outfit_description = ""
+            context.accessory_usage_context = ""
             return context
 
         query_count = max(1, min(settings.rewrite_query_count, 5))
@@ -592,15 +732,30 @@ class RewriteWorker(BaseWorker):
         msg_cat_key, msg_cat_label = extract_primary_category(cleaned)
         history_cat_key, history_cat_label = _extract_recent_category_from_history(context.history)
         is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned))
-        is_accessory_hint = bool(_ACCESSORY_HINT_PATTERN.search(cleaned))
+        is_accessory_clarification_reply = _is_answering_accessory_clarification(cleaned, context.history)
+        is_accessory_hint = bool(_ACCESSORY_HINT_PATTERN.search(cleaned)) or is_accessory_clarification_reply
         context.is_accessory_request = is_accessory_hint
+        is_custom_outfit = (
+            _is_custom_outfit_description(cleaned, context.history)
+            if is_accessory_hint
+            else False
+        )
+        if is_accessory_hint:
+            context.accessory_outfit_description = _extract_customer_outfit_description(
+                cleaned, context.history
+            )
+            context.accessory_usage_context = _extract_usage_context(cleaned, context.history)
+        else:
+            context.accessory_outfit_description = ""
+            context.accessory_usage_context = ""
+
         is_followup_hint = (
             bool(_FOLLOWUP_HINT_PATTERN.search(cleaned) or is_accessory_hint)
             and not is_alternative_hint
         )
         fallback_active = (
             _resolve_followup_products(cleaned, context.history)
-            if is_followup_hint
+            if is_followup_hint and not is_custom_outfit
             else []
         )
 
@@ -689,6 +844,18 @@ class RewriteWorker(BaseWorker):
                 fallback_queries = [*fallback_active, cleaned]
                 context.rewritten_queries = _dedupe_preserve_order(fallback_queries, query_count)
                 context.rewritten_query = context.rewritten_queries[0]
+                return context
+
+            # 3b. Hỏi gợi ý phụ kiện với trang phục khách tự mô tả (hoặc chưa có sản phẩm cụ thể của shop)
+            if is_accessory_hint:
+                context.conversation_intent = "followup"
+                context.active_category = msg_cat_key or history_cat_key
+                context.active_category_label = msg_cat_label or history_cat_label
+                context.active_product_names = []
+                context.excluded_product_names = []
+                context.is_vague_query = False
+                context.rewritten_queries = []
+                context.rewritten_query = ""
                 return context
 
             # 4. Câu trả lời ngắn bổ sung tiêu chí cho loại đồ đang hỏi ở lượt trước (vd: "Đi làm / Công sở", "Tông tối", "Dáng dài")
@@ -796,9 +963,17 @@ class RewriteWorker(BaseWorker):
             if intent == "new_search":
                 intent = "followup"
 
-        if is_accessory_hint and fallback_active and intent != "chitchat":
-            active_products = active_products or fallback_active
-            intent = "followup"
+        if is_accessory_hint and intent != "chitchat":
+            if is_custom_outfit:
+                active_products = []
+                queries = []
+                intent = "followup"
+            elif fallback_active:
+                active_products = active_products or fallback_active
+                intent = "followup"
+            elif not active_products:
+                queries = []
+                intent = "followup"
 
         if context.images and _COMPARE_HINT_PATTERN.search(cleaned):
             intent = "compare"
@@ -855,5 +1030,5 @@ class RewriteWorker(BaseWorker):
         context.excluded_product_names = excluded_products
         context.category_exhausted = False
         context.rewritten_queries = queries
-        context.rewritten_query = queries[0]
+        context.rewritten_query = queries[0] if queries else ""
         return context

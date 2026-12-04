@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { supabase } from "../configs/supabase.js";
 import { AttachmentModel } from "./attachment.model.js";
 import { ReactionModel } from "./reaction.model.js";
+import { normalizeUtcTimestamp } from "../utils/timestamp.js";
 
 const MESSAGE_FIELDS = `
   message_id,
@@ -82,8 +83,8 @@ const formatMessageRow = (msg, attachments = [], defaultSenderRole = null, react
     reply_to_message_id: msg.reply_to_message_id || null,
     status: msg.status || "sent",
     is_read: msg.status === "seen",
-    created_at: msg.created_at,
-    updated_at: msg.updated_at || msg.created_at,
+    created_at: normalizeUtcTimestamp(msg.created_at),
+    updated_at: normalizeUtcTimestamp(msg.updated_at || msg.created_at),
   };
 };
 

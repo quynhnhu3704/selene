@@ -42,6 +42,7 @@ _ORDER_CHIP_RE = re.compile(
     r"(?:lên\s*đơn|chốt\s*(?:đơn|mẫu)|đặt\s*(?:hàng|mua)|mua\s*(?:ngay|luôn))",
     re.IGNORECASE,
 )
+_DISALLOWED_QUICK_REPLY_RE = re.compile(r"\bso\s*sánh\b", re.IGNORECASE)
 _ACCESSORY_ADVICE_ITEM_RE = re.compile(
     r"(?:trang\s*sức|khuyên\s*tai|dây\s*chuyền|vòng\s*tay|giày|sandal|túi\s*xách|clutch|\bnón\b|\bmũ\b|mắt\s*kính|kính\s*mát)",
     re.IGNORECASE,
@@ -81,10 +82,18 @@ def _ensure_single_product_accessory_quick_reply(
     product_count: int,
     ai_reply: str = "",
     is_accessory_request: bool = False,
+    has_active_product: bool | None = None,
 ) -> list[str]:
     """Ensure 'Gợi ý phụ kiện đi kèm' is present when focused on 1 product, and 'Lên đơn mẫu này' on accessory turns."""
     if is_accessory_request:
         filtered = [chip for chip in chips if isinstance(chip, str) and not _ACCESSORY_CHIP_RE.search(chip)]
+        effective_has_active = (product_count >= 1) if has_active_product is None else has_active_product
+        if not effective_has_active:
+            return [
+                chip
+                for chip in filtered
+                if not _ORDER_CHIP_RE.search(chip) and "size mẫu này" not in chip.casefold()
+            ]
         if any(_ORDER_CHIP_RE.search(chip) for chip in filtered):
             return filtered
         return _insert_chip_before_other(filtered, ORDER_QUICK_REPLY)
@@ -95,14 +104,41 @@ def _ensure_single_product_accessory_quick_reply(
     return _insert_chip_before_other(chips, ACCESSORY_QUICK_REPLY)
 
 
+def _build_accessory_context(context: PipelineContext, active_items: list[dict]) -> dict:
+    """Build structured outfit description and usage context payload for accessory styling."""
+    return {
+        "has_active_product": bool(context.active_product_names or active_items),
+        "active_products": [
+            {
+                "product_name": item.get("product_name"),
+                "category": item.get("category"),
+                "colors": item.get("colors"),
+                "length": item.get("length"),
+                "fit": item.get("fit"),
+                "styles": item.get("styles"),
+                "description": item.get("description"),
+            }
+            for item in active_items
+        ],
+        "customer_outfit_description": context.accessory_outfit_description,
+        "usage_context": context.accessory_usage_context,
+        "has_image": bool(context.images),
+    }
+
+
 def _filter_multi_product_quick_replies(chips: list[str], product_count: int) -> list[str]:
-    """Strip single-product actions (size, checkout, accessories/pairing) when advising 2+ products."""
-    if product_count < 2:
-        return chips
-    return [
+    """Strip disallowed chips (e.g. compare) and single-product actions when advising 2+ products."""
+    filtered = [
         chip
         for chip in chips
-        if isinstance(chip, str) and not _SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE.search(chip)
+        if isinstance(chip, str) and not _DISALLOWED_QUICK_REPLY_RE.search(chip)
+    ]
+    if product_count < 2:
+        return filtered
+    return [
+        chip
+        for chip in filtered
+        if not _SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE.search(chip)
     ]
 
 
@@ -196,7 +232,7 @@ def _sanitize_quick_replies(items: list) -> list[str]:
         if not isinstance(raw, str):
             continue
         cleaned = re.sub(r"^[\-\*•\s\"']+|[\s\"']+$", "", raw).strip()
-        if not cleaned or len(cleaned) > 48:
+        if not cleaned or len(cleaned) > 48 or _DISALLOWED_QUICK_REPLY_RE.search(cleaned):
             continue
         key = cleaned.casefold()
         if key not in seen:
@@ -295,10 +331,16 @@ def _build_contextual_quick_replies(
     retrieved_items: list,
     conversation_intent: str = "new_search",
     is_accessory_request: bool = False,
+    has_active_product: bool | None = None,
 ) -> list[str]:
     if conversation_intent in ("compare", "chitchat"):
         return []
     if is_accessory_request:
+        if has_active_product is False:
+            focus_cf = _extract_focus_question(ai_reply).casefold()
+            if any(kw in focus_cf for kw in ("dịp nào", "bối cảnh", "hoàn cảnh", "mặc đi đâu")):
+                return list(_QUICK_REPLY_OPTIONS["occasion"])
+            return []
         return ["Tư vấn chọn size mẫu này", ORDER_QUICK_REPLY, "Xem mẫu khác nhé"]
 
     focus = _extract_focus_question(ai_reply)
@@ -402,11 +444,9 @@ def _build_contextual_quick_replies(
         if product_count == 0:
             return []
 
-    # 4. Đang gợi ý danh sách sản phẩm (2+ sản phẩm: không gợi ý tư vấn size, chốt đơn, phụ kiện)
+    # 4. Đang gợi ý danh sách sản phẩm (2+ sản phẩm: không gợi ý tư vấn size, chốt đơn, phụ kiện, so sánh)
     if product_count >= 2:
-        if "so sánh" in (ai_reply or "").casefold():
-            return ["Lọc theo tầm giá", "Xem mẫu khác nhé"]
-        return ["So sánh các mẫu trên", "Lọc theo tầm giá", "Xem mẫu khác nhé"]
+        return ["Lọc theo tầm giá", "Xem mẫu khác nhé"]
 
     # 5. Câu đề nghị Có / Không hoặc tư vấn tập trung 1 sản phẩm
     has_yes_no_offer = any(
@@ -440,11 +480,55 @@ def _format_fallback_reply(context: PipelineContext) -> str:
             else (
                 context.retrieved_items[0].product_name
                 if context.retrieved_items and context.retrieved_items[0].product_name
-                else "trang phục này"
+                else ""
             )
         )
+        outfit_desc = (context.accessory_outfit_description or "").strip()
+        usage_ctx = (context.accessory_usage_context or "").strip()
+        if not target_name and not outfit_desc and not context.images:
+            return (
+                "Để Selene gợi ý phụ kiện đi kèm chuẩn gu nhất, bạn chia sẻ giúp mình "
+                "**mô tả trang phục** (kiểu dáng, màu sắc, chất liệu) và **bối cảnh sử dụng** "
+                "(đi làm, đi chơi, dự tiệc hay du lịch) nhé!"
+            )
+
+        outfit_label = (
+            f"**{target_name}**"
+            if target_name
+            else (f"bộ trang phục **{outfit_desc}**" if outfit_desc else "trang phục bạn vừa chia sẻ")
+        )
+        context_phrase = f" trong bối cảnh **{usage_ctx}**" if usage_ctx else ""
+        usage_cf = usage_ctx.casefold()
+
+        if any(kw in usage_cf for kw in ("tiệc", "cưới", "gala", "sự kiện", "buổi tối")):
+            return (
+                f"Để tổng thể với {outfit_label}{context_phrase} sang trọng và nổi bật hơn, Selene gợi ý bạn phối cùng các phụ kiện sau nhé:\n"
+                "- **Trang sức**: Khuyên tai dáng mảnh đính đá/ngọc trai và dây chuyền tinh tế tông vàng nhạt hoặc bạc để bắt sáng dưới ánh đèn.\n"
+                "- **Giày / Dép**: Giày cao gót mũi nhọn hoặc sandal quai mảnh tông ánh kim, nude hoặc đen giúp tôn dáng.\n"
+                "- **Túi xách**: Clutch cầm tay hoặc túi mini dây xích phom nhỏ gọn đồng điệu màu trang sức.\n"
+                "- **Nón / Mũ**: Không gian tiệc tối trang trọng nên lược bỏ nón để giữ vẻ thanh lịch cho kiểu tóc.\n"
+                "- **Mắt kính**: Có thể bỏ qua khi dự tiệc buổi tối hoặc trong nhà để tổng thể tinh tế hơn."
+            )
+        if any(kw in usage_cf for kw in ("công sở", "đi làm", "phỏng vấn", "văn phòng")):
+            return (
+                f"Để tổng thể với {outfit_label}{context_phrase} chỉn chu và thanh lịch hơn, Selene gợi ý bạn phối cùng các phụ kiện sau nhé:\n"
+                "- **Trang sức**: Khuyên tai nụ nhỏ/ngọc trai tối giản và đồng hồ dây mảnh hoặc vòng tay tinh tế.\n"
+                "- **Giày / Dép**: Giày slingback, loafer hoặc cao gót đế vừa (3–5cm) tông đen, kem hoặc nâu da bò.\n"
+                "- **Túi xách**: Túi tote hoặc túi đeo vai phom cứng vừa vặn, tông trung tính gọn gàng cho môi trường làm việc.\n"
+                "- **Nón / Mũ**: Nên lược bỏ khi ở văn phòng để giữ sự chuyên nghiệp.\n"
+                "- **Mắt kính**: Kính gọng mảnh thanh lịch khi di chuyển ngoài trời."
+            )
+        if any(kw in usage_cf for kw in ("du lịch", "đi biển", "ngoài trời", "trời nắng", "mùa hè")):
+            return (
+                f"Để tổng thể với {outfit_label}{context_phrase} nhẹ nhàng và ăn ảnh hơn, Selene gợi ý bạn phối cùng các phụ kiện sau nhé:\n"
+                "- **Trang sức**: Khuyên tai dáng mảnh hoặc vòng cổ layer nhẹ nhàng tông vàng ấm/ngọc trai.\n"
+                "- **Giày / Dép**: Sandal quai mảnh đế bệt, dép cói hoặc sneaker trắng thoải mái di chuyển.\n"
+                "- **Túi xách**: Túi cói, túi tote vải hoặc túi đeo chéo nhỏ gọn tiện mang đồ cá nhân.\n"
+                "- **Nón / Mũ**: Nón cói vành vừa hoặc mũ bucket vừa che nắng vừa tạo điểm nhấn du lịch.\n"
+                "- **Mắt kính**: Kính mát gọng oval hoặc mắt mèo tông nâu trà/đen giúp nổi bật ngoài trời nắng."
+            )
         return (
-            f"Để tổng thể với **{target_name}** hài hòa và nổi bật hơn, Selene gợi ý bạn phối cùng các phụ kiện sau nhé:\n"
+            f"Để tổng thể với {outfit_label}{context_phrase} hài hòa và nổi bật hơn, Selene gợi ý bạn phối cùng các phụ kiện sau nhé:\n"
             "- **Trang sức**: Khuyên tai dáng mảnh hoặc ngọc trai nhỏ, kết hợp dây chuyền mảnh tông vàng nhạt/bạc để tạo điểm nhấn tinh tế ở phần cổ.\n"
             "- **Giày / Dép**: Sandal quai mảnh hoặc giày cao gót mũi nhọn tông nude/trắng/đen giúp tôn dáng và kéo dài đôi chân; nếu muốn trẻ trung năng động có thể chọn loafer hoặc sneaker trắng.\n"
             "- **Túi xách**: Túi kẹp nách hoặc túi mini phom cứng tông trung tính (kem, be, đen) để cân bằng tổng thể.\n"
@@ -507,6 +591,8 @@ class ResponseWorker(BaseWorker):
             else "cold_start"
         )
 
+        has_active_product = bool(context.active_product_names or context.retrieved_items)
+
         if not self.llm_client.is_configured():
             context.reply = _format_fallback_reply(context)
             context.source = "qdrant-fallback"
@@ -518,10 +604,12 @@ class ResponseWorker(BaseWorker):
                     context.retrieved_items,
                     context.conversation_intent,
                     is_accessory_request=context.is_accessory_request,
+                    has_active_product=has_active_product,
                 ),
                 len(context.retrieved_items),
                 ai_reply=context.reply,
                 is_accessory_request=context.is_accessory_request,
+                has_active_product=has_active_product,
             )
             return context
 
@@ -536,6 +624,7 @@ class ResponseWorker(BaseWorker):
                 return any(n in name_cf or name_cf in n for n in active_names_cf)
             return False
 
+        desc_limit = 1000 if context.is_accessory_request else 500
         retrieved_payload = [
             {
                 "product_id": item.product_id,
@@ -554,29 +643,32 @@ class ResponseWorker(BaseWorker):
                     or item.text
                     or item.payload.get("document")
                     or ""
-                )[:500],
+                )[:desc_limit],
             }
             for item in context.retrieved_items
         ]
-        user_payload = json.dumps(
-            {
-                "question": context.original_message,
-                "conversation_intent": context.conversation_intent,
-                "active_category": context.active_category_label or None,
-                "category_exhausted": context.category_exhausted,
-                "excluded_products": context.excluded_product_names,
-                "personalization_mode": personalization_mode,
-                "is_vague_query": context.is_vague_query,
-                "is_accessory_request": context.is_accessory_request,
-                "missing_dimensions": prefs.missing_dimensions,
-                "active_products_in_conversation": context.active_product_names,
-                "rewritten_query": context.rewritten_query,
-                "rewritten_queries": context.rewritten_queries,
-                "matched": context.matched,
-                "qdrant_results": retrieved_payload,
-            },
-            ensure_ascii=False,
-        )
+        user_payload_dict = {
+            "question": context.original_message,
+            "conversation_intent": context.conversation_intent,
+            "active_category": context.active_category_label or None,
+            "category_exhausted": context.category_exhausted,
+            "excluded_products": context.excluded_product_names,
+            "personalization_mode": personalization_mode,
+            "is_vague_query": context.is_vague_query,
+            "is_accessory_request": context.is_accessory_request,
+            "missing_dimensions": prefs.missing_dimensions,
+            "active_products_in_conversation": context.active_product_names,
+            "rewritten_query": context.rewritten_query,
+            "rewritten_queries": context.rewritten_queries,
+            "matched": context.matched,
+            "qdrant_results": retrieved_payload,
+        }
+        if context.is_accessory_request:
+            active_items = [
+                item for item in retrieved_payload if item["is_active_in_conversation"]
+            ] or retrieved_payload[:1]
+            user_payload_dict["accessory_context"] = _build_accessory_context(context, active_items)
+        user_payload = json.dumps(user_payload_dict, ensure_ascii=False)
 
         messages = [
             {
@@ -615,18 +707,29 @@ class ResponseWorker(BaseWorker):
             system_prompt = (
                 f"{system_prompt}\n\n"
                 "CHẾ ĐỘ TƯ VẤN PHỤ KIỆN ĐI KÈM (QUAN TRỌNG):\n"
-                "Khách hàng đang muốn được gợi ý phụ kiện đi kèm phù hợp với trang phục đang tư vấn "
-                "(dựa theo `active_products_in_conversation` và `qdrant_results`). Hãy đóng vai stylist riêng của Selene:\n"
-                "- Mở đầu nhắc lại tự nhiên đúng tên trang phục đang tư vấn (in đậm `**TÊN SẢN PHẨM**` nếu có) để nối mạch hội thoại.\n"
-                "- Gợi ý 4–5 nhóm phụ kiện hài hòa với kiểu dáng, màu sắc, chất liệu và dịp mặc của bộ trang phục đó:\n"
-                "  * **Trang sức**: khuyên tai, dây chuyền, vòng tay, nhẫn (chọn kiểu dáng & tông vàng/bạc/ngọc trai hợp cổ áo/độ nổi bật).\n"
-                "  * **Giày / Dép**: giày cao gót, sandal quai mảnh, loafer, boots hoặc sneaker (nêu rõ kiểu dáng & màu sắc phù hợp).\n"
-                "  * **Túi xách**: clutch, túi kẹp nách, túi mini hoặc tote (phom dáng & tông màu phối hợp).\n"
-                "  * **Nón / Mũ**: nón cói, mũ beret, mũ bucket hoặc lưỡi trai (gợi ý kèm hoàn cảnh nên đội để tổng thể không bị rối).\n"
-                "  * **Mắt kính**: kính mắt mèo, gọng mảnh, gọng vuông/oval (tông gọng/tròng phù hợp phong cách bộ đồ).\n"
-                "- Trình bày bằng các gạch đầu dòng ngắn gọn, giải thích ngắn vì sao món phụ kiện đó tôn lên bộ trang phục.\n"
+                "Khách hàng đang muốn được gợi ý phụ kiện đi kèm. Hãy đóng vai stylist riêng của Selene và BẮT BUỘC đọc kỹ 2 nguồn thông tin sau:\n"
+                "1. **Mô tả trang phục**: đọc kỹ `accessory_context.customer_outfit_description` (nếu khách tự mô tả trang phục), "
+                "hình ảnh đính kèm (nếu có), lịch sử hội thoại, và toàn bộ `description` + thuộc tính (`colors`, `length`, `fit`, `styles`, `category`) "
+                "của sản phẩm trong `accessory_context.active_products` / `qdrant_results` (kiểu dáng, cổ áo, độ dài, phom dáng, màu sắc, chất liệu, họa tiết).\n"
+                "2. **Bối cảnh sử dụng trang phục**: đọc kỹ `accessory_context.usage_context`, câu hỏi hiện tại và lịch sử hội thoại "
+                "(dịp mặc: đi làm công sở, phỏng vấn, dự tiệc/tiệc cưới, tiệc tối, sự kiện, đi chơi/cafe/dạo phố, du lịch/đi biển/ngoài trời, đi học...; "
+                "thời điểm sáng/tối, không gian trong nhà/ngoài trời, thời tiết, phong cách mong muốn).\n"
+                "- Nếu CHƯA có bất kỳ mô tả trang phục nào (không có sản phẩm đang tư vấn, không có mô tả từ khách, không có ảnh): "
+                "hãy hỏi ngắn gọn khách chia sẻ mô tả trang phục và bối cảnh sử dụng để gợi ý chuẩn nhất.\n"
+                "- Khi đã có mô tả trang phục: mở đầu nhắc tự nhiên đúng trang phục (in đậm `**TÊN SẢN PHẨM**` nếu là sản phẩm của shop, "
+                "hoặc tóm tắt bộ trang phục khách mô tả) **cùng bối cảnh sử dụng** (nếu đã có) để nối mạch hội thoại.\n"
+                "- Gợi ý phụ kiện hài hòa với **cả đặc điểm trang phục lẫn bối cảnh sử dụng** theo các nhóm:\n"
+                "  * **Trang sức**: khuyên tai, dây chuyền, vòng tay, nhẫn (chọn kiểu dáng & tông vàng/bạc/ngọc trai hợp cổ áo, chất liệu và độ trang trọng của bối cảnh).\n"
+                "  * **Giày / Dép**: giày cao gót, sandal quai mảnh, loafer, boots hoặc sneaker (nêu rõ kiểu dáng, độ cao gót & màu sắc hợp độ dài váy/quần và hoàn cảnh di chuyển).\n"
+                "  * **Túi xách**: clutch, túi kẹp nách, túi mini hoặc tote (phom dáng, kích thước & tông màu phù hợp trang phục và tính chất buổi đi làm/đi chơi/dự tiệc).\n"
+                "  * **Nón / Mũ**: chỉ gợi ý mẫu phù hợp khi bối cảnh hợp lý (du lịch, đi biển, dạo phố ngoài trời); nếu bối cảnh trang trọng trong nhà/tiệc tối thì nêu rõ nên lược bỏ để tổng thể tinh tế.\n"
+                "  * **Mắt kính**: chỉ gợi ý mẫu phù hợp khi bối cảnh ban ngày/ngoài trời/du lịch; nếu buổi tối/tiệc trong nhà thì nêu rõ có thể bỏ qua.\n"
+                "- Mỗi gạch đầu dòng trình bày ngắn gọn và giải thích rõ vì sao món phụ kiện đó tôn lên bộ trang phục trong đúng bối cảnh sử dụng.\n"
+                "- Nếu khách mới chỉ mô tả trang phục mà CHƯA nêu bối cảnh sử dụng, vẫn gợi ý phụ kiện theo mô tả trang phục và cuối câu hỏi nhẹ thêm dịp/bối cảnh mặc để tinh chỉnh sát hơn.\n"
                 "- TUYỆT ĐỐI KHÔNG gợi ý thêm sản phẩm quần áo mới của cửa hàng.\n"
-                "- Trong `<<QUICK_REPLIES>>`, KHÔNG lặp lại nút `\"Gợi ý phụ kiện đi kèm\"`; hãy gợi ý bước tiếp theo như `[\"Tư vấn chọn size mẫu này\", \"Lên đơn mẫu này\", \"Xem mẫu khác nhé\"]`."
+                "- Quy tắc `<<QUICK_REPLIES>>`: KHÔNG lặp lại nút `\"Gợi ý phụ kiện đi kèm\"`; "
+                "nếu `accessory_context.has_active_product` là `true` hãy gợi ý bước tiếp theo như `[\"Tư vấn chọn size mẫu này\", \"Lên đơn mẫu này\", \"Xem mẫu khác nhé\"]`; "
+                "nếu `accessory_context.has_active_product` là `false` (trang phục khách tự mô tả), KHÔNG gợi ý chọn size/lên đơn mẫu này (nếu vừa hỏi thêm bối cảnh mặc thì gợi ý các dịp mặc như `[\"Đi làm / Công sở\", \"Đi chơi / Cafe\", \"Dự tiệc\", \"Du lịch / Đi biển\"]`, ngược lại trả về `[]`)."
             )
         elif context.images:
             system_prompt = (
@@ -711,6 +814,7 @@ class ResponseWorker(BaseWorker):
                             len(context.retrieved_items),
                             ai_reply=clean_reply,
                             is_accessory_request=context.is_accessory_request,
+                            has_active_product=has_active_product,
                         )
                     else:
                         context.quick_replies = _ensure_single_product_accessory_quick_reply(
@@ -720,12 +824,14 @@ class ResponseWorker(BaseWorker):
                                     context.retrieved_items,
                                     context.conversation_intent,
                                     is_accessory_request=context.is_accessory_request,
+                                    has_active_product=has_active_product,
                                 ),
                                 len(context.retrieved_items),
                             ),
                             len(context.retrieved_items),
                             ai_reply=clean_reply,
                             is_accessory_request=context.is_accessory_request,
+                            has_active_product=has_active_product,
                         )
                     return context
         except Exception as exc:
@@ -741,9 +847,11 @@ class ResponseWorker(BaseWorker):
                 context.retrieved_items,
                 context.conversation_intent,
                 is_accessory_request=context.is_accessory_request,
+                has_active_product=has_active_product,
             ),
             len(context.retrieved_items),
             ai_reply=context.reply,
             is_accessory_request=context.is_accessory_request,
+            has_active_product=has_active_product,
         )
         return context

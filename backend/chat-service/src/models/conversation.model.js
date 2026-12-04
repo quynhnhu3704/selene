@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { supabase } from "../configs/supabase.js";
 import { CustomerModel } from "./customer.model.js";
+import { normalizeUtcTimestamp } from "../utils/timestamp.js";
 
 export const ConversationModel = {
   // Lấy danh sách toàn bộ cuộc trò chuyện với bộ lọc status và tìm kiếm
@@ -85,9 +86,9 @@ export const ConversationModel = {
         assigned_staff_id: staffMap[conv.conversation_id] || null,
         last_message_id: conv.last_message_id,
         last_message: conv.last_message,
-        last_message_at: conv.last_message_at || conv.created_at,
-        created_at: conv.created_at,
-        updated_at: conv.updated_at,
+        last_message_at: normalizeUtcTimestamp(conv.last_message_at || conv.created_at),
+        created_at: normalizeUtcTimestamp(conv.created_at),
+        updated_at: normalizeUtcTimestamp(conv.updated_at),
         status: conv.status,
         customer_name: nameInTable || "Khách hàng",
       };
@@ -109,8 +110,8 @@ export const ConversationModel = {
     // - Các tab khác: Ưu tiên các cuộc trò chuyện trạng thái 'processing' lên đầu, sau đó sắp xếp theo thời gian giảm dần (mới nhất lên đầu)
     if (isAscending) {
       resultItems.sort((a, b) => {
-        const timeA = new Date(a.last_message_at || a.created_at || 0).getTime();
-        const timeB = new Date(b.last_message_at || b.created_at || 0).getTime();
+        const timeA = new Date(normalizeUtcTimestamp(a.last_message_at || a.created_at) || 0).getTime();
+        const timeB = new Date(normalizeUtcTimestamp(b.last_message_at || b.created_at) || 0).getTime();
         return timeA - timeB;
       });
     } else {
@@ -121,8 +122,8 @@ export const ConversationModel = {
         if (isAProcessing && !isBProcessing) return -1;
         if (!isAProcessing && isBProcessing) return 1;
 
-        const timeA = new Date(a.last_message_at || a.created_at || 0).getTime();
-        const timeB = new Date(b.last_message_at || b.created_at || 0).getTime();
+        const timeA = new Date(normalizeUtcTimestamp(a.last_message_at || a.created_at) || 0).getTime();
+        const timeB = new Date(normalizeUtcTimestamp(b.last_message_at || b.created_at) || 0).getTime();
         return timeB - timeA;
       });
     }
@@ -178,11 +179,11 @@ export const ConversationModel = {
       customer_name: (data.customer_name && data.customer_name.trim()) || "Khách hàng",
       assigned_staff_id: staffParticipant?.account_id || null,
       last_message_id: data.last_message_id,
-      last_message_at: data.last_message_at,
+      last_message_at: normalizeUtcTimestamp(data.last_message_at),
       last_message: data.last_message,
       status: data.status,
-      created_at: data.created_at,
-      updated_at: data.updated_at,
+      created_at: normalizeUtcTimestamp(data.created_at),
+      updated_at: normalizeUtcTimestamp(data.updated_at),
     };
   },
 
@@ -255,11 +256,11 @@ export const ConversationModel = {
       customer_name: (conv.customer_name && conv.customer_name.trim()) || "Khách hàng",
       assigned_staff_id: staffParticipant?.account_id || null,
       last_message_id: conv.last_message_id,
-      last_message_at: conv.last_message_at,
+      last_message_at: normalizeUtcTimestamp(conv.last_message_at),
       last_message: conv.last_message,
       status: conv.status,
-      created_at: conv.created_at,
-      updated_at: conv.updated_at,
+      created_at: normalizeUtcTimestamp(conv.created_at),
+      updated_at: normalizeUtcTimestamp(conv.updated_at),
     };
   },
 

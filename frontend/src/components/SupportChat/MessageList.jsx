@@ -6,6 +6,7 @@ import {
   ReactionBadge,
   ReactionDetailModal,
 } from "./MessageReaction";
+import { formatChatTime } from "../../utils/chatTime";
 
 function AttachmentImage({ src, name, className, style }) {
   const [failedUrl, setFailedUrl] = useState(null);
@@ -584,12 +585,7 @@ export default function MessageList({
               )}
 
               <small>
-                {message.created_at && !isNaN(new Date(message.created_at).getTime())
-                  ? new Date(message.created_at).toLocaleTimeString("vi-VN", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "Vừa xong"}
+                {formatChatTime(message.created_at) || "Vừa xong"}
                 {own && <span className="ms-2">{message.is_read ? "Đã xem" : "Đã gửi"}</span>}
               </small>
 

@@ -24,12 +24,13 @@ import { createChatSocket } from "../../../socket/chat.socket";
 import { getUser } from "../../../utils/auth";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
+import { parseChatDate, formatChatTime } from "../../../utils/chatTime";
 
 // Helper định dạng thời gian thân thiện cho danh sách hội thoại
 function formatConversationTime(dateStr) {
   if (!dateStr) return "";
-  const date = new Date(dateStr);
-  if (isNaN(date.getTime())) return "";
+  const date = parseChatDate(dateStr);
+  if (!date) return "";
 
   const now = new Date();
   const isToday =
@@ -37,10 +38,7 @@ function formatConversationTime(dateStr) {
     date.getMonth() === now.getMonth() &&
     date.getFullYear() === now.getFullYear();
 
-  const timeString = date.toLocaleTimeString("vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const timeString = formatChatTime(date);
 
   if (isToday) {
     return timeString;
