@@ -333,8 +333,13 @@ def _build_contextual_quick_replies(
     conversation_intent: str = "new_search",
     is_accessory_request: bool = False,
     has_active_product: bool | None = None,
+    clarify_topic: str = "",
 ) -> list[str]:
     if conversation_intent in ("compare", "chitchat"):
+        return []
+    if conversation_intent == "clarify":
+        if clarify_topic in _QUICK_REPLY_OPTIONS:
+            return list(_QUICK_REPLY_OPTIONS[clarify_topic])
         return []
     if is_accessory_request:
         if has_active_product is False:
@@ -465,6 +470,38 @@ def _build_contextual_quick_replies(
 
 
 def _format_fallback_reply(context: PipelineContext) -> str:
+    if context.conversation_intent == "clarify":
+        cat_phrase = f" các mẫu {context.active_category_label.lower()}" if context.active_category_label else " sản phẩm"
+        topic = context.clarify_topic
+        if topic == "budget":
+            return f"Bạn muốn lọc{cat_phrase} trong tầm giá khoảng bao nhiêu để Selene chọn chuẩn nhất ạ?"
+        if topic == "measurement":
+            return "Dạ vâng ạ! Bạn nhắn giúp Selene **chiều cao, cân nặng** (hoặc số đo vòng eo/ngực/hông nếu tiện) để mình đối chiếu bảng size chọn size chuẩn nhất cho bạn nhé!"
+        if topic == "color":
+            return f"Bạn thích{cat_phrase} theo tông màu nào để Selene lọc giúp bạn ạ?"
+        if topic == "material":
+            return f"Bạn ưu tiên chất liệu nào cho{cat_phrase} để Selene lọc giúp bạn ạ?"
+        if topic == "style":
+            return f"Bạn muốn lọc{cat_phrase} theo phong cách nào ạ?"
+        if topic == "fit_length":
+            return f"Bạn thích phom dáng hay độ dài như thế nào cho{cat_phrase} ạ?"
+        if topic == "size_guide":
+            return (
+                "Dưới đây là bảng size tham khảo của Selene ạ:\n"
+                "- **Size 2**: Ngực 80–84 cm | Eo 64–68 cm | Hông 86–90 cm (40–49 kg)\n"
+                "- **Size 4**: Ngực 84–88 cm | Eo 68–72 cm | Hông 90–94 cm (50–59 kg)\n"
+                "- **Size 6**: Ngực 88–92 cm | Eo 72–76 cm | Hông 94–98 cm (60–69 kg)\n"
+                "- **Size 8**: Ngực 92–96 cm | Eo 76–80 cm | Hông 98–102 cm (70–79 kg)\n"
+                "- **Size 10**: Ngực 96–100 cm | Eo 80–84 cm | Hông 102–106 cm (80–90 kg)\n"
+                "Nếu bạn muốn chọn size chính xác, cứ nhắn chiều cao và cân nặng để Selene tư vấn nhé!"
+            )
+        if topic == "policy":
+            return (
+                "Về chính sách giao hàng, đổi trả hoặc hướng dẫn đặt hàng, bạn có thể nhắn trực tiếp thắc mắc cụ thể "
+                "(hoặc để lại số điện thoại để nhân viên Selene hỗ trợ chi tiết nhất cho bạn nhé!)."
+            )
+        return "Bạn cho Selene biết thêm tiêu chí hoặc câu hỏi cụ thể để mình hỗ trợ chuẩn xác nhất nhé!"
+
     if context.conversation_intent == "chitchat":
         lowered = (context.original_message or "").strip().casefold()
         if re.match(
@@ -588,13 +625,13 @@ def _format_order_handoff_reply(context: PipelineContext) -> str:
         products_label = ", ".join(f"**{name}**" for name in product_names)
         return (
             f"Dạ vâng ạ! Selene đã ghi nhận yêu cầu chốt đơn cho {products_label}. "
-            "Mình xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** để lên đơn ngay cho bạn nhé! ✨\n"
+            "Mình xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** để lên đơn ngay cho bạn nhé! ✨\n\n"
             "Trong lúc chờ nhân viên tiếp nhận, bạn có thể nhắn thêm **size/màu sắc** (nếu chưa chọn), "
             "**số điện thoại** và **địa chỉ nhận hàng** để được xử lý nhanh nhất ạ."
         )
     return (
         "Dạ vâng ạ! Selene đã ghi nhận yêu cầu chốt đơn của bạn. "
-        "Mình xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** để lên đơn ngay cho bạn nhé! ✨\n"
+        "Mình xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** để lên đơn ngay cho bạn nhé! ✨\n\n"
         "Trong lúc chờ nhân viên tiếp nhận, bạn có thể nhắn trước **tên/mã sản phẩm, size, màu sắc, "
         "số điện thoại** và **địa chỉ nhận hàng** để nhân viên hỗ trợ nhanh nhất ạ."
     )
@@ -635,6 +672,7 @@ class ResponseWorker(BaseWorker):
                     context.conversation_intent,
                     is_accessory_request=context.is_accessory_request,
                     has_active_product=has_active_product,
+                    clarify_topic=context.clarify_topic,
                 ),
                 len(context.retrieved_items),
                 ai_reply=context.reply,
@@ -680,6 +718,8 @@ class ResponseWorker(BaseWorker):
         user_payload_dict = {
             "question": context.original_message,
             "conversation_intent": context.conversation_intent,
+            "clarify_topic": context.clarify_topic or None,
+            "price_filter": context.price_filter,
             "active_category": context.active_category_label or None,
             "category_exhausted": context.category_exhausted,
             "excluded_products": context.excluded_product_names,
@@ -721,6 +761,24 @@ class ResponseWorker(BaseWorker):
                 "dựa trên đúng bối cảnh/dịp khách hỏi (ví dụ: đi biển, đi tiệc, khai trương, tôn da, độ nổi bật, sự thoải mái...).\n"
                 "- Kết luận nhẹ nhàng, rõ ràng nên chọn mẫu/màu nào phù hợp nhất và lý do.\n"
                 "- TUYỆT ĐỐI KHÔNG gợi ý thêm sản phẩm mới của cửa hàng."
+            )
+        elif context.conversation_intent == "clarify":
+            cat_note = (
+                f" (đang trong ngữ cảnh sản phẩm **{context.active_category_label}**)"
+                if context.active_category_label
+                else ""
+            )
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "CHẾ ĐỘ LÀM RÕ / HỖ TRỢ THÔNG TIN (QUAN TRỌNG):\n"
+                f"Khách hàng đang ở bước hỏi thông tin hoặc yêu cầu lọc chưa có giá trị cụ thể (`clarify_topic`: `{context.clarify_topic}`){cat_note}.\n"
+                "- **TUYỆT ĐỐI KHÔNG** gợi ý, liệt kê hay nhắc tên bất kỳ sản phẩm nào của cửa hàng.\n"
+                "- Hãy trả lời ngắn gọn, tự nhiên, đúng trọng tâm theo `clarify_topic`:\n"
+                "  * `budget`: hỏi khách muốn lọc trong tầm giá nào (kèm `<<QUICK_REPLIES>>[\"Dưới 500k\", \"500k - 1 triệu\", \"Trên 1 triệu\"]<</QUICK_REPLIES>>`).\n"
+                "  * `measurement`: mời khách nhắn chiều cao, cân nặng (hoặc số đo) để chọn size chuẩn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
+                "  * `color` / `material` / `style` / `fit_length`: hỏi lại tiêu chí tương ứng và đưa đúng 2–4 lựa chọn thuộc tiêu chí đó trong `<<QUICK_REPLIES>>`.\n"
+                "  * `size_guide`: trình bày rõ bảng size chuẩn của Selene và mời khách gửi số đo nếu cần tư vấn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
+                "  * `policy` / `general_advice`: trả lời ngắn gọn, hữu ích đúng câu hỏi chung (không bịa chính sách nếu không có trong ngữ cảnh), kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`."
             )
         elif context.conversation_intent == "chitchat":
             system_prompt = (
@@ -822,7 +880,7 @@ class ResponseWorker(BaseWorker):
                     context.reply = clean_reply
                     context.source = settings.llm_provider.lower()
                     # Đồng bộ danh sách products trả về với những sản phẩm AI thực sự nhắc tới trong câu trả lời
-                    if context.conversation_intent in ("compare", "chitchat") or context.is_accessory_request:
+                    if context.conversation_intent in ("compare", "chitchat", "clarify") or context.is_accessory_request:
                         context.retrieved_items = []
                     elif context.retrieved_items:
                         normalized_reply = _normalize_match_text(clean_reply)
@@ -855,6 +913,7 @@ class ResponseWorker(BaseWorker):
                                     context.conversation_intent,
                                     is_accessory_request=context.is_accessory_request,
                                     has_active_product=has_active_product,
+                                    clarify_topic=context.clarify_topic,
                                 ),
                                 len(context.retrieved_items),
                             ),
@@ -878,6 +937,7 @@ class ResponseWorker(BaseWorker):
                 context.conversation_intent,
                 is_accessory_request=context.is_accessory_request,
                 has_active_product=has_active_product,
+                clarify_topic=context.clarify_topic,
             ),
             len(context.retrieved_items),
             ai_reply=context.reply,

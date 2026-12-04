@@ -108,6 +108,27 @@ def _matches_category(hit: dict[str, Any], target_category: str) -> bool:
     return False
 
 
+def _matches_price_filter(hit: dict[str, Any], price_filter: dict[str, float] | None) -> bool:
+    """Check whether a Qdrant hit falls within the requested min/max VND price filter."""
+    if not price_filter:
+        return True
+    payload = hit.get("payload") or {}
+    raw_price = payload.get("discount_price") or payload.get("price") or payload.get("original_price")
+    if raw_price is None:
+        return False
+    try:
+        price_val = float(raw_price)
+    except (TypeError, ValueError):
+        return False
+    min_price = price_filter.get("min")
+    max_price = price_filter.get("max")
+    if min_price is not None and price_val < min_price:
+        return False
+    if max_price is not None and price_val > max_price:
+        return False
+    return True
+
+
 def _rrf_merge(
     ranked_lists: list[list[dict[str, Any]]],
     top_k: int,
@@ -326,6 +347,7 @@ class RetrievalWorker(BaseWorker):
         need_wider_pool = (
             context.conversation_intent == "alternative"
             or bool(context.active_category)
+            or bool(context.price_filter)
         )
         if need_wider_pool:
             per_query_limit = max(context.top_k * 4, 20)
@@ -395,21 +417,27 @@ class RetrievalWorker(BaseWorker):
                     h for h in fresh_hits if _matches_category(h, context.active_category)
                 ]
                 if same_cat_fresh:
-                    hits = same_cat_fresh[: context.top_k]
+                    hits = same_cat_fresh
                 else:
                     context.category_exhausted = True
                     hits = []
             else:
-                hits = (fresh_hits or rrf_hits)[: context.top_k]
+                hits = fresh_hits or rrf_hits
+            if context.price_filter:
+                hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
+            hits = hits[: context.top_k]
         else:
             context.active_product_ids = []
             if context.active_category:
                 same_cat_hits = [
                     h for h in rrf_hits if _matches_category(h, context.active_category)
                 ]
-                hits = (same_cat_hits or rrf_hits)[: context.top_k]
+                hits = same_cat_hits or rrf_hits
             else:
-                hits = rrf_hits[: context.top_k]
+                hits = rrf_hits
+            if context.price_filter:
+                hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
+            hits = hits[: context.top_k]
 
         items: list[RetrievedItem] = []
         for hit in hits:

@@ -13,7 +13,7 @@ from app.workers.base import BaseWorker
 logger = logging.getLogger(__name__)
 
 
-_VALID_INTENTS = {"compare", "followup", "alternative", "new_search", "chitchat", "order_handoff"}
+_VALID_INTENTS = {"compare", "followup", "alternative", "new_search", "chitchat", "order_handoff", "clarify"}
 _SKU_PATTERN = re.compile(r"\b[A-Z]{1,3}\d{3,6}\b")
 _BOLD_PRODUCT_PATTERN = re.compile(r"\*\*([^*]{4,90})\*\*")
 _LIST_PRODUCT_PATTERN = re.compile(
@@ -195,7 +195,10 @@ _COMPARE_HINT_PATTERN = re.compile(
 )
 
 _VAGUE_QUERY_PATTERN = re.compile(
-    r"(?:tư\s*vấn\s*(?:cho\s*mình|giúp\s*mình)?\s*(?:bộ\s*)?(?:đồ|trang\s*phục)?|hôm\s*nay\s*mặc\s*gì|shop\s*có\s*(?:đồ|mẫu)\s*gì|gợi\s*ý\s*(?:cho\s*mình|giúp\s*mình)?\s*(?:vài\s*mẫu|đồ)?)\s*$",
+    r"(?:tư\s*vấn\s*(?:(?:cho|giúp)\s*(?:mình|em|tôi)\s*)?(?:bộ\s*)?(?:đồ|trang\s*phục)?(?:\s*(?:cho|giúp)\s*(?:mình|em|tôi))?"
+    r"|hôm\s*nay\s*mặc\s*gì"
+    r"|shop\s*có\s*(?:đồ|mẫu)\s*gì"
+    r"|gợi\s*ý\s*(?:(?:cho|giúp)\s*(?:mình|em|tôi)\s*)?(?:vài\s*mẫu|đồ)?(?:\s*(?:cho|giúp)\s*(?:mình|em|tôi))?)\s*$",
     re.IGNORECASE,
 )
 
@@ -289,6 +292,199 @@ _ORDER_HANDOFF_PATTERN = re.compile(
     r")",
     re.IGNORECASE,
 )
+
+
+_EXPLICIT_SEARCH_INTENT_PATTERN = re.compile(
+    r"(?:\btìm\b|gợi\s*ý\s*(?:mẫu|đồ|vài|cho)|cho\s*xem|xem\s*(?:mẫu|thêm|thử)|có\s*bán|shop\s*có|còn\s*mẫu\s*nào|\bmua\b)",
+    re.IGNORECASE,
+)
+
+_BUDGET_FILTER_REQUEST_PATTERN = re.compile(
+    r"(?:lọc|chọn|xem)\s*(?:theo\s*)?(?:tầm\s*giá|mức\s*giá|khoảng\s*giá|giá\b|ngân\s*sách)"
+    r"|^theo\s+(?:tầm\s*giá|mức\s*giá|khoảng\s*giá|ngân\s*sách)[\s?!.]*$",
+    re.IGNORECASE,
+)
+_BUDGET_RELATIVE_PATTERN = re.compile(r"(?:rẻ|đắt|thấp|cao|tốt)\s*hơn", re.IGNORECASE)
+
+_MEASUREMENT_PREP_PATTERN = re.compile(
+    r"(?:để\s*(?:mình|em|tôi)\s*(?:gửi|nhắn|đo)|(?:mình|em|tôi)\s*gửi)\s*số\s*đo",
+    re.IGNORECASE,
+)
+_HAS_MEASUREMENT_VALUE_PATTERN = re.compile(r"(?:\d+\s*(?:kg|cm)|1m\d{1,2})", re.IGNORECASE)
+
+_COLOR_FILTER_REQUEST_PATTERN = re.compile(
+    r"(?:lọc|chọn)\s*(?:theo\s*)?(?:màu(?:\s*sắc)?|tông\s*màu)[\s?!.]*$",
+    re.IGNORECASE,
+)
+_MATERIAL_FILTER_REQUEST_PATTERN = re.compile(
+    r"(?:lọc|chọn)\s*(?:theo\s*)?(?:chất\s*liệu|chất\s*vải)[\s?!.]*$",
+    re.IGNORECASE,
+)
+_STYLE_FILTER_REQUEST_PATTERN = re.compile(
+    r"(?:lọc|chọn)\s*(?:theo\s*)?(?:phong\s*cách|gu\s*thời\s*trang)[\s?!.]*$",
+    re.IGNORECASE,
+)
+_FIT_LENGTH_FILTER_REQUEST_PATTERN = re.compile(
+    r"(?:lọc|chọn)\s*(?:theo\s*)?(?:phom\s*dáng|form\s*dáng|kiểu\s*dáng|độ\s*dài)[\s?!.]*$",
+    re.IGNORECASE,
+)
+
+_SIZE_GUIDE_PATTERN = re.compile(
+    r"(?:bảng\s*size|bảng\s*kích\s*thước|cách\s*(?:chọn|tính|xem)\s*size|hướng\s*dẫn\s*chọn\s*size|cách\s*đo\s*(?:số\s*đo|size))",
+    re.IGNORECASE,
+)
+_ACTIVE_ITEM_REF_PATTERN = re.compile(
+    r"(?:mẫu\s*này|sản\s*phẩm\s*này|bộ\s*này|cái\s*này|chiếc\s*này|váy\s*này|đầm\s*này|áo\s*này|quần\s*này)",
+    re.IGNORECASE,
+)
+_POLICY_INFO_PATTERN = re.compile(
+    r"(?:phí\s*ship|tiền\s*ship|ship\s*bao\s*nhiêu|giao\s*hàng\s*(?:mất|bao\s*lâu)|"
+    r"chính\s*sách\s*(?:đổi|trả|bảo\s*hành)|đổi\s*trả|đổi\s*size|bảo\s*hành|"
+    r"cách\s*(?:đặt\s*hàng|mua\s*hàng|thanh\s*toán)|phương\s*thức\s*thanh\s*toán|"
+    r"địa\s*chỉ\s*shop|cửa\s*hàng\s*ở\s*đâu|giờ\s*mở\s*cửa|mấy\s*giờ\s*(?:mở|đóng)\s*cửa)",
+    re.IGNORECASE,
+)
+_GENERAL_ADVICE_PATTERN = re.compile(
+    r"(?:cách\s*(?:giặt|bảo\s*quản|là|ủi)|bảo\s*quản\s*vải|"
+    r"(?:da\s*(?:ngăm|trắng|vàng|bánh\s*mật)|dáng\s*người|vai\s*rộng|bắp\s*tay\s*to|chân\s*ngắn)\s*(?:nên|hợp|mặc)|"
+    r"(?:nên\s*mặc|hợp|kiêng|tránh)\s*màu\s*(?:gì|nào))",
+    re.IGNORECASE,
+)
+
+_PRICE_TOKEN_RE = r"(\d+(?:[.,]\d{3})*(?:[.,]\d+)?)\s*(k|nghìn|ngàn|tr|triệu|đ|vnđ|vnd|đồng)?(?:\s*(\d))?"
+
+
+def _parse_vn_price_token(num_str: str, unit: str | None, decimal_tail: str | None = None) -> float | None:
+    raw = (num_str or "").strip()
+    if not raw:
+        return None
+    u = (unit or "").strip().lower()
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", raw):
+        base = float(raw.replace(".", "").replace(",", ""))
+    else:
+        base = float(raw.replace(",", "."))
+    if decimal_tail and u in ("tr", "triệu"):
+        base = base + float(f"0.{decimal_tail}")
+    if u in ("k", "nghìn", "ngàn"):
+        return base * 1000.0
+    if u in ("tr", "triệu"):
+        return base * 1_000_000.0
+    if u in ("đ", "vnđ", "vnd", "đồng"):
+        return base
+    if base >= 100_000:
+        return base
+    return None
+
+
+def _extract_price_filter(text: str) -> dict[str, float] | None:
+    """Extract numeric min/max price filter (VND) from a Vietnamese customer message."""
+    cleaned = " ".join((text or "").split())
+    if not cleaned:
+        return None
+
+    # 1. Khoảng giá: "500k - 1 triệu", "từ 500k đến 1tr", "500 - 800k"
+    range_match = re.search(
+        rf"(?:từ\s+)?{_PRICE_TOKEN_RE}\s*(?:-|–|~|đến|tới)\s*{_PRICE_TOKEN_RE}",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if range_match:
+        n1, u1, t1, n2, u2, t2 = range_match.groups()
+        p2 = _parse_vn_price_token(n2, u2, t2)
+        p1 = _parse_vn_price_token(n1, u1 or u2, t1)
+        if p1 is not None and p2 is not None:
+            low, high = (p1, p2) if p1 <= p2 else (p2, p1)
+            return {"min": low, "max": high}
+
+    # 2. Cận trên: "dưới 500k", "< 500k", "tối đa 1 triệu", "không quá 800k"
+    upper_match = re.search(
+        rf"(?:dưới|<|<=|tối\s*đa|không\s*quá|trở\s*xuống)\s*{_PRICE_TOKEN_RE}",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if upper_match:
+        val = _parse_vn_price_token(*upper_match.groups())
+        if val is not None:
+            return {"max": val}
+
+    # 3. Cận dưới: "trên 1 triệu", "> 1tr", "từ 1 triệu trở lên"
+    lower_match = re.search(
+        rf"(?:trên|>|>=|tối\s*thiểu|ít\s*nhất)\s*{_PRICE_TOKEN_RE}"
+        rf"|từ\s*{_PRICE_TOKEN_RE}\s*trở\s*lên",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if lower_match:
+        groups = lower_match.groups()
+        n, u, t = groups[:3] if groups[0] is not None else groups[3:]
+        val = _parse_vn_price_token(n, u, t)
+        if val is not None:
+            return {"min": val}
+
+    # 4. Khoảng xấp xỉ: "tầm 700k", "khoảng 1 triệu"
+    approx_match = re.search(
+        rf"(?:tầm|khoảng|cỡ)\s*(?:giá\s*)?{_PRICE_TOKEN_RE}",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if approx_match:
+        val = _parse_vn_price_token(*approx_match.groups())
+        if val is not None:
+            return {"min": round(val * 0.75, -3), "max": round(val * 1.25, -3)}
+
+    return None
+
+
+def _detect_clarify_or_info_request(cleaned: str, has_images: bool = False) -> str:
+    """Return a clarify topic key when the message should NOT trigger product retrieval."""
+    if not cleaned or has_images or _is_order_handoff_message(cleaned):
+        return ""
+
+    if (
+        _BUDGET_FILTER_REQUEST_PATTERN.search(cleaned)
+        and _extract_price_filter(cleaned) is None
+        and not _BUDGET_RELATIVE_PATTERN.search(cleaned)
+    ):
+        return "budget"
+
+    if (
+        _MEASUREMENT_PREP_PATTERN.search(cleaned)
+        and not _HAS_MEASUREMENT_VALUE_PATTERN.search(cleaned)
+        and not _EXPLICIT_SEARCH_INTENT_PATTERN.search(cleaned)
+    ):
+        return "measurement"
+
+    if _COLOR_FILTER_REQUEST_PATTERN.search(cleaned):
+        return "color"
+    if _MATERIAL_FILTER_REQUEST_PATTERN.search(cleaned):
+        return "material"
+    if _STYLE_FILTER_REQUEST_PATTERN.search(cleaned):
+        return "style"
+    if _FIT_LENGTH_FILTER_REQUEST_PATTERN.search(cleaned):
+        return "fit_length"
+
+    has_category = bool(extract_primary_category(cleaned)[0])
+    has_search_intent = bool(_EXPLICIT_SEARCH_INTENT_PATTERN.search(cleaned))
+
+    if (
+        _SIZE_GUIDE_PATTERN.search(cleaned)
+        and not has_category
+        and not has_search_intent
+        and not _ACTIVE_ITEM_REF_PATTERN.search(cleaned)
+    ):
+        return "size_guide"
+
+    if _POLICY_INFO_PATTERN.search(cleaned) and not has_category and not has_search_intent:
+        return "policy"
+
+    if (
+        _GENERAL_ADVICE_PATTERN.search(cleaned)
+        and not has_search_intent
+        and not _VAGUE_QUERY_PATTERN.search(cleaned)
+    ):
+        return "general_advice"
+
+    return ""
 
 
 def _is_order_handoff_message(cleaned: str) -> bool:
@@ -751,8 +947,8 @@ def _parse_rewrite_output(
                     if isinstance(raw_queries, list)
                     else []
                 )
-                return intent, is_vague, active_products, queries or (
-                    [] if intent in ("compare", "chitchat", "order_handoff") else [fallback_query]
+                return intent, (False if intent == "clarify" else is_vague), active_products, (
+                    [] if intent in ("compare", "chitchat", "order_handoff", "clarify") else (queries or [fallback_query])
                 )
         except json.JSONDecodeError:
             pass
@@ -786,6 +982,8 @@ class RewriteWorker(BaseWorker):
     async def run(self, context: PipelineContext) -> PipelineContext:
         cleaned = " ".join(context.original_message.split())
         context.explicit_override_traits = _extract_explicit_traits(cleaned)
+        context.clarify_topic = ""
+        context.price_filter = _extract_price_filter(cleaned)
         context.handoff_to_staff = False
         context.handoff_reason = None
         if not cleaned:
@@ -809,6 +1007,7 @@ class RewriteWorker(BaseWorker):
         msg_cat_key, msg_cat_label = extract_primary_category(cleaned)
         history_cat_key, history_cat_label = _extract_recent_category_from_history(context.history)
         is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned))
+        clarify_topic = _detect_clarify_or_info_request(cleaned, has_images=bool(context.images))
         is_accessory_clarification_reply = _is_answering_accessory_clarification(cleaned, context.history)
         is_accessory_hint = bool(_ACCESSORY_HINT_PATTERN.search(cleaned)) or is_accessory_clarification_reply
         context.is_accessory_request = is_accessory_hint
@@ -903,6 +1102,19 @@ class RewriteWorker(BaseWorker):
                 context.rewritten_query = ""
                 return context
 
+            # 1c. Yêu cầu lọc chưa có giá trị ("Lọc theo tầm giá"), bước chuẩn bị gửi số đo, hỏi bảng size / chính sách / kiến thức chung
+            if clarify_topic:
+                context.conversation_intent = "clarify"
+                context.clarify_topic = clarify_topic
+                context.active_category = msg_cat_key or history_cat_key
+                context.active_category_label = msg_cat_label or history_cat_label
+                context.active_product_names = fallback_active if clarify_topic == "measurement" else []
+                context.excluded_product_names = []
+                context.is_vague_query = False
+                context.rewritten_queries = []
+                context.rewritten_query = ""
+                return context
+
             # 2. Khách muốn xem mẫu khác / thay thế / chê mẫu vừa gợi ý
             if is_alternative_hint and (not msg_cat_key or msg_cat_key == history_cat_key):
                 resolved_key = msg_cat_key or history_cat_key
@@ -965,7 +1177,7 @@ class RewriteWorker(BaseWorker):
                 context.rewritten_query = ""
                 return context
 
-            # 4. Câu trả lời ngắn bổ sung tiêu chí cho loại đồ đang hỏi ở lượt trước (vd: "Đi làm / Công sở", "Tông tối", "Dáng dài")
+            # 4. Câu trả lời ngắn bổ sung tiêu chí cho loại đồ đang hỏi ở lượt trước (vd: "Đi làm / Công sở", "Tông tối", "Dáng dài", "500k - 1 triệu")
             if (
                 not msg_cat_key
                 and history_cat_key
@@ -979,10 +1191,18 @@ class RewriteWorker(BaseWorker):
                 context.active_product_names = []
                 context.excluded_product_names = []
                 context.is_vague_query = False
-                contextual_queries = [
+                contextual_queries: list[str] = []
+                if context.price_filter:
+                    prev_user_ctx = _extract_recent_user_modifiers(context.history, history_cat_key)
+                    if prev_user_ctx:
+                        if history_cat_label.casefold() in prev_user_ctx.casefold():
+                            contextual_queries.append(prev_user_ctx)
+                        else:
+                            contextual_queries.append(f"{history_cat_label} {prev_user_ctx}")
+                contextual_queries.extend([
                     f"{history_cat_label} {cleaned}",
                     f"{history_cat_label} nữ thiết kế",
-                ]
+                ])
                 context.rewritten_queries = _dedupe_preserve_order(contextual_queries, query_count)
                 context.rewritten_query = context.rewritten_queries[0]
                 return context
@@ -1118,6 +1338,22 @@ class RewriteWorker(BaseWorker):
             context.rewritten_query = (
                 context.rewritten_queries[0] if context.rewritten_queries else ""
             )
+            return context
+
+        if clarify_topic and intent not in ("chitchat", "compare", "order_handoff"):
+            intent = "clarify"
+
+        if intent == "clarify":
+            context.conversation_intent = "clarify"
+            context.clarify_topic = clarify_topic or "general_advice"
+            context.active_category = msg_cat_key or history_cat_key
+            context.active_category_label = msg_cat_label or history_cat_label
+            context.is_vague_query = False
+            context.active_product_names = fallback_active if context.clarify_topic == "measurement" else []
+            context.excluded_product_names = []
+            context.category_exhausted = False
+            context.rewritten_queries = []
+            context.rewritten_query = ""
             return context
 
         if intent in ("compare", "chitchat"):

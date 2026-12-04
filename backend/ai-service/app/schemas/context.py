@@ -62,6 +62,8 @@ class PipelineContext(BaseModel):
     explicit_override_traits: dict[str, list[str]] = Field(default_factory=dict)
     quick_replies: list[str] = Field(default_factory=list)
     conversation_intent: str = "new_search"
+    clarify_topic: str = ""
+    price_filter: dict[str, float] | None = None
     active_category: str = ""
     active_category_label: str = ""
     active_product_names: list[str] = Field(default_factory=list)

@@ -421,6 +421,27 @@ function parseBotProductMessage(text, products) {
   };
 }
 
+const IMAGE_ATTACHMENT_EXTS = new Set([
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "gif",
+  "svg",
+  "bmp",
+  "heic",
+  "avif",
+]);
+
+function isImageAttachment(att) {
+  if (!att?.file_url) return false;
+  const attType = String(att.file_type || "").toLowerCase();
+  if (attType.startsWith("image/")) return true;
+  const rawName = String(att.file_name || att.file_url || "");
+  const ext = rawName.split(".").pop()?.split("?")[0]?.toLowerCase() || "";
+  return IMAGE_ATTACHMENT_EXTS.has(ext);
+}
+
 // Trích xuất thông tin media từ tin nhắn (ảnh, video, file, audio, danh sách attachments)
 function resolveMedia(message) {
   let fileUrl = message.file_url || null;
@@ -1403,9 +1424,9 @@ function Chatbot() {
         const botData = aiRes?.data || aiRes || {};
         const botProducts = Array.isArray(botData.products) ? botData.products : [];
         if (botData.handoff_to_staff) {
-          const guestHandoffText = botData.reply
-            ? `${botData.reply}\n\nBạn vui lòng đăng nhập tài khoản để nhân viên Selene kết nối trực tiếp và lên đơn nhanh nhất nhé!`
-            : "Dạ vâng ạ! Để nhân viên Selene kết nối trực tiếp và hỗ trợ lên đơn nhanh nhất cho bạn, bạn vui lòng đăng nhập tài khoản nhé! ✨";
+          const guestHandoffText =
+            botData.reply ||
+            "Dạ vâng ạ! Để nhân viên Selene kết nối trực tiếp và hỗ trợ lên đơn nhanh nhất cho bạn, bạn vui lòng đăng nhập tài khoản nhé! ✨";
           setMessages((prev) => [
             ...prev,
             {
@@ -1903,6 +1924,23 @@ function Chatbot() {
               const isSingleImage = Boolean(
                 fileUrl && messageType === "image" && (!attachmentsList || attachmentsList.length <= 1)
               );
+              const multiImageAttachments =
+                attachmentsList && attachmentsList.length > 1
+                  ? attachmentsList.filter(isImageAttachment)
+                  : [];
+              const nonImageAttachments =
+                attachmentsList && attachmentsList.length > 1
+                  ? attachmentsList.filter((att) => !isImageAttachment(att))
+                  : [];
+              const externalImages = isSingleImage
+                ? [{ file_url: fileUrl, file_name: fileName || "Hình ảnh đính kèm" }]
+                : multiImageAttachments;
+              const isPureExternalImages =
+                isSingleImage ||
+                (attachmentsList &&
+                  attachmentsList.length > 1 &&
+                  externalImages.length > 0 &&
+                  nonImageAttachments.length === 0);
               const hasProducts = !isCustomer && Array.isArray(msg.products) && msg.products.length > 0;
               const productCount = hasProducts ? msg.products.length : 0;
               const hasExplicitQuickReplies = Array.isArray(msg.quick_replies);
@@ -1919,9 +1957,10 @@ function Chatbot() {
                 ? parseBotProductMessage(textContent, msg.products)
                 : null;
               const displayText = parsedProductMsg ? parsedProductMsg.introText : textContent;
+              const externalCaption = isPureExternalImages ? displayCaption : displayText;
               const showBubbleBody =
-                !isSingleImage ||
-                Boolean(displayText) ||
+                !isPureExternalImages ||
+                Boolean(externalCaption) ||
                 Boolean(msg.reply_to) ||
                 Boolean(isStaff);
 
@@ -1957,22 +1996,48 @@ function Chatbot() {
                       />
                     )}
 
-                    {/* Ảnh đơn hiển thị bên ngoài khung viền bong bóng, nằm phía trên tin nhắn */}
-                    {isSingleImage && (
+                    {/* Ảnh đính kèm (1 ảnh hoặc nhiều ảnh) hiển thị bên ngoài khung viền bong bóng, nằm phía trên tin nhắn */}
+                    {externalImages.length === 1 && (
                       <div className="chatbot-external-media">
                         <a
-                          href={fileUrl}
+                          href={externalImages[0].file_url}
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Bấm để xem ảnh đầy đủ"
                         >
                           <img
-                            src={fileUrl}
-                            alt={fileName || "Hình ảnh đính kèm"}
+                            src={externalImages[0].file_url}
+                            alt={externalImages[0].file_name || "Hình ảnh đính kèm"}
                             className="chatbot-external-img"
                             decoding="async"
                           />
                         </a>
+                      </div>
+                    )}
+                    {externalImages.length > 1 && (
+                      <div
+                        className={`chatbot-external-media-grid${
+                          externalImages.length === 2 ? " count-2" : ""
+                        }`}
+                      >
+                        {externalImages.map((att, idx) => (
+                          <div key={att.attachment_id || idx} className="chatbot-external-media-item">
+                            <a
+                              href={att.file_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Xem ảnh: ${att.file_name || "đính kèm"}`}
+                            >
+                              <img
+                                src={att.file_url}
+                                alt={att.file_name || "Hình ảnh đính kèm"}
+                                className="chatbot-external-grid-img"
+                                decoding="async"
+                                loading="lazy"
+                              />
+                            </a>
+                          </div>
+                        ))}
                       </div>
                     )}
 
@@ -2031,8 +2096,8 @@ function Chatbot() {
                       </span>
                     )}
 
-                    {/* Hiển thị nhiều attachments nếu tin nhắn có từ 2 tệp đính kèm trở lên */}
-                    {attachmentsList && attachmentsList.length > 1 ? (
+                    {/* Hiển thị các tệp tin không phải ảnh khi tin nhắn có từ 2 tệp đính kèm trở lên (ảnh đã tách lên trên bong bóng) */}
+                    {attachmentsList && attachmentsList.length > 1 && nonImageAttachments.length > 0 ? (
                       <div className="chatbot-multi-attachments">
                         <div
                           style={{
@@ -2044,53 +2109,17 @@ function Chatbot() {
                             marginBottom: "4px",
                           }}
                         >
-                          {attachmentsList.map((att, idx) => {
+                          {nonImageAttachments.map((att, idx) => {
                             const attUrl = att.file_url;
                             const attName = att.file_name || "file";
                             const attType = (att.file_type || "").toLowerCase();
                             const ext = (attName.split(".").pop() || "").toLowerCase();
-                            const isImg =
-                              attType.startsWith("image/") ||
-                              ["jpg", "jpeg", "png", "webp", "gif", "svg", "bmp", "heic", "avif"].includes(ext);
                             const isVid =
                               attType.startsWith("video/") ||
                               ["mp4", "mov", "webm", "mkv", "avi"].includes(ext);
                             const isAud =
                               attType.startsWith("audio/") ||
                               ["mp3", "wav", "ogg", "m4a"].includes(ext);
-
-                            if (isImg) {
-                              return (
-                                <a
-                                  key={att.attachment_id || idx}
-                                  href={attUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title={`Xem ảnh: ${attName}`}
-                                  style={{
-                                    borderRadius: "8px",
-                                    overflow: "hidden",
-                                    border: "1px solid rgba(0,0,0,0.08)",
-                                    display: "inline-block",
-                                    flex: attachmentsList.length === 2 ? "1 1 calc(50% - 6px)" : "1 1 calc(33.3% - 6px)",
-                                    maxWidth: "150px",
-                                    minWidth: "85px",
-                                  }}
-                                >
-                                  <img
-                                    src={attUrl}
-                                    alt={attName}
-                                    style={{
-                                      width: "100%",
-                                      height: "90px",
-                                      objectFit: "cover",
-                                      display: "block",
-                                    }}
-                                    loading="lazy"
-                                  />
-                                </a>
-                              );
-                            }
 
                             if (isVid) {
                               return (
@@ -2128,9 +2157,9 @@ function Chatbot() {
                       </div>
                     ) : (
                       <>
-                        {/* 1. Ảnh đơn đã tách ra ngoài bong bóng ở phía trên; nếu có caption thì hiện chữ trong bong bóng */}
-                        {isSingleImage && displayText && (
-                          <div className="bubble-content">{renderFormattedText(displayText)}</div>
+                        {/* 1. Ảnh đơn hoặc nhiều ảnh đã tách ra ngoài bong bóng ở phía trên; nếu có caption thì hiện chữ trong bong bóng */}
+                        {isPureExternalImages && externalCaption && (
+                          <div className="bubble-content">{renderFormattedText(externalCaption)}</div>
                         )}
 
                         {/* 2. Tin nhắn video */}
@@ -2200,23 +2229,27 @@ function Chatbot() {
                     )}
 
                     {msg.requiresLogin && (
-                      <div style={{ marginTop: "8px" }}>
+                      <div
+                        style={{
+                          marginTop: "10px",
+                          fontSize: "13px",
+                          textAlign: "center",
+                          fontStyle: "italic",
+                          color: "#7a7a7a",
+                        }}
+                      >
                         <Link
                           to="/tai-khoan/dang-nhap"
                           style={{
-                            display: "inline-block",
-                            border: "1px solid #9b2c3b",
-                            backgroundColor: "#9b2c3b",
-                            color: "#fff",
-                            borderRadius: "999px",
-                            padding: "5px 14px",
-                            fontSize: "12px",
-                            fontWeight: 500,
-                            textDecoration: "none",
+                            color: "#9b2c3b",
+                            fontWeight: 600,
+                            textDecoration: "underline",
+                            textUnderlineOffset: "3px",
                           }}
                         >
-                          Đăng nhập để kết nối nhân viên
-                        </Link>
+                          Đăng nhập
+                        </Link>{" "}
+                        để kết nối với nhân viên CSKH
                       </div>
                     )}
 

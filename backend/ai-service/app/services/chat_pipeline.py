@@ -116,8 +116,14 @@ class ChatPipeline:
         context = await self.rewrite_worker.run(context)
         should_retrieve = (
             not context.handoff_to_staff
-            and context.conversation_intent not in ("compare", "chitchat", "order_handoff")
+            and context.conversation_intent not in ("compare", "chitchat", "order_handoff", "clarify")
             and not (context.is_accessory_request and not context.active_product_names)
+            and not (
+                context.is_vague_query
+                and context.user_preferences.confidence_level in ("empty", "low")
+                and not context.active_category
+                and not context.images
+            )
         )
         if should_retrieve:
             context = await self.retrieval_worker.run(context)
