@@ -298,7 +298,7 @@ export const handleCancelOrder = async (req, res) => {
       data: updatedOrder,
     });
   } catch (error) {
-    res.status(400).json({
+    res.status(error.status || 500).json({
       success: false,
       message: error.message,
     });

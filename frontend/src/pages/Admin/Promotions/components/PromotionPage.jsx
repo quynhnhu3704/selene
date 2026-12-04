@@ -516,7 +516,7 @@ export default function PromotionPage({ create = false }) {
   return (
     <>
       <Helmet>
-        <title>{title} | Selene</title>
+        <title>{`${title} | Selene`}</title>
       </Helmet>
 
 
@@ -563,11 +563,10 @@ export default function PromotionPage({ create = false }) {
               {/* KHỐI 1: THÔNG TIN CƠ BẢN */}
               <div className="edit-section">
                 <div className="edit-section-title">
-                  <i className="bi bi-ticket-perforated-fill" />
                   <span>Thông tin cơ bản</span>
                 </div>
 
-                <div className="row g-3">
+                <div className="row g-3 gx-4">
                   <div className="col-12 col-md-6">
                     <label className="form-label">
                       Mã khuyến mãi <span className="text-danger">*</span>
@@ -642,13 +641,12 @@ export default function PromotionPage({ create = false }) {
               {/* KHỐI 2: CHIẾT KHẤU & ĐIỀU KIỆN */}
               <div className="edit-section">
                 <div className="edit-section-title">
-                  <i className="bi bi-cash-coin" />
                   <span>
                     Mức giảm & Điều kiện áp dụng
                   </span>
                 </div>
 
-                <div className="row g-3">
+                <div className="row g-3 gx-4">
                   <div className="col-12 col-md-4">
                     <label className="form-label">Loại giảm giá</label>
                     <AdminSelect
@@ -829,13 +827,12 @@ export default function PromotionPage({ create = false }) {
               {/* KHỐI 3: THỜI GIAN & LƯỢT DÙNG */}
               <div className="edit-section">
                 <div className="edit-section-title">
-                  <i className="bi bi-calendar-event" />
                   <span>
                     Thời gian hiệu lực & Lượt phát hành
                   </span>
                 </div>
 
-                <div className="row g-3">
+                <div className="row g-3 gx-4">
                   <div className="col-12 col-md-6">
                     <label className="form-label">
                       Ngày bắt đầu <span className="text-danger">*</span>
@@ -907,7 +904,6 @@ export default function PromotionPage({ create = false }) {
               <div className="edit-section">
                 <div className="edit-section-title justify-content-between flex-wrap">
                   <div className="d-flex align-items-center gap-2">
-                    <i className="bi bi-box-seam" />
                     <span>Sản phẩm áp dụng</span>
                   </div>
                   {form.scope_type === "specific" && selectedProducts.length > 0 && (
@@ -1127,7 +1123,6 @@ export default function PromotionPage({ create = false }) {
               <div className="edit-section">
                 <div className="edit-section-title justify-content-between flex-wrap">
                   <div className="d-flex align-items-center gap-2">
-                    <i className="bi bi-eye" />
                     <span>Xem trước khuyến mãi</span>
                   </div>
                   <span className="badge bg-secondary-subtle text-secondary small">

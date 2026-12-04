@@ -171,8 +171,8 @@ export default function ProfileForm({
                       } else setAvatar(file);
                     }}
                   />
-                  <div className="adm-sub mt-3">
-                    Tối đa 5 MB. Tải lên ảnh mới để thay thế ảnh hiện tại.
+                  <div className="adm-sub mt-3 mb-0 py-0" style={{ color: "#871b1b" }}>
+                    (*) Tối đa 5 MB. Tải lên ảnh mới để thay thế ảnh hiện tại.
                   </div>
                 </>
               )}

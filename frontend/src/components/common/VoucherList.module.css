@@ -46,7 +46,11 @@
 .button:hover:not(:disabled) { background: #fde9ec; border-color: #bd333e; }
 .button:focus-visible { outline: 2px solid #bd333e; outline-offset: 3px; }
 .button:disabled { cursor: default; opacity: .55; }
-.selected .button { background: #a12732; border-color: #a12732; color: #fff; opacity: 1; }
+.selected .button { gap: calc(3px + .25em); background: #871b1b; border-color: transparent; color: #fff; opacity: 1; transition: background .18s; }
+.selected .button:hover:not(:disabled) { background: #6d1515; border-color: transparent; color: #fff; }
+@media (prefers-reduced-motion: reduce) {
+  .selected .button { transition: none; }
+}
 @media (max-width: 575px) {
   .card { gap: 9px; padding-right: 9px; }
   .stub { flex-basis: 72px; }
@@ -55,3 +59,7 @@
   .button { min-height: 36px; }
 }
 
+
+.selectButton { display: inline-grid; gap: 0; }
+.buttonSizer, .buttonLabel { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: calc(3px + .25em); white-space: nowrap; }
+.buttonSizer { visibility: hidden; pointer-events: none; }

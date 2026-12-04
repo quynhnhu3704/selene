@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { permissionPolicy } from "../../shared/permission-policy.mjs";
 import { resolveAccountAccess, resolveRemoteAccess } from "../../shared/access.mjs";
 process.env.JWT_ACCESS_SECRET ||= "test";
 process.env.JWT_REFRESH_SECRET ||= "test";
@@ -80,4 +82,40 @@ test("permission metadata rejects invalid fields and renaming integrated codes",
     await assert.rejects(service.createNewPermission(body), e => e.status === 400);
   }
   await assert.rejects(service.updatePermission("p", {name:"product:renamed"}), e => e.status === 400);
+});
+
+test("unsupported permissions cannot be created, renamed or reactivated", async t => {
+  const create = t.mock.method(PermissionModel, "createPermission", async () => {});
+  const update = t.mock.method(PermissionModel, "updatePermission", async () => {});
+  const toggle = t.mock.method(PermissionModel, "updatePermissionStatus", async () => {});
+  t.mock.method(PermissionModel, "getPermissionById", async () => ({ name: "review:delete", status: "inactive" }));
+  await assert.rejects(service.createNewPermission({ name: "review:delete" }), e => e.status === 400);
+  await assert.rejects(service.updatePermission("p", { name: "fiction:create" }), e => e.status === 400);
+  await assert.rejects(service.updatePermission("p", { status: "active" }), e => e.status === 400);
+  await assert.rejects(service.togglePermissionStatus("p"), e => e.status === 400);
+  assert.equal(create.mock.callCount() + update.mock.callCount() + toggle.mock.callCount(), 0);
+});
+
+test("implemented permission can be created with a normalized code", async t => {
+  t.mock.method(PermissionModel, "getPermissionByName", async () => null);
+  t.mock.method(PermissionModel, "createPermission", async data => data);
+  const result = await service.createNewPermission({ name: " PRODUCT:VIEW " });
+  assert.equal(result.name, "product:view");
+  assert.equal(result.status, "active");
+});
+
+test("permission catalog matches the guards implemented by backend APIs", async () => {
+  const files = [
+    "../src/routes/auth.routes.js",
+    "../../product-service/src/routes/product.routes.js",
+    "../../order-service/src/routes/order.routes.js",
+    "../../chat-service/src/routes/chat.routes.js",
+    "../../chat-service/src/services/message.service.js",
+  ];
+  const sources = await Promise.all(files.map(file => readFile(new URL(file, import.meta.url), "utf8")));
+  const guarded = new Set(sources.flatMap(source => [...source.matchAll(/(?:verifyPermission\(|requirePermission\(user,\s*)"([a-z]+:[a-z]+)"/g)].map(match => match[1])));
+  const policy = await readFile(new URL("../../shared/permission-policy.mjs", import.meta.url), "utf8");
+  const advertised = new Set([...policy.matchAll(/"([a-z]+:[a-z]+)"/g)].map(match => match[1]));
+  assert.deepEqual([...advertised].sort(), [...guarded].sort());
+  for (const name of guarded) assert.equal(permissionPolicy(name).enforced, true, name);
 });

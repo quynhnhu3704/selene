@@ -67,9 +67,9 @@
 .conditions { margin: 0 0 12px; color: #50565b; font-size: clamp(10px, 3.6cqi, 12px); line-height: 1.6; }
 .actions { margin-top: auto; padding-top: 9px; border-top: 1px solid #f8e5e7; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .code { padding: 5px 12px; border-radius: 9px; background: #fde9ec; color: #151515; font: 700 14px / 1.4 monospace; overflow-wrap: anywhere; }
-.copy { flex-shrink: 0; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #bd333e; font-size: 16px; cursor: pointer; }
+.copy { flex-shrink: 0; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #871b1b; font-size: 16px; cursor: pointer; }
 .copy:hover { background: #fde9ec; }
-.copy:focus-visible { outline: 2px solid #bd333e; outline-offset: 2px; }
+.copy:focus-visible { outline: 2px solid #871b1b; outline-offset: 2px; }
 
 @media (max-width: 1199px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }

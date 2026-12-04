@@ -418,7 +418,7 @@ export default function Header() {
                   aria-busy={!!loading}
                 >
                   {loading ? (
-                    <div className="rb-search-state">
+                    <div className="rb-search-state rb-search-loading">
                       <Loading text="Đang tìm sản phẩm..." />
                     </div>
                   ) : searchResult.error ? (

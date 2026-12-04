@@ -260,7 +260,7 @@ export default function Checkout() {
 
               <div className="row">
                 <div className="col-md-6">
-                  <label htmlFor="checkout-name" className="checkout-label">Họ và tên</label>
+                  <label htmlFor="checkout-name" className="checkout-label">Họ và tên<span className="text-danger ms-1">*</span></label>
 
                   <input
                     id="checkout-name"
@@ -285,7 +285,7 @@ export default function Checkout() {
                 </div>
 
                 <div className="col-md-6">
-                  <label htmlFor="checkout-phone" className="checkout-label">Số điện thoại</label>
+                  <label htmlFor="checkout-phone" className="checkout-label">Số điện thoại<span className="text-danger ms-1">*</span></label>
 
                   <input
                     id="checkout-phone"
@@ -393,13 +393,6 @@ export default function Checkout() {
                 </span>
               </label>
 
-              {paymentMethod === "bank" && (
-                <div className="checkout-payment-hint">
-                  Sau khi tạo đơn, hệ thống sẽ hiển thị tên chủ tài khoản, số
-                  tài khoản và ngân hàng để bạn chuyển khoản.
-                </div>
-              )}
-
               {/* SEPAY QR */}
               <label className="checkout-payment-option">
                 <input
@@ -417,12 +410,6 @@ export default function Checkout() {
                 </span>
               </label>
 
-              {paymentMethod === "sepay" && (
-                <div className="checkout-payment-hint">
-                  Quét mã QR sau khi đặt hàng. Thanh toán sẽ được xác nhận
-                  tự động khi giao dịch thành công.
-                </div>
-              )}
             </div>
           </div>
 
@@ -511,7 +498,7 @@ export default function Checkout() {
               </div>
 
               <button
-                className="checkout-btn"
+                className="checkout-btn shop-action-btn"
                 type="button"
                 onClick={handlePlaceOrder}
                 disabled={submitting || checkingVoucher}
@@ -519,13 +506,16 @@ export default function Checkout() {
                 {submitting ? (
                   <>
                     <span
-                      className="spinner-border spinner-border-sm me-2"
+                      className="spinner-border spinner-border-sm"
                       aria-hidden="true"
                     />
                     Đang tạo đơn...
                   </>
                 ) : (
-                  "Đặt hàng"
+                  <>
+                    <i className="bi bi-check2-circle" aria-hidden="true" />
+                    Đặt hàng
+                  </>
                 )}
               </button>
             </div>
@@ -533,7 +523,7 @@ export default function Checkout() {
         </div>
         <div className="mt-4">
           <Link className="checkout-back-link d-inline-flex align-items-center gap-2 form-link-sm" to="/gio-hang">
-            <i className="bi bi-arrow-left" aria-hidden="true" /> Giỏ hàng
+            <i className="bi bi-arrow-left" aria-hidden="true" /> Quay lại giỏ hàng
           </Link>
         </div>
       </div>

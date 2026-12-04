@@ -9,7 +9,6 @@ import { CartContext } from "../../context/CartContext";
 import { Helmet } from "react-helmet-async";
 import Breadcrumb from "../../components/layout/Breadcrumb";
 import Swal from "sweetalert2";
-import { getColorImage } from "../ProductDetail/constants";
 import "./cart.css";
 
 /* ── helpers ── */
@@ -152,13 +151,13 @@ export default function Cart() {
 
   const handleDelete = async (id) => {
     const res = await Swal.fire({
-      title: "Xoá sản phẩm?",
-      text: "Sản phẩm sẽ bị xoá khỏi giỏ hàng.",
-      icon: "question",
+      title: "Xoá sản phẩm",
+      text: "Xoá sản phẩm này khỏi giỏ hàng?",
       showCancelButton: true,
       confirmButtonText: "Xoá",
       cancelButtonText: "Huỷ",
       reverseButtons: true,
+      focusCancel: true,
       buttonsStyling: false,
       customClass: {
         popup: "se-swal-popup",
@@ -182,11 +181,11 @@ export default function Cart() {
     const res = await Swal.fire({
       title: `Xoá tất cả ${cartItems.length} sản phẩm?`,
       text: "Toàn bộ sản phẩm sẽ bị xoá khỏi giỏ hàng.",
-      icon: "question",
       showCancelButton: true,
       confirmButtonText: "Xoá tất cả",
       cancelButtonText: "Huỷ",
       reverseButtons: true,
+      focusCancel: true,
       buttonsStyling: false,
       customClass: {
         popup: "se-swal-popup",
@@ -346,18 +345,13 @@ export default function Cart() {
                           </div>
                           <div className="cart-item-options">
                             {item.product.color && (
-                              <span className="cart-item-option cart-item-color">
-                                <span className="cart-color-swatch" title={item.product.color}>
-                                  <img src={getColorImage(item.product.color)} alt={item.product.color} />
-                                </span>
+                              <span className="cart-item-option">
+                                {item.product.color}
                               </span>
                             )}
-
                             {item.product.size && (
-                              <span className="cart-item-option cart-item-size">
-                                <span className="cart-size-value">
-                                  {item.product.size}
-                                </span>
+                              <span className="cart-item-option">
+                                {item.product.size}
                               </span>
                             )}
                           </div>
@@ -546,8 +540,8 @@ export default function Cart() {
                       });
                     }}
                   >
-                    <i className="bi bi-bag-check" />
                     Thanh toán ngay
+                    <i className="bi bi-arrow-right" aria-hidden="true" />
                   </button>
 
                   <p className="cart-secure">

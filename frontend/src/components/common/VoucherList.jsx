@@ -58,13 +58,24 @@ export default function VoucherList({
                 <span className={styles.code}>{voucher.code}</span>
                 <button
                   type="button"
-                  className={`${styles.button} ${buttonClassName}`}
-                  disabled={disabled || selected}
+                  className={`${styles.button} ${selectedCode !== undefined ? styles.selectButton : ""} ${buttonClassName}`}
+                  disabled={disabled}
                   onClick={() => onSelect(voucher)}
                   aria-label={`${actionLabel} ${voucher.code}`}
                   aria-pressed={selectedCode === undefined ? undefined : selected}
                 >
-                  {iconOnly ? <i className="bi bi-copy" aria-hidden="true" /> : <>{selected && <i className="bi bi-check2" aria-hidden="true" />} {actionLabel}</>}
+                  {selectedCode !== undefined ? (
+                    <>
+                      <span className={styles.buttonSizer} aria-hidden="true">
+                        <i className="bi bi-check2-all" />
+                        Đã chọn
+                      </span>
+                      <span className={styles.buttonLabel}>
+                        {selected && <i className="bi bi-check2-all" aria-hidden="true" />}
+                        {actionLabel}
+                      </span>
+                    </>
+                  ) : iconOnly ? <i className="bi bi-copy" aria-hidden="true" /> : actionLabel}
                 </button>
               </div>
             </div>

@@ -107,6 +107,7 @@ export const createNewPermission = async (body) => {
 
   // Chuẩn hóa tên quyền (ví dụ: biến thành chữ thường, xóa khoảng trắng thừa)
   const formatName = name.trim().toLowerCase();
+  requireImplementedPermission(formatName);
 
   // 2. Kiểm tra trùng lặp tên quyền
   const existingPermission =
@@ -146,6 +147,10 @@ export const updatePermission = async (permissionId, body) => {
     await PermissionModel.getPermissionById(permissionId);
   if (!currentPermission) {
     throw { status: 404, message: "Không tìm thấy quyền hạn cần cập nhật!" };
+  }
+
+  if (name !== undefined || status === "active") {
+    requireImplementedPermission(name?.trim().toLowerCase() || currentPermission.name);
   }
 
   if (status === "inactive" && permissionPolicy(currentPermission.name).owner_only) {
@@ -213,6 +218,7 @@ export const togglePermissionStatus = async (permissionId) => {
   // 2. Chuyển đổi trạng thái (active <-> inactive)
   const currentStatus = permission.status || "active";
   const newStatus = currentStatus === "active" ? "inactive" : "active";
+  if (newStatus === "active") requireImplementedPermission(permission.name);
 
   // 3. Tiến hành gọi Model cập nhật database
   const updatedPermission = await PermissionModel.updatePermissionStatus(
@@ -222,6 +228,12 @@ export const togglePermissionStatus = async (permissionId) => {
 
   return updatedPermission;
 };
+
+function requireImplementedPermission(name) {
+  if (!permissionPolicy(name).enforced) {
+    throw { status: 400, message: "Chỉ được thêm hoặc kích hoạt quyền đã có API thực thi!" };
+  }
+}
 
 function validatePermissionBody(body, partial = false) {
   if (!body || typeof body !== "object" || Array.isArray(body) ||

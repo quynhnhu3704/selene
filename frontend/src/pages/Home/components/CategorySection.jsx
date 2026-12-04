@@ -7,7 +7,7 @@ import defaultImage from "../../../assets/images/default-product.png";
 export default function CategorySection({ categories = [], loading = false }) {
   const allCategories = categories.flatMap(function flatten(category) {
     return [category, ...(category.children || []).flatMap(flatten)];
-  });
+  }).reverse();
   const sliderRef = useRef(null);
 
   const [canScrollPrev, setCanScrollPrev] = useState(false);

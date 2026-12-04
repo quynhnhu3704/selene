@@ -189,14 +189,23 @@ export const OrderModel = {
 
   // Lấy danh sách đơn hàng theo accountId
   findByAccountId: async (accountId) => {
-    const { data, error } = await supabase
-      .from("orders")
-      .select("*, order_items(*)")
-      .eq("account_id", accountId)
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-    return data;
+    const orders = [];
+    let from = 0;
+    while (true) {
+      const { data, error, count } = await supabase
+        .from("orders")
+        .select("*, order_items(*)", { count: "exact" })
+        .eq("account_id", accountId)
+        .order("created_at", { ascending: false })
+        .order("order_id", { ascending: false })
+        .range(from, from + 499);
+      if (error) throw error;
+      if (!data?.length) break;
+      orders.push(...data);
+      from += data.length;
+      if (count != null && from >= count) break;
+    }
+    return orders;
   },
 
   // Cập nhật tất cả các đơn hàng đang ở trạng thái pending sang confirmed (kèm theo updated_at)
@@ -235,8 +244,8 @@ export const OrderModel = {
   },
 
   // Hủy đơn hàng của khách hàng (status = "cancelled")
-  cancelOrder: async (orderId, accountId) => {
-    const { data, error } = await supabase
+  cancelOrder: async (orderId, accountId, updatedAt) => {
+    let query = supabase
       .from("orders")
       .update({
         status: "cancelled",
@@ -244,8 +253,10 @@ export const OrderModel = {
       })
       .eq("order_id", orderId)
       .eq("account_id", accountId)
-      .select()
-      .maybeSingle();
+      .eq("payment_method", "cod")
+      .eq("status", "pending");
+    query = updatedAt ? query.eq("updated_at", updatedAt) : query.is("updated_at", null);
+    const { data, error } = await query.select().maybeSingle();
 
     if (error) throw error;
     return data;

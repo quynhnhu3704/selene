@@ -45,7 +45,7 @@ export const ACTION_LABELS = {
 export const permissionLabel = (permission) => {
   const [group, action] = permission.name.split(":");
   return (
-    permission.description ||
+    permission.description?.replace(/\s*\(chỉ chủ cửa hàng\)/gi, "").trim() ||
     (ACTION_LABELS[action] && GROUP_LABELS[group]
       ? `${ACTION_LABELS[action]} ${GROUP_LABELS[group].toLowerCase()}`
       : permission.name)

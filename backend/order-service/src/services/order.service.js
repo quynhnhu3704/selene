@@ -892,49 +892,57 @@ export const cancelOrder = async (accountId, orderId) => {
     const order = await OrderModel.findByIdAndAccountId(orderId, accountId);
 
     if (!order) {
-      throw new Error("Không tìm thấy đơn hàng!");
+      throw Object.assign(new Error("Không tìm thấy đơn hàng!"), { status: 404 });
     }
 
     const paymentMethod = String(order.payment_method || "").toLowerCase();
 
     if (paymentMethod === "bank" || paymentMethod === "sepay") {
-      throw new Error(
+      throw Object.assign(new Error(
         "Đơn hàng thanh toán qua Ngân hàng hoặc SePay không được phép hủy!",
-      );
+      ), { status: 400 });
     }
 
     if (paymentMethod !== "cod") {
-      throw new Error("Phương thức thanh toán này không hỗ trợ hủy đơn hàng!");
+      throw Object.assign(new Error("Phương thức thanh toán này không hỗ trợ hủy đơn hàng!"), { status: 400 });
     }
 
     const status = String(order.status || "").toLowerCase();
 
     if (status !== "pending") {
-      throw new Error(
+      throw Object.assign(new Error(
         "Đơn hàng chỉ có thể hủy khi ở trạng thái Chờ xác nhận (pending)!",
-      );
+      ), { status: 409 });
     }
 
-    const updatedOrder = await OrderModel.cancelOrder(orderId, accountId);
+    const updatedOrder = await OrderModel.cancelOrder(orderId, accountId, order.updated_at);
+    if (!updatedOrder) {
+      const latest = await OrderModel.findByIdAndAccountId(orderId, accountId);
+      if (!latest) throw Object.assign(new Error("Không tìm thấy đơn hàng!"), { status: 404 });
+      throw Object.assign(new Error(latest.status !== "pending"
+        ? "Đơn hàng chỉ có thể hủy khi ở trạng thái Chờ xác nhận (pending)!"
+        : "Đơn hàng đã thay đổi. Vui lòng tải lại trước khi hủy!"), { status: 409 });
+    }
 
     // Trả lại tồn kho cho các sản phẩm trong đơn hàng
     if (Array.isArray(order.order_items) && order.order_items.length > 0) {
       const restoreItems = order.order_items.map((item) => ({
         variant_id: item.variant_id,
-        quantity: -item.quantity, // Số lượng âm để cộng trả lại tồn kho trong product-service
+        quantity: Number(item.quantity),
       }));
 
       try {
-        await sendUpdateProductStock(restoreItems);
+        await restoreStock(restoreItems);
       } catch (stockErr) {
-        console.error("Lỗi khi gửi sự kiện hoàn tồn kho:", stockErr.message);
+        console.error("Lỗi khi gửi sự kiện hoàn tồn kho:", { orderId, items: restoreItems, message: stockErr.message });
       }
     }
 
     return updatedOrder;
   } catch (error) {
     console.error("Lỗi tại cancelOrder Service:", error.message);
-    throw new Error(error.message || "Không thể hủy đơn hàng!");
+    if ([400, 404, 409].includes(error.status)) throw error;
+    throw Object.assign(new Error("Không thể hủy đơn hàng. Vui lòng thử lại."), { status: 500 });
   }
 };
 
