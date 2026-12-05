@@ -22,6 +22,35 @@ const generateOrderCode = () => {
 };
 
 const paymentMethods = new Set(["cod", "bank", "sepay"]);
+const ONLINE_PAYMENT_METHODS = new Set(["bank", "sepay"]);
+
+const notifyOrderConfirmation = async (order, items) => {
+  if (!order?.account_id) return;
+
+  try {
+    const orderNotificationData = {
+      accountId: order.account_id,
+      orderId: order.order_id,
+      orderCode: order.order_code,
+      recipientName: order.recipient_name,
+      recipientPhone: order.recipient_phone,
+      recipientAddress: order.recipient_address,
+      totalOriginalPrice: order.total_original_price,
+      totalDiscountPrice: order.total_discount_price,
+      shippingFee: order.shipping_fee,
+      finalAmount: order.final_amount,
+      paymentMethod: order.payment_method,
+      items: Array.isArray(items)
+        ? items
+        : Array.isArray(order.order_items)
+          ? order.order_items
+          : [],
+    };
+    await sendOrderNotificationEvent(orderNotificationData);
+  } catch (notifyErr) {
+    console.error("Lỗi khi gửi sự kiện thông báo email:", notifyErr.message);
+  }
+};
 
 const getBankTransferDetails = (order) => {
   const transferNote = order.order_code;
@@ -310,25 +339,9 @@ export const createOrder = async (accountId, orderData) => {
 
     // Tồn kho từng variant đã được giữ trước khi lưu đơn, không trừ lần hai qua queue.
 
-    // 11. Gửi sự kiện thông báo qua email
-    try {
-      const orderNotificationData = {
-        accountId,
-        orderId: createdOrder.order_id,
-        orderCode: createdOrder.order_code,
-        recipientName: createdOrder.recipient_name,
-        recipientPhone: createdOrder.recipient_phone,
-        recipientAddress: createdOrder.recipient_address,
-        totalOriginalPrice: createdOrder.total_original_price,
-        totalDiscountPrice: createdOrder.total_discount_price,
-        shippingFee: createdOrder.shipping_fee,
-        finalAmount: createdOrder.final_amount,
-        paymentMethod: createdOrder.payment_method,
-        items: finalOrderItems, // Danh sách sản phẩm mua
-      };
-      await sendOrderNotificationEvent(orderNotificationData);
-    } catch (notifyErr) {
-      console.error("Lỗi khi gửi sự kiện thông báo email:", notifyErr.message);
+    // 11. Gửi sự kiện thông báo qua email ngay khi tạo đơn COD (tiền mặt)
+    if (normalizedPaymentMethod === "cod") {
+      await notifyOrderConfirmation(createdOrder, finalOrderItems);
     }
 
     return {
@@ -468,7 +481,12 @@ export const confirmSePayPayment = async ({ orderCode, transferAmount }) => {
     return null;
   }
 
-  return OrderModel.markSePayPaymentAsPaid(order.order_id);
+  const updatedOrder = await OrderModel.markSePayPaymentAsPaid(order.order_id);
+  if (updatedOrder) {
+    const orderWithItems = await OrderModel.findById(updatedOrder.order_id);
+    await notifyOrderConfirmation(orderWithItems || updatedOrder);
+  }
+  return updatedOrder;
 };
 
 export const markOrderAsPaid = async (orderId) => {
@@ -476,7 +494,18 @@ export const markOrderAsPaid = async (orderId) => {
   if (!order) {
     throw new Error("Không tìm thấy đơn hàng!");
   }
-  return OrderModel.markPaymentAsPaid(orderId);
+  const updatedOrder = await OrderModel.markPaymentAsPaid(orderId);
+  if (
+    updatedOrder &&
+    ONLINE_PAYMENT_METHODS.has(
+      String(
+        updatedOrder.payment_method || order.payment_method || "",
+      ).toLowerCase(),
+    )
+  ) {
+    await notifyOrderConfirmation(updatedOrder, order.order_items);
+  }
+  return updatedOrder;
 };
 
 export const getAllOrdersForAdmin = async (query = {}, exportAll = false) => {
@@ -789,6 +818,18 @@ export const updateOrderForAdmin = async (orderId, data, role) => {
     await OrderModel.updateForAdmin(updated, previous);
     throw error;
   }
+  const wasPaid = order.payment_status === "paid";
+  const isNowPaid = updated.payment_status === "paid";
+  const effectivePaymentMethod = String(
+    updated.payment_method || order.payment_method || "",
+  ).toLowerCase();
+  if (
+    !wasPaid &&
+    isNowPaid &&
+    ONLINE_PAYMENT_METHODS.has(effectivePaymentMethod)
+  ) {
+    await notifyOrderConfirmation(updated, nextItems);
+  }
   return updated;
 };
 
@@ -1082,6 +1123,9 @@ export const createOrderForAdmin = async (data, authorization) => {
       await restoreStock(items);
     }
     throw error;
+  }
+  if (data.payment_method === "cod") {
+    await notifyOrderConfirmation(order, items);
   }
   return { ...order, order_items: items };
 };

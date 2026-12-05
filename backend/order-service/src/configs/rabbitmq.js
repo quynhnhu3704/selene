@@ -18,7 +18,19 @@ const responseEmitter = new EventEmitter();
 export const connectRabbitMQ = async () => {
   try {
     // 1. Kết nối tới CloudAMQP
-    connection = await amqp.connect(config.rabbitMqUrl);
+    connection = await amqp.connect(config.rabbitMqUrl, {
+      rejectUnauthorized: false,
+    });
+    connection.on("error", (err) => {
+      console.error("RabbitMQ connection error (order-service):", err.message);
+      channel = null;
+      connection = null;
+    });
+    connection.on("close", () => {
+      console.warn("RabbitMQ connection closed (order-service).");
+      channel = null;
+      connection = null;
+    });
 
     // 2. Tạo một channel để thực hiện các thao tác gửi/nhận tin nhắn
     channel = await connection.createChannel();
@@ -114,6 +126,9 @@ export const sendUpdateProductStock = async (orderItems) => {
 // Hàm gửi sự kiện thông báo (ví dụ: email hóa đơn) khi đặt hàng thành công
 export const sendOrderNotificationEvent = async (orderData) => {
   if (!channel) {
+    await connectRabbitMQ();
+  }
+  if (!channel) {
     throw new Error("RabbitMQ channel not initialized");
   }
 
@@ -121,6 +136,8 @@ export const sendOrderNotificationEvent = async (orderData) => {
   // Đảm bảo queue tồn tại và bền bỉ
   await channel.assertQueue(queueName, { durable: true });
 
-  channel.sendToQueue(queueName, Buffer.from(JSON.stringify(orderData)));
+  channel.sendToQueue(queueName, Buffer.from(JSON.stringify(orderData)), {
+    persistent: true,
+  });
   console.log("[x] Sent order notification event to queue:", queueName);
 };

@@ -16,6 +16,17 @@ export const connectRabbitMQ = async () => {
       // Bỏ qua lỗi xác thực chứng chỉ self-signed trên môi trường local
       rejectUnauthorized: false,
     });
+    connection.on("error", (err) => {
+      console.error("RabbitMQ connection error (notify-service):", err.message);
+      channel = null;
+      connection = null;
+    });
+    connection.on("close", () => {
+      console.warn("RabbitMQ connection closed (notify-service), reconnecting...");
+      channel = null;
+      connection = null;
+      setTimeout(connectRabbitMQ, 5000);
+    });
     channel = await connection.createChannel();
 
     console.log("[x] Connected to RabbitMQ in Notify Service");

@@ -24,6 +24,16 @@ const formatCurrency = (amount) => {
   }).format(amount);
 };
 
+const formatPaymentMethod = (method) => {
+  const normalized = String(method || "")
+    .trim()
+    .toLowerCase();
+  if (normalized === "cod") return "Thanh toán khi nhận hàng (COD)";
+  if (normalized === "bank") return "Chuyển khoản ngân hàng";
+  if (normalized === "sepay") return "Thanh toán QR qua SePay";
+  return method || "";
+};
+
 export const sendOrderSuccessEmail = async (userEmail, orderData) => {
   const {
     orderCode,
@@ -42,11 +52,17 @@ export const sendOrderSuccessEmail = async (userEmail, orderData) => {
   let itemsHtml = "";
   if (items && items.length > 0) {
     items.forEach((item) => {
+      const variantMeta = [
+        item.size ? `Size: ${item.size}` : null,
+        item.color ? `Màu: ${item.color}` : null,
+      ]
+        .filter(Boolean)
+        .join(" | ");
       itemsHtml += `
         <tr>
           <td style="padding: 15px 0; border-bottom: 1px solid #f0f0f0; min-width: 200px;">
             <p style="margin: 0; font-weight: 500; color: #111;">${item.product_name}</p>
-            <p style="margin: 4px 0 0 0; font-size: 12px; color: #777;">Size: ${item.size} | Màu: ${item.color}</p>
+            ${variantMeta ? `<p style="margin: 4px 0 0 0; font-size: 12px; color: #777;">${variantMeta}</p>` : ""}
           </td>
           <td style="padding: 15px 15px; border-bottom: 1px solid #f0f0f0; text-align: center; color: #555; white-space: nowrap;">${item.quantity}</td>
           <td style="padding: 15px 15px; border-bottom: 1px solid #f0f0f0; text-align: right; color: #555; white-space: nowrap;">${formatCurrency(item.unit_price)}</td>
@@ -95,7 +111,7 @@ export const sendOrderSuccessEmail = async (userEmail, orderData) => {
               </tr>
               <tr>
                 <td style="padding: 4px 0; color: #888;">Phương thức:</td>
-                <td style="padding: 4px 0;">${paymentMethod}</td>
+                <td style="padding: 4px 0;">${formatPaymentMethod(paymentMethod)}</td>
               </tr>
             </table>
           </div>
