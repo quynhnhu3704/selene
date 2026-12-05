@@ -52,6 +52,38 @@ const notifyOrderConfirmation = async (order, items) => {
   }
 };
 
+const notifyOrderCancellation = async (order, items, cancelledBy = "customer") => {
+  if (!order?.account_id) return;
+
+  try {
+    const orderNotificationData = {
+      eventType: "order_cancelled",
+      cancelledBy,
+      paymentStatus: order.payment_status,
+      cancelledAt: order.updated_at || new Date().toISOString(),
+      accountId: order.account_id,
+      orderId: order.order_id,
+      orderCode: order.order_code,
+      recipientName: order.recipient_name,
+      recipientPhone: order.recipient_phone,
+      recipientAddress: order.recipient_address,
+      totalOriginalPrice: order.total_original_price,
+      totalDiscountPrice: order.total_discount_price,
+      shippingFee: order.shipping_fee,
+      finalAmount: order.final_amount,
+      paymentMethod: order.payment_method,
+      items: Array.isArray(items)
+        ? items
+        : Array.isArray(order.order_items)
+          ? order.order_items
+          : [],
+    };
+    await sendOrderNotificationEvent(orderNotificationData);
+  } catch (notifyErr) {
+    console.error("Lỗi khi gửi sự kiện thông báo hủy đơn:", notifyErr.message);
+  }
+};
+
 const getBankTransferDetails = (order) => {
   const transferNote = order.order_code;
   const qrParams = new URLSearchParams({
@@ -823,7 +855,10 @@ export const updateOrderForAdmin = async (orderId, data, role) => {
   const effectivePaymentMethod = String(
     updated.payment_method || order.payment_method || "",
   ).toLowerCase();
-  if (
+  if (!wasCancelled && isCancelled) {
+    await notifyOrderCancellation(updated, nextItems, role);
+  } else if (
+    !isCancelled &&
     !wasPaid &&
     isNowPaid &&
     ONLINE_PAYMENT_METHODS.has(effectivePaymentMethod)
@@ -978,6 +1013,8 @@ export const cancelOrder = async (accountId, orderId) => {
         console.error("Lỗi khi gửi sự kiện hoàn tồn kho:", { orderId, items: restoreItems, message: stockErr.message });
       }
     }
+
+    await notifyOrderCancellation(updatedOrder, order.order_items, "customer");
 
     return updatedOrder;
   } catch (error) {

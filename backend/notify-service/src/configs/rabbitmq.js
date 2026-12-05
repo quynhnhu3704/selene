@@ -1,7 +1,10 @@
 import amqp from "amqplib";
 import dotenv from "dotenv";
 import { supabase } from "./supabase.js";
-import { sendOrderSuccessEmail } from "../services/email.service.js";
+import {
+  sendOrderCancelledEmail,
+  sendOrderSuccessEmail,
+} from "../services/email.service.js";
 
 dotenv.config();
 
@@ -61,9 +64,15 @@ export const connectRabbitMQ = async () => {
                 error.message,
               );
             } else if (account && account.email) {
-              // Có email, tiến hành gửi email
-              await sendOrderSuccessEmail(account.email, payload);
-              console.log(`[x] Order success email sent to ${account.email}`);
+              // Có email, tiến hành gửi email theo loại sự kiện
+              const eventType = payload.eventType || "order_confirmed";
+              if (eventType === "order_cancelled") {
+                await sendOrderCancelledEmail(account.email, payload);
+                console.log(`[x] Order cancellation email sent to ${account.email}`);
+              } else {
+                await sendOrderSuccessEmail(account.email, payload);
+                console.log(`[x] Order success email sent to ${account.email}`);
+              }
             } else {
               console.error(`No email found for account ID ${accountId}`);
             }
