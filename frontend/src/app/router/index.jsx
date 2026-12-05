@@ -19,7 +19,6 @@ import Cart from "../../pages/Cart";
 import Checkout from "../../pages/Checkout";
 import Payment from "../../pages/Payment";
 import Promotions from "../../pages/Promotions";
-import Support from "../../pages/Support";
 import AdminSupport from "../../pages/Admin/Support";
 
 import Info from "../../pages/Account/Profile/pages/Info";
@@ -105,7 +104,6 @@ export default function AppRouter() {
         <Route path="/bo-suu-tap" element={<Collections />} />
         <Route path="/tin-tuc/:slug" element={<NewsDetail />} />
         <Route path="/khuyen-mai" element={<Promotions />} />
-        <Route path="/ho-tro" element={<Support />} />
       </Route>
 
       {/* Layout Admin */}

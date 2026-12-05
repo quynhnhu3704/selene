@@ -297,10 +297,21 @@ export default function Payment() {
           <p
             style={{
               color: "#6c757d",
-              marginBottom: 30,
+              marginBottom: 8,
             }}
           >
             Đơn hàng của bạn đã được xác nhận.
+          </p>
+
+          <p
+            style={{
+              color: "#198754",
+              fontSize: 15,
+              marginBottom: 30,
+            }}
+          >
+            <i className="bi bi-envelope-check me-2" />
+            Chúng tôi đã gửi email xác nhận đơn hàng đến hộp thư của bạn.
           </p>
 
           <div
