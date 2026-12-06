@@ -1,0 +1,13 @@
+{
+  "tool": "Built-in image_gen",
+  "images": [
+    {
+      "file": "spring-summer-banner.png",
+      "prompt": "Use case: ads-marketing. Create a photorealistic wide fashion website banner for SELENE, Spring Summer collection. Elegant adult Vietnamese woman in a delicate blush pink flowing chiffon dress, refined feminine styling, dark hair loosely tied, pearl earrings. Airy cream villa veranda with soft flowers and sheer curtains, warm natural morning light, cream and blush palette, understated luxury editorial photography with realistic fabric and skin. Wide landscape composition about 2.2:1; woman on the right at 62% horizontal, face near upper quarter, frame from head to hips; left 45% quiet pale cream negative space for HTML text overlay. No text, lettering, logos, watermark, collage or UI. Match the soft romantic cream ivory fashion mood of the supplied conversation reference while creating a new scene."
+    },
+    {
+      "file": "autumn-winter-banner.png",
+      "prompt": "Use case: ads-marketing. Create a photorealistic wide fashion website banner for SELENE Autumn Winter collection. Elegant adult Vietnamese woman with dark softly styled hair wearing a tailored camel wool coat over an ivory fine knit top, delicate gold earrings, refined feminine styling. Warm cream classical apartment, beige curtains, subtle out-of-focus autumn foliage visible through window on far right, soft golden afternoon light, muted camel ivory taupe palette, understated luxury editorial photography, realistic skin and textile detail. Wide landscape about 2.2:1; woman on right at 62% horizontal, face near upper quarter, head to hips framing, left 45% calm pale cream negative space for HTML overlay. Soft romantic elegant photographic aesthetic consistent with Selene cream and blush fashion campaign. No text, lettering, logos, watermark, collage or UI."
+    }
+  ]
+}

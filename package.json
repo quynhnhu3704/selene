@@ -4,14 +4,43 @@
   "description": "Microservices Demo",
   "main": "index.js",
   "scripts": {
-    "install:all": "npm install --prefix frontend && npm install --prefix backend/api-gateway && npm install --prefix backend/auth-service && npm install --prefix backend/order-service",
+    "dev": "concurrently --kill-others --names app,tunnel,sync \"npm run dev:app\" \"npm run sepay:tunnel\" \"npm run dev:sync\"",
+    "dev:sync": "cross-env DEBUG=false backend/ai-service/.venv/Scripts/python.exe -u backend/ai-service/scripts/product_sync_worker.py --interval 5 --batch-size 10",
+    "dev:sepay": "npm run dev",
+    "sepay:tunnel": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-sepay-tunnel.ps1",
+    "sepay:check": "node scripts/check-sepay.mjs",
+    "test:admin": "node --experimental-test-module-mocks --test backend/auth-service/tests/*.test.js backend/product-service/tests/*.test.js backend/order-service/tests/*.test.js",
+    "install:all": "npm install --prefix frontend && npm install --prefix backend/api-gateway && npm install --prefix backend/auth-service && npm install --prefix backend/order-service && npm install --prefix backend/product-service && npm install --prefix backend/notify-service && npm install --prefix backend/chat-service",
     "dev:frontend": "npm run dev --prefix frontend",
     "dev:gateway": "npm run dev --prefix backend/api-gateway",
     "dev:auth": "npm run dev --prefix backend/auth-service",
     "dev:order": "npm run dev --prefix backend/order-service",
-    "dev": "concurrently \"npm run dev:frontend\" \"npm run dev:gateway\" \"npm run dev:auth\" \"npm run dev:order\""
+    "dev:product": "npm run dev --prefix backend/product-service",
+    "dev:notify": "npm run dev --prefix backend/notify-service",
+    "dev:app": "cross-env NODE_TLS_REJECT_UNAUTHORIZED=0 concurrently \"npm run dev:frontend\" \"npm run dev:gateway\" \"npm run dev:auth\" \"npm run dev:product\" \"npm run dev:order\" \"npm run dev:notify\" \"npm run dev:chat\" \"npm run dev:ai\"",
+    "dev:ai": "cd backend/ai-service && .venv\\Scripts\\python.exe -u -m app.main",
+    "dev:chat": "npm run dev --prefix backend/chat-service"
   },
   "dependencies": {
-    "concurrently": "^8.2.2"
+    "@supabase/supabase-js": "^2.108.2",
+    "all": "^0.0.0",
+    "bcrypt": "^6.0.0",
+    "concurrently": "^8.2.2",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "google-auth-library": "^10.7.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.2.0",
+    "nodemailer": "^9.0.0",
+    "react-datepicker": "^9.1.0",
+    "react-toastify": "^11.1.0",
+    "sweetalert2": "^11.26.25"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "cross-env": "^10.1.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.12.0"
   }
 }

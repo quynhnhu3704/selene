@@ -1,681 +1,854 @@
+import EmptyState from "../../components/common/EmptyState";
+import "./product-list.css";
+import ProductCard from "../../components/common/ProductCard";
 // frontend\src\pages\ProductList.jsx
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Helmet } from "react-helmet-async";
+import Breadcrumb from "../../components/layout/Breadcrumb";
+import {
+  getProductFilterOptions,
+  getProducts,
+  saveSearchHistory,
+} from "../../services/product.service";
+import Pagination from "../../components/common/Pagination";
+import Loading from "../../components/common/Loading";
 
-/* ── DỮ LIỆU MẪU ── */
-const PRODUCTS = Array.from({ length: 74 * 9 }, (_, i) => ({
-  id: i + 1,
-  name: [
-    "Áo Kiểu Nữ Nami Top RR26AK53",
-    "Quần Jeans Nữ Eric RR26QJ10",
-    "Quần Jeans Nữ Alan Short RR26QJ09",
-    "Đầm Linen Nữ Calla RR26DL04",
-    "Áo Halter Nữ Vero RR26AH12",
-    "Áo Thun Nữ Basic RR26AT01",
-    "Váy Midi Lace RR26VM08",
-    "Set Đồ Nữ Coco RR26SD05",
-    "Jumpsuit Nữ Rena RR26JS07",
-  ][i % 9],
-  price: [440000, 620000, 590000, 750000, 380000, 290000, 680000, 820000, 540000][i % 9],
-  originalPrice: [550000, 780000, 720000, 900000, 480000, 360000, 850000, 1000000, 680000][i % 9],
-  img: [
-    "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=440&h=600&fit=crop&crop=top",
-    "https://images.unsplash.com/photo-1541338998-54e43a3254ef?w=440&h=600&fit=crop&crop=top",
-    "https://images.unsplash.com/photo-1509631179647-0177331693ae?w=440&h=600&fit=crop&crop=top",
-    "https://images.unsplash.com/photo-1485968579580-b6d095142e6e?w=440&h=600&fit=crop&crop=top",
-    "https://images.unsplash.com/photo-1469334031218-e382a71b716b?w=440&h=600&fit=crop&crop=top",
-    "https://images.unsplash.com/photo-1496747611176-843222e1e57c?w=440&h=600&fit=crop&crop=top",
-    "https://images.unsplash.com/photo-1539109136881-3be0616acf4b?w=440&h=600&fit=crop&crop=top",
-    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=440&h=600&fit=crop&crop=top",
-    "https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=440&h=600&fit=crop&crop=top",
-  ][i % 9],
-  slug: `san-pham-${i + 1}`,
-}));
+import orangeColor from "../../assets/colors/orange.jpg";
+import blackColor from "../../assets/colors/black.jpg";
+import redColor from "../../assets/colors/red.jpg";
+import mixedColor from "../../assets/colors/mixed.jpg";
+import pinkColor from "../../assets/colors/pink.jpg";
+import stripeColor from "../../assets/colors/stripe.jpg";
+import brownColor from "../../assets/colors/brown.jpg";
+import purpleColor from "../../assets/colors/purple.jpg";
+import whiteColor from "../../assets/colors/white.jpg";
+import yellowColor from "../../assets/colors/yellow.jpg";
+import grayColor from "../../assets/colors/gray.jpg";
+import blueColor from "../../assets/colors/blue.jpg";
+import greenColor from "../../assets/colors/green.jpg";
 
-const CATEGORIES = [
-  { label: "Áo Nữ", children: ["Áo Thun", "Áo Sơ Mi", "Áo Kiểu"] },
-  { label: "Áo Khoác Nữ" },
-  { label: "Quần Nữ", children: ["Quần Jeans", "Quần Kaki", "Quần Short"] },
-  { label: "Váy" },
-  { label: "Đầm" },
-  { label: "Set Đồ Nữ" },
-  { label: "Phụ Kiện" },
-  { label: "Jumpsuit" },
-  { label: "Đồ Bộ Nữ" },
-];
+const PRODUCTS_PER_PAGE = 12;
 
-const SORT_OPTIONS = [
-  { value: "default", label: "Mặc định" },
-  { value: "az",      label: "A → Z" },
-  { value: "za",      label: "Z → A" },
-  { value: "price_asc",  label: "Giá tăng dần" },
-  { value: "price_desc", label: "Giá giảm dần" },
-  { value: "newest", label: "Hàng mới nhất" },
-  { value: "oldest", label: "Hàng cũ nhất" },
-];
+function FilterSkeleton({ variant }) {
+  if (variant === "price") {
+    return (
+      <div className="pl-price-range" aria-hidden="true">
+        <div className="pl-skeleton-slider">
+          <span className="pl-skeleton" />
+        </div>
+        <div className="pl-price-values">
+          <span
+            className="pl-skeleton pl-skeleton-line"
+            style={{ width: "28%" }}
+          />
+          <span
+            className="pl-skeleton pl-skeleton-line"
+            style={{ width: "36%" }}
+          />
+        </div>
+      </div>
+    );
+  }
 
-const PER_PAGE = 9;
-const TOTAL_PAGES = Math.ceil(PRODUCTS.length / PER_PAGE);
-
-function fmt(n) {
-  return n.toLocaleString("vi-VN") + "vnđ";
-}
-
-/* ── PAGINATION ── */
-function Pagination({ page, total, onChange }) {
-  const pages = [];
-
-  if (total <= 7) {
-    for (let i = 1; i <= total; i++) pages.push(i);
-  } else {
-    if (page <= 4) {
-      pages.push(1, 2, 3, 4, 5, "...", total);
-    } else if (page >= total - 3) {
-      pages.push(1, "...", total - 4, total - 3, total - 2, total - 1, total);
-    } else {
-      pages.push(1, "...", page - 1, page, page + 1, "...", total);
-    }
+  if (variant === "colors") {
+    return (
+      <div className="pl-color-list" aria-hidden="true">
+        {Array.from({ length: 13 }, (_, index) => (
+          <div className="pl-color-btn" key={index}>
+            <span className="pl-color-swatch pl-skeleton" />
+          </div>
+        ))}
+      </div>
+    );
   }
 
   return (
-    <div className="pl-pagination">
-      {pages.map((p, idx) =>
-        p === "..." ? (
-          <button key={`ellipsis-${idx}`} className="pl-pg-btn pl-pg-ellipsis" disabled>
-            ...
-          </button>
-        ) : (
-          <button
-            key={p}
-            className={`pl-pg-btn${p === page ? " active" : ""}`}
-            onClick={() => onChange(p)}
-          >
-            {p}
-          </button>
-        )
-      )}
-      <button
-        className="pl-pg-btn pl-pg-next"
-        onClick={() => onChange(Math.min(page + 1, total))}
-        disabled={page === total}
-      >
-        »
-      </button>
+    <div
+      className={`pl-filter-skeleton pl-filter-skeleton-${variant}`}
+      aria-hidden="true"
+    >
+      {[65, 45, 58, 40, 62].map((width, index) => (
+        <div className="pl-skeleton-filter-row" key={index}>
+          <span className="pl-skeleton pl-skeleton-checkbox" />
+          <span
+            className="pl-skeleton pl-skeleton-line"
+            style={{ width: `${variant === "sizes" ? width / 2 : width}%` }}
+          />
+        </div>
+      ))}
     </div>
   );
 }
 
-/* ── MAIN COMPONENT ── */
+function fmt(n) {
+  return Number(n || 0).toLocaleString("vi-VN") + "đ";
+}
+
+function getSliderStep(minPrice, maxPrice) {
+  const priceRange = maxPrice - minPrice;
+  const step = priceRange >= 1000000 ? 10000 : 1000;
+  return priceRange % step === 0 ? step : 1;
+}
+
+const SORT_OPTIONS = [
+  { key: "default", label: "Mặc định" },
+  { key: "az", label: "Tên: A → Z" },
+  { key: "za", label: "Tên: Z → A" },
+  { key: "price_asc", label: "Giá: Thấp → Cao" },
+  { key: "price_desc", label: "Giá: Cao → Thấp" },
+];
+
+const FILTER_QUERY_KEYS = [
+  "q",
+  "category",
+  "min_price",
+  "max_price",
+  "sizes",
+  "colors",
+  "sort",
+];
+
+const FILTER_QUERY_KEY_BY_NAME = {
+  categories: "category",
+  sizes: "sizes",
+  colors: "colors",
+};
+
+function parseListParam(value) {
+  return [
+    ...new Set(
+      (value || "")
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+function parsePriceParam(value) {
+  if (value === null || value === "") return null;
+
+  const price = Number(value);
+  return Number.isFinite(price) && price >= 0 ? price : null;
+}
+
+function getProductListQueryState(searchParams) {
+  const minPrice = parsePriceParam(searchParams.get("min_price"));
+  const maxPrice = parsePriceParam(searchParams.get("max_price"));
+  const isValidPriceRange =
+    minPrice === null || maxPrice === null || minPrice <= maxPrice;
+  const requestedSort = searchParams.get("sort") || "default";
+  const pageParam = Number(searchParams.get("page"));
+
+  return {
+    searchQuery: searchParams.get("q")?.trim() || "",
+    filters: {
+      categories: parseListParam(searchParams.get("category")),
+      sizes: parseListParam(searchParams.get("sizes")),
+      colors: parseListParam(searchParams.get("colors")),
+      minPrice: isValidPriceRange ? minPrice : null,
+      maxPrice: isValidPriceRange ? maxPrice : null,
+      sort: SORT_OPTIONS.some((option) => option.key === requestedSort)
+        ? requestedSort
+        : "default",
+    },
+    page: Number.isInteger(pageParam) && pageParam > 1 ? pageParam : 1,
+  };
+}
+
+const COLOR_IMAGES = {
+  Cam: orangeColor,
+  Đen: blackColor,
+  Đỏ: redColor,
+  "Hỗn hợp": mixedColor,
+  Hồng: pinkColor,
+  Kẻ: stripeColor,
+  Nâu: brownColor,
+  Tím: purpleColor,
+  Trắng: whiteColor,
+  Vàng: yellowColor,
+  Xám: grayColor,
+  Xanh: blueColor,
+  "Xanh lá": greenColor,
+};
+
 export default function ProductList() {
-  const [openCats, setOpenCats]   = useState({});
-  const [showAllCats, setShowAll] = useState(false);
-  const [sortOpen, setSortOpen]   = useState(false);
-  const [sortVal, setSortVal]     = useState("default");
-  const [page, setPage]           = useState(1);
+  const sidebarRef = useRef(null);
 
-  /* filter / sort */
-  const [checkedBrand, setCheckedBrand] = useState([]);
-  const [checkedPrice, setCheckedPrice] = useState([]);
-  const [checkedLocation, setCheckedLocation] = useState([]);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, []);
 
-  const toggleCat = (label) =>
-    setOpenCats(prev => ({ ...prev, [label]: !prev[label] }));
+  useLayoutEffect(() => {
+    const sidebar = sidebarRef.current;
+    if (!sidebar) return;
 
-  const toggleCheck = (setter, getter, val) =>
-    setter(prev => prev.includes(val) ? prev.filter(v => v !== val) : [...prev, val]);
+    // Tall filters scroll with the page until their bottom reaches the viewport.
+    const updateStickyTop = () => {
+      const top = Math.min(80, window.innerHeight - sidebar.offsetHeight - 20);
+      sidebar.style.setProperty("--pl-sidebar-top", `${top}px`);
+    };
+    updateStickyTop();
+    const observer = new ResizeObserver(updateStickyTop);
+    observer.observe(sidebar);
+    window.addEventListener("resize", updateStickyTop);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateStickyTop);
+    };
+  }, []);
 
-  const sortLabel = SORT_OPTIONS.find(o => o.value === sortVal)?.label ?? "Mặc định";
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [openCats, setOpenCats] = useState({});
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortRef = useRef(null);
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [productError, setProductError] = useState("");
+  const [filterLoading, setFilterLoading] = useState(true);
+  const [filterOptions, setFilterOptions] = useState({
+    categories: [],
+    sizes: [],
+    colors: [],
+    price: { min: 0, max: 0 },
+  });
+  const [pagination, setPagination] = useState({
+    currentPage: 1,
+    totalPages: 1,
+    totalItems: 0,
+    limit: PRODUCTS_PER_PAGE,
+  });
 
-  /* sort products (demo) */
-  let displayed = [...PRODUCTS];
-  if (sortVal === "az") displayed.sort((a, b) => a.name.localeCompare(b.name));
-  if (sortVal === "za") displayed.sort((a, b) => b.name.localeCompare(a.name));
-  if (sortVal === "price_asc")  displayed.sort((a, b) => a.price - b.price);
-  if (sortVal === "price_desc") displayed.sort((a, b) => b.price - a.price);
+  const queryString = searchParams.toString();
+  const { filters, page, searchQuery } = useMemo(
+    () => getProductListQueryState(new URLSearchParams(queryString)),
+    [queryString],
+  );
+  const priceMin = Number(filterOptions.price.min) || 0;
+  const priceMax = Math.max(priceMin, Number(filterOptions.price.max) || 0);
+  const selectedMinPrice = Math.min(
+    Math.max(filters.minPrice ?? priceMin, priceMin),
+    priceMax,
+  );
+  const selectedMaxPrice = Math.max(
+    Math.min(filters.maxPrice ?? priceMax, priceMax),
+    priceMin,
+  );
+  const sliderStep = getSliderStep(priceMin, priceMax);
 
-  const pageProducts = displayed.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+  const categoryNameById = useMemo(() => {
+    const categoryMap = new Map();
 
-  const handleSort = (val) => { setSortVal(val); setSortOpen(false); setPage(1); };
-  const handlePage = (p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    filterOptions.categories.forEach((category) => {
+      categoryMap.set(String(category.category_id), category.name);
+
+      (category.children || []).forEach((child) => {
+        categoryMap.set(String(child.category_id), child.name);
+      });
+    });
+
+    return categoryMap;
+  }, [filterOptions.categories]);
+
+  const selectedFilters = useMemo(() => {
+    const selections = [];
+
+    if (searchQuery) {
+      selections.push({
+        type: "search",
+        value: searchQuery,
+        label: 'Từ khóa: "' + searchQuery + '"',
+      });
+    }
+
+    filters.categories.forEach((categoryId) => {
+      selections.push({
+        type: "category",
+        value: categoryId,
+        label: categoryNameById.get(categoryId) || "Danh mục",
+      });
+    });
+
+    filters.sizes.forEach((size) => {
+      selections.push({
+        type: "size",
+        value: size,
+        label: "Size " + size.replace(/^size\s*/i, ""),
+      });
+    });
+
+    filters.colors.forEach((color) => {
+      selections.push({ type: "color", value: color, label: color });
+    });
+
+    if (filters.minPrice !== null || filters.maxPrice !== null) {
+      selections.push({
+        type: "price",
+        value: "price",
+        label: fmt(selectedMinPrice) + " - " + fmt(selectedMaxPrice),
+      });
+    }
+
+    return selections;
+  }, [
+    categoryNameById,
+    filters,
+    searchQuery,
+    selectedMinPrice,
+    selectedMaxPrice,
+  ]);
+
+  const updateProductQuery = (changes, options = {}) => {
+    setSearchParams((previousParams) => {
+      const nextParams = new URLSearchParams(previousParams);
+      const shouldResetPage = FILTER_QUERY_KEYS.some((key) => key in changes);
+
+      Object.entries(changes).forEach(([key, value]) => {
+        const normalizedValue = Array.isArray(value)
+          ? value
+              .map((item) => String(item).trim())
+              .filter(Boolean)
+              .join(",")
+          : value === null || value === undefined
+            ? ""
+            : String(value).trim();
+        const pageValue = Number(normalizedValue);
+        const isDefaultValue =
+          !normalizedValue ||
+          (key === "sort" && normalizedValue === "default") ||
+          (key === "page" && (!Number.isInteger(pageValue) || pageValue <= 1));
+
+        if (isDefaultValue) {
+          nextParams.delete(key);
+          return;
+        }
+
+        nextParams.set(key, normalizedValue);
+      });
+
+      if (shouldResetPage && !("page" in changes)) {
+        nextParams.delete("page");
+      }
+
+      return nextParams;
+    }, options);
+  };
+
+  const toggleFilterValue = (filterName, value) => {
+    const queryKey = FILTER_QUERY_KEY_BY_NAME[filterName];
+    const normalizedValue = String(value);
+    const selectedValues = filters[filterName];
+    const nextValues = selectedValues.includes(normalizedValue)
+      ? selectedValues.filter((item) => item !== normalizedValue)
+      : [...selectedValues, normalizedValue];
+
+    updateProductQuery({
+      [queryKey]: nextValues,
+    });
+  };
+
+  const handlePriceChange = (priceName, value) => {
+    const nextValue = Number(value);
+    const nextMinPrice =
+      priceName === "min"
+        ? Math.min(nextValue, selectedMaxPrice)
+        : selectedMinPrice;
+    const nextMaxPrice =
+      priceName === "max"
+        ? Math.max(nextValue, selectedMinPrice)
+        : selectedMaxPrice;
+
+    updateProductQuery(
+      {
+        min_price: nextMinPrice === priceMin ? null : nextMinPrice,
+        max_price: nextMaxPrice === priceMax ? null : nextMaxPrice,
+      },
+      { replace: true },
+    );
+  };
+
+  const removeSelectedFilter = (selection) => {
+    if (selection.type === "search") {
+      updateProductQuery({ q: "" });
+      return;
+    }
+
+    if (selection.type === "price") {
+      updateProductQuery({
+        min_price: null,
+        max_price: null,
+      });
+      return;
+    }
+
+    toggleFilterValue(selection.type + "s", selection.value);
+  };
+
+  const clearAllFilters = () => {
+    updateProductQuery({
+      q: "",
+      category: [],
+      min_price: null,
+      max_price: null,
+      sizes: [],
+      colors: [],
+      sort: "default",
+    });
+  };
+
+  const handlePage = (nextPage) => {
+    updateProductQuery({ page: nextPage }, { replace: false });
+
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+  };
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (sortRef.current && !sortRef.current.contains(e.target)) {
+        setSortOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchFilterOptions = async () => {
+      try {
+        setFilterLoading(true);
+
+        const response = await getProductFilterOptions();
+
+        if (isMounted) {
+          setFilterOptions(response.data);
+        }
+      } catch (error) {
+        console.error(error);
+
+      } finally {
+        if (isMounted) {
+          setFilterLoading(false);
+        }
+      }
+    };
+
+    fetchFilterOptions();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchProducts = async () => {
+      try {
+        setLoading(true);
+        setProductError("");
+
+        if (
+          page === 1 &&
+          (searchQuery ||
+            filters.categories.length > 0 ||
+            filters.sizes.length > 0 ||
+            filters.colors.length > 0 ||
+            filters.minPrice !== null ||
+            filters.maxPrice !== null)
+        ) {
+          saveSearchHistory({
+            keyword: searchQuery,
+            filters: {
+              categories: filters.categories,
+              sizes: filters.sizes,
+              colors: filters.colors,
+              minPrice: filters.minPrice,
+              maxPrice: filters.maxPrice,
+            },
+          });
+        }
+
+        const res = await getProducts({
+          q: searchQuery,
+          categories: filters.categories,
+          sizes: filters.sizes,
+          colors: filters.colors,
+          minPrice: filters.minPrice,
+          maxPrice: filters.maxPrice,
+          sort: filters.sort,
+          page,
+          limit: PRODUCTS_PER_PAGE,
+        });
+
+        if (isMounted) {
+          setProducts(res.data || []);
+          setPagination(res.pagination);
+        }
+      } catch (error) {
+        console.error(error);
+
+        if (isMounted) {
+          setProductError("Không thể tải danh sách sản phẩm.");
+          setProducts([]);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchProducts();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [filters, page, searchQuery]);
+
+  const rangePercent =
+    priceMax === priceMin
+      ? 0
+      : ((selectedMinPrice - priceMin) / (priceMax - priceMin)) * 100;
+  const rangeEndPercent =
+    priceMax === priceMin
+      ? 100
+      : ((selectedMaxPrice - priceMin) / (priceMax - priceMin)) * 100;
 
   return (
-    <>
-      <style>{`
-        /* ── BREADCRUMB WRAP ── */
-        .pl-breadcrumb-wrap {
-          padding: 13px 75px;
-          background: #fff;
-          border-bottom: 1px solid #f0f0f0;
-        }
+    <div className="pl-page pl-product-list-page">
+      <Helmet>
+        <title>
+          {searchQuery
+            ? `Tìm kiếm "${searchQuery}" | Selene`
+            : "Sản phẩm | Selene"}
+        </title>
+      </Helmet>
 
-        /* ── LAYOUT ── */
-        .pl-layout {
-          display: flex;
-          align-items: flex-start;
-          gap: 0;
-          padding: 0 75px 60px;
-          background: #fff;
-          min-height: 80vh;
-        }
-
-        /* ════════════
-           SIDEBAR
-        ════════════ */
-        .pl-sidebar {
-          flex: 0 0 290px;
-          width: 290px;
-          padding: 28px 0 0;
-          border-right: 1px solid #ebebeb;
-          min-height: 100%;
-        }
-
-        .pl-sidebar-section { margin-bottom: 28px; }
-
-        .pl-sidebar-title {
-          font-size: 13px;
-          font-weight: 800;
-          text-transform: uppercase;
-          letter-spacing: 0.7px;
-          color: #111;
-          margin-bottom: 12px;
-        }
-
-        /* "Xem tất cả danh mục" dropdown */
-        .pl-cat-all-btn {
-          background: none;
-          border: 1px solid #ccc;
-          border-radius: 4px;
-          padding: 6px 12px;
-          font-size: 13px;
-          font-family: 'Montserrat', sans-serif;
-          font-weight: 500;
-          color: #333;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          margin-bottom: 12px;
-        }
-        .pl-cat-all-btn:hover { border-color: #871B1B; color: #871B1B; }
-
-        /* Danh mục list */
-        .pl-cat-list { list-style: none; padding: 0; margin: 0; }
-        .pl-cat-item { border-bottom: 1px solid #f2f2f2; }
-        .pl-cat-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 9px 4px 9px 0;
-          font-size: 13.5px;
-          font-weight: 500;
-          color: #333;
-          cursor: pointer;
-          text-decoration: none;
-        }
-        .pl-cat-row:hover { color: #871B1B; }
-        .pl-cat-toggle {
-          background: none;
-          border: 1px solid #ccc;
-          border-radius: 3px;
-          width: 20px;
-          height: 20px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          color: #666;
-          font-size: 14px;
-          line-height: 1;
-          flex-shrink: 0;
-        }
-        .pl-cat-toggle:hover { border-color: #871B1B; color: #871B1B; }
-
-        /* Sub-categories */
-        .pl-subcat-list {
-          list-style: none;
-          padding: 0 0 6px 14px;
-          margin: 0;
-        }
-        .pl-subcat-list li a {
-          display: block;
-          padding: 5px 0;
-          font-size: 13px;
-          color: #555;
-          text-decoration: none;
-        }
-        .pl-subcat-list li a:hover { color: #871B1B; }
-
-        /* Sidebar scrollbar strip */
-        .pl-sidebar-scroll {
-          max-height: 420px;
-          overflow-y: auto;
-          padding-right: 4px;
-          scrollbar-width: thin;
-          scrollbar-color: #222 #f0f0f0;
-          border-left: 3px solid transparent;
-        }
-        .pl-sidebar-scroll::-webkit-scrollbar { width: 3px; }
-        .pl-sidebar-scroll::-webkit-scrollbar-thumb { background: #222; border-radius: 2px; }
-        .pl-sidebar-scroll::-webkit-scrollbar-track { background: #f0f0f0; }
-
-        /* Checkbox filter */
-        .pl-check-list { list-style: none; padding: 0; margin: 0; }
-        .pl-check-list li {
-          display: flex;
-          align-items: center;
-          gap: 9px;
-          padding: 5px 0;
-          font-size: 13.5px;
-          color: #333;
-          cursor: pointer;
-        }
-        .pl-check-list li input[type="checkbox"] {
-          width: 15px; height: 15px;
-          accent-color: #871B1B;
-          cursor: pointer;
-          flex-shrink: 0;
-        }
-        .pl-check-list li:hover { color: #871B1B; }
-
-        /* Price filter scrollbar strip */
-        .pl-price-scroll {
-          max-height: 180px;
-          overflow-y: auto;
-          padding-right: 4px;
-          scrollbar-width: thin;
-          scrollbar-color: #222 #f0f0f0;
-        }
-        .pl-price-scroll::-webkit-scrollbar { width: 3px; }
-        .pl-price-scroll::-webkit-scrollbar-thumb { background: #222; border-radius: 2px; }
-
-        /* Size */
-        .pl-size-wrap { display: flex; flex-wrap: wrap; gap: 7px; }
-        .pl-size-btn {
-          border: 1px solid #ccc;
-          background: #fff;
-          border-radius: 4px;
-          padding: 5px 12px;
-          font-size: 12.5px;
-          font-family: 'Montserrat', sans-serif;
-          color: #333;
-          cursor: pointer;
-        }
-        .pl-size-btn:hover,
-        .pl-size-btn.active { border-color: #222; background: #222; color: #fff; }
-
-        /* ════════════
-           MAIN CONTENT
-        ════════════ */
-        .pl-main {
-          flex: 1 1 0;
-          min-width: 0;
-          padding: 28px 0 0 36px;
-        }
-
-        /* TOP ROW: title + sort */
-        .pl-main-top {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-bottom: 24px;
-          flex-wrap: wrap;
-          gap: 12px;
-        }
-        .pl-main-heading {
-          font-size: 18px;
-          font-weight: 800;
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
-          color: #111;
-        }
-
-        /* Sort dropdown */
-        .pl-sort-wrap { position: relative; }
-        .pl-sort-btn {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          background: none;
-          border: none;
-          font-size: 13.5px;
-          font-family: 'Montserrat', sans-serif;
-          color: #333;
-          cursor: pointer;
-          padding: 0;
-        }
-        .pl-sort-btn i { font-size: 15px; color: #555; }
-        .pl-sort-btn strong { color: #111; font-weight: 700; }
-        .pl-sort-btn .bi-chevron-down { font-size: 12px; }
-
-        .pl-sort-menu {
-          position: absolute;
-          top: calc(100% + 8px);
-          right: 0;
-          background: #fff;
-          border: 1px solid #e0e0e0;
-          border-radius: 4px;
-          box-shadow: 0 6px 20px rgba(0,0,0,0.12);
-          z-index: 100;
-          min-width: 170px;
-          overflow: hidden;
-        }
-        .pl-sort-option {
-          display: block;
-          width: 100%;
-          padding: 10px 18px;
-          font-size: 13.5px;
-          font-family: 'Montserrat', sans-serif;
-          font-weight: 500;
-          color: #333;
-          background: none;
-          border: none;
-          text-align: left;
-          cursor: pointer;
-          white-space: nowrap;
-        }
-        .pl-sort-option:hover { background: #f5f5f5; color: #111; }
-        .pl-sort-option.selected { background: #222; color: #fff; font-weight: 700; }
-
-        /* ── PRODUCT GRID ── */
-        .pl-grid {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 24px 20px;
-          margin-bottom: 40px;
-        }
-
-        .pl-pcard { cursor: pointer; }
-        .pl-pimg-wrap {
-          position: relative;
-          overflow: hidden;
-          background: #f5f5f5;
-          margin-bottom: 0;
-        }
-        .pl-pimg-wrap a { display: block; }
-        .pl-pimg-wrap img {
-          width: 100%;
-          aspect-ratio: 3/4;
-          object-fit: cover;
-          object-position: top center;
-          display: block;
-          transition: transform 0.35s ease;
-        }
-        .pl-pcard:hover .pl-pimg-wrap img { transform: scale(1.04); }
-
-        .pl-pinfo { padding: 10px 0 6px; }
-        .pl-pname {
-          font-size: 13px;
-          color: #222;
-          text-decoration: none;
-          font-weight: 500;
-          line-height: 1.45;
-          display: block;
-          margin-bottom: 10px;
-        }
-        .pl-pname:hover { color: #871B1B; }
-
-        .pl-price-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-        }
-        .pl-price-current {
-          font-size: 14px;
-          font-weight: 700;
-          color: #111;
-        }
-        .pl-price-original {
-          font-size: 13px;
-          color: #aaa;
-          text-decoration: line-through;
-          font-weight: 400;
-        }
-
-        /* ── PAGINATION ── */
-        .pl-pagination {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 6px;
-          margin-top: 8px;
-          flex-wrap: wrap;
-        }
-        .pl-pg-btn {
-          min-width: 36px;
-          height: 36px;
-          border-radius: 50%;
-          border: 1px solid #d0d0d0;
-          background: #fff;
-          font-size: 13.5px;
-          font-family: 'Montserrat', sans-serif;
-          font-weight: 600;
-          color: #333;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          transition: all 0.15s;
-          padding: 0 4px;
-        }
-        .pl-pg-btn:hover:not(:disabled):not(.active) {
-          border-color: #222;
-          color: #111;
-        }
-        .pl-pg-btn.active {
-          background: #111;
-          color: #fff;
-          border-color: #111;
-        }
-        .pl-pg-btn:disabled { opacity: 0.4; cursor: default; }
-        .pl-pg-ellipsis { border: none; background: none; cursor: default; }
-        .pl-pg-next { font-size: 16px; }
-
-        /* ── RESPONSIVE ── */
-        @media (max-width: 1100px) {
-          .pl-layout { padding: 0 24px 48px; }
-          .pl-sidebar { flex: 0 0 230px; width: 230px; }
-        }
-        @media (max-width: 900px) {
-          .pl-grid { grid-template-columns: repeat(2, 1fr); }
-        }
-        @media (max-width: 1520px) {
-          .pl-breadcrumb-wrap { padding: 13px 24px; }
-          .pl-layout { padding: 0 16px 48px; }
-          .pl-sidebar { flex: 0 0 220px; width: 220px; }
-          .pl-main { padding-left: 20px; }
-        }
-        @media (max-width: 640px) {
-          .pl-sidebar { display: none; }
-          .pl-main { padding-left: 0; }
-          .pl-grid { grid-template-columns: repeat(2, 1fr); gap: 14px; }
-        }
-      `}</style>
-
-      {/* ── BREADCRUMB ── */}
-      <div className="pl-breadcrumb-wrap">
-        <nav aria-label="breadcrumb">
-          <ol className="breadcrumb mb-0">
-            <li className="breadcrumb-item"><Link to="/">Trang chủ</Link></li>
-            <li className="breadcrumb-item active" aria-current="page">Thời Trang Nữ</li>
-          </ol>
-        </nav>
-      </div>
+      <Breadcrumb
+        items={[{ label: "Trang chủ", path: "/" }, { label: "Sản phẩm" }]}
+      />
 
       {/* ── LAYOUT: SIDEBAR + MAIN ── */}
-      <div className="pl-layout">
-
+      <div className="container pl-layout">
         {/* ══════════ SIDEBAR ══════════ */}
-        <aside className="pl-sidebar">
+        <aside
+          ref={sidebarRef}
+          className="pl-sidebar"
+          aria-label="Bộ lọc sản phẩm"
+          aria-busy={filterLoading}
+        >
+          {selectedFilters.length > 0 && (
+            <div className="pl-sidebar-section">
+              <div className="pl-selected-head">
+                <div className="pl-sidebar-title mb-0">Đã chọn</div>
+                <button
+                  className="btn btn-outline-danger btn-sm fw-medium rounded-2"
+                  style={{ fontSize: "13px" }}
+                  onClick={clearAllFilters}
+                >
+                  Xóa tất cả
+                </button>
+              </div>
 
-          {/* DANH MỤC */}
+              <div className="pl-selected-list">
+                {selectedFilters.map((selection) => (
+                  <button
+                    className="pl-selected-chip"
+                    key={selection.type + "-" + selection.value}
+                    onClick={() => removeSelectedFilter(selection)}
+                    title={"Bỏ lọc " + selection.label}
+                  >
+                    <span>{selection.label}</span>
+                    <i className="bi bi-x-lg" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="pl-sidebar-section">
-            <div className="pl-sidebar-title">Danh Mục Sản Phẩm</div>
-
-            <button className="pl-cat-all-btn" onClick={() => setShowAll(s => !s)}>
-              Xem tất cả danh mục
-              <i className={`bi bi-chevron-${showAllCats ? "up" : "down"}`} style={{ fontSize: 11 }} />
-            </button>
-
+            <div className="pl-sidebar-title">Danh mục</div>
             <div className="pl-sidebar-scroll">
-              <ul className="pl-cat-list">
-                {CATEGORIES.map(cat => (
-                  <li key={cat.label} className="pl-cat-item">
-                    <div className="pl-cat-row">
-                      <Link to="#" className="pl-cat-row" style={{ flex: 1, padding: 0 }}>
-                        {cat.label}
-                      </Link>
-                      {cat.children && (
-                        <button
-                          className="pl-cat-toggle"
-                          onClick={() => toggleCat(cat.label)}
-                          aria-label="Mở rộng"
-                        >
-                          {openCats[cat.label] ? "−" : "+"}
-                        </button>
-                      )}
-                      {!cat.children && (
-                        <button className="pl-cat-toggle" style={{ visibility: "hidden" }}>+</button>
-                      )}
-                    </div>
-                    {cat.children && openCats[cat.label] && (
-                      <ul className="pl-subcat-list">
-                        {cat.children.map(sub => (
-                          <li key={sub}>
-                            <Link to="#">{sub}</Link>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              {filterLoading && <FilterSkeleton variant="categories" />}
+              {!filterLoading && (
+                <ul className="pl-cat-list">
+                  {filterOptions.categories.map((category) => (
+                    <li className="pl-cat-item" key={category.category_id}>
+                      <div className="pl-cat-row">
+                        <label className="pl-cat-label">
+                          <input
+                            className="form-check-input"
+                            type="checkbox"
+                            checked={filters.categories.includes(
+                              String(category.category_id),
+                            )}
+                            onChange={() =>
+                              toggleFilterValue(
+                                "categories",
+                                String(category.category_id),
+                              )
+                            }
+                          />
+                          <span>{category.name}</span>
+                        </label>
+
+                        {category.children?.length > 0 && (
+                          <button
+                            className="pl-cat-toggle"
+                            onClick={() =>
+                              setOpenCats((previousOpenCats) => ({
+                                ...previousOpenCats,
+                                [category.category_id]:
+                                  !previousOpenCats[category.category_id],
+                              }))
+                            }
+                            aria-label={"Mở rộng danh mục " + category.name}
+                          >
+                            {openCats[category.category_id] ? "−" : "+"}
+                          </button>
+                        )}
+                      </div>
+
+                      {category.children?.length > 0 &&
+                        openCats[category.category_id] && (
+                          <ul className="pl-subcat-list">
+                            {category.children.map((child) => (
+                              <li key={child.category_id}>
+                                <label className="pl-check-label">
+                                  <input
+                                    className="form-check-input"
+                                    type="checkbox"
+                                    checked={filters.categories.includes(
+                                      String(child.category_id),
+                                    )}
+                                    onChange={() =>
+                                      toggleFilterValue(
+                                        "categories",
+                                        String(child.category_id),
+                                      )
+                                    }
+                                  />
+                                  <span>{child.name}</span>
+                                </label>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
 
-          {/* NƠI BÁN */}
           <div className="pl-sidebar-section">
-            <div className="pl-sidebar-title">Nơi Bán</div>
-            <ul className="pl-check-list">
-              {["Hồ Chí Minh", "Hà Nội"].map(loc => (
-                <li key={loc} onClick={() => toggleCheck(setCheckedLocation, checkedLocation, loc)}>
-                  <input type="checkbox" readOnly checked={checkedLocation.includes(loc)} />
-                  {loc}
-                </li>
-              ))}
-            </ul>
+            <div className="pl-sidebar-title">Mức giá</div>
+
+            {filterLoading ? (
+              <FilterSkeleton variant="price" />
+            ) : priceMax > priceMin ? (
+              <div className="pl-price-range">
+                <div
+                  className="pl-range-track"
+                  style={{
+                    "--pl-range-start": rangePercent + "%",
+                    "--pl-range-end": rangeEndPercent + "%",
+                  }}
+                >
+                  <input
+                    className="pl-range-input"
+                    type="range"
+                    min={priceMin}
+                    max={priceMax}
+                    step={sliderStep}
+                    value={selectedMinPrice}
+                    onChange={(event) =>
+                      handlePriceChange("min", event.target.value)
+                    }
+                    aria-label="Giá thấp nhất"
+                  />
+                  <input
+                    className="pl-range-input"
+                    type="range"
+                    min={priceMin}
+                    max={priceMax}
+                    step={sliderStep}
+                    value={selectedMaxPrice}
+                    onChange={(event) =>
+                      handlePriceChange("max", event.target.value)
+                    }
+                    aria-label="Giá cao nhất"
+                  />
+                </div>
+
+                <div className="pl-price-values">
+                  <span>{fmt(selectedMinPrice)}</span>
+                  <span>{fmt(selectedMaxPrice)}</span>
+                </div>
+              </div>
+            ) : null}
           </div>
 
-          {/* THƯƠNG HIỆU */}
           <div className="pl-sidebar-section">
-            <div className="pl-sidebar-title">Thương Hiệu</div>
-            <ul className="pl-check-list">
-              {["Rubies Studio", "Rubies Rubies"].map(b => (
-                <li key={b} onClick={() => toggleCheck(setCheckedBrand, checkedBrand, b)}>
-                  <input type="checkbox" readOnly checked={checkedBrand.includes(b)} />
-                  {b}
-                </li>
-              ))}
-            </ul>
-          </div>
+            <div className="pl-sidebar-title">Kích thước</div>
+            {filterLoading && <FilterSkeleton variant="sizes" />}
 
-          {/* CHỌN MỨC GIÁ */}
-          <div className="pl-sidebar-section">
-            <div className="pl-sidebar-title">Chọn Mức Giá</div>
-            <div className="pl-price-scroll">
+            {!filterLoading && (
               <ul className="pl-check-list">
-                {[
-                  "Dưới 200.000đ",
-                  "Từ 200.000đ - 400.000đ",
-                  "Từ 400.000đ - 600.000đ",
-                  "Từ 600.000đ - 800.000đ",
-                  "Từ 800.000đ - 1 triệu",
-                ].map(r => (
-                  <li key={r} onClick={() => toggleCheck(setCheckedPrice, checkedPrice, r)}>
-                    <input type="checkbox" readOnly checked={checkedPrice.includes(r)} />
-                    {r}
+                {filterOptions.sizes.map((size) => (
+                  <li key={size.value}>
+                    <label className="pl-check-label">
+                      <input
+                        className="form-check-input"
+                        type="checkbox"
+                        checked={filters.sizes.includes(size.value)}
+                        onChange={() => toggleFilterValue("sizes", size.value)}
+                      />
+                      <span>{size.label}</span>
+                    </label>
                   </li>
                 ))}
               </ul>
-            </div>
+            )}
           </div>
 
-          {/* KÍCH THƯỚC */}
           <div className="pl-sidebar-section">
-            <div className="pl-sidebar-title">Kích Thước</div>
-            <div className="pl-size-wrap">
-              {["XS", "S", "M", "L", "XL", "XXL", "XXXL"].map(sz => (
-                <button key={sz} className="pl-size-btn">{sz}</button>
-              ))}
-            </div>
+            <div className="pl-sidebar-title">Màu sắc</div>
+            {filterLoading && <FilterSkeleton variant="colors" />}
+
+            {!filterLoading && (
+              <>
+                <div className="pl-color-list">
+                  {filterOptions.colors.map((color) => {
+                    const isSelected = filters.colors.includes(color.value);
+
+                    return (
+                      <button
+                        className={
+                          "pl-color-btn" + (isSelected ? " active" : "")
+                        }
+                        key={color.value}
+                        onClick={() => toggleFilterValue("colors", color.value)}
+                        title={color.label}
+                        aria-label={"Lọc màu " + color.label}
+                        aria-pressed={isSelected}
+                      >
+                        <img
+                          className="pl-color-swatch"
+                          src={COLOR_IMAGES[color.value]}
+                          alt=""
+                          loading="lazy"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
         </aside>
 
         {/* ══════════ MAIN ══════════ */}
         <main className="pl-main">
-
-          {/* TOP ROW */}
           <div className="pl-main-top">
-            <h1 className="pl-main-heading">Thời Trang Nữ</h1>
+            <h1 className="adm-page-title">
+              {searchQuery ? "Kết quả tìm kiếm" : "Sản phẩm"}
+            </h1>
 
-            {/* Sort dropdown */}
-            <div className="pl-sort-wrap">
-              <button className="pl-sort-btn" onClick={() => setSortOpen(s => !s)}>
-                <i className="bi bi-sort-down-alt" />
-                Sắp xếp:&nbsp;<strong>{sortLabel}</strong>
-                <i className="bi bi-chevron-down" />
+            <div
+              className="dropdown"
+              ref={sortRef}
+              style={{ width: "17.5%", minWidth: 190 }}
+            >
+              <button
+                type="button"
+                className="form-control text-start d-flex justify-content-between align-items-center"
+                onClick={() => setSortOpen((prev) => !prev)}
+              >
+                <span>
+                  <i className="bi bi-sort-down me-2" />
+                  {SORT_OPTIONS.find((s) => s.key === filters.sort)?.label ||
+                    "Sắp xếp mặc định"}
+                </span>
+                <i
+                  className={`bi ${sortOpen ? "bi-caret-up" : "bi-caret-down"}`}
+                />
               </button>
 
               {sortOpen && (
-                <div className="pl-sort-menu">
-                  {SORT_OPTIONS.map(opt => (
-                    <button
-                      key={opt.value}
-                      className={`pl-sort-option${sortVal === opt.value ? " selected" : ""}`}
-                      onClick={() => handleSort(opt.value)}
-                    >
-                      {opt.label}
-                    </button>
+                <ul className="dropdown-menu show w-100 mt-1 shadow-sm">
+                  {SORT_OPTIONS.map((s) => (
+                    <li key={s.key}>
+                      <button
+                        type="button"
+                        className="dropdown-item fw-normal"
+                        onClick={() => {
+                          updateProductQuery({ sort: s.key });
+                          setSortOpen(false);
+                        }}
+                      >
+                        {s.label}
+                      </button>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
             </div>
           </div>
 
-          {/* GRID */}
-          <div className="pl-grid">
-            {pageProducts.map(p => (
-              <div className="pl-pcard" key={p.id}>
-                <div className="pl-pimg-wrap">
-                  <Link to={`/san-pham/${p.slug}`}>
-                    <img src={p.img} alt={p.name} loading="lazy" />
-                  </Link>
-                </div>
-                <div className="pl-pinfo">
-                  <Link to={`/san-pham/${p.slug}`} className="pl-pname">{p.name}</Link>
-                  <div className="pl-price-row">
-                    <span className="pl-price-current">{fmt(p.price)}</span>
-                    <span className="pl-price-original">{fmt(p.originalPrice)}</span>
-                  </div>
-                </div>
+          {searchQuery && (
+            <div className="pl-search-summary">
+              <span>
+                Có <strong>{pagination.totalItems}</strong> kết quả tìm kiếm phù
+                hợp với từ khóa <strong>"{searchQuery}"</strong>
+              </span>
+              <button onClick={() => removeSelectedFilter({ type: "search" })}>
+                Xóa kết quả tìm kiếm
+              </button>
+            </div>
+          )}
+
+          {loading ? (
+            <Loading text="Đang tải sản phẩm..." />
+          ) : productError ? (
+            <div className="page-empty pl-product-empty" role="status">
+              <EmptyState text={productError} />
+            </div>
+          ) : products.length === 0 ? (
+            <div className="page-empty pl-product-empty" role="status">
+              <EmptyState text="Không có sản phẩm nào để hiển thị" />
+            </div>
+          ) : (
+            <>
+              <div className="pl-grid">
+                {products.map((product) => (
+                  <ProductCard key={product.product_id} product={product} />
+                ))}
               </div>
-            ))}
-          </div>
 
-          {/* PAGINATION */}
-          <Pagination page={page} total={TOTAL_PAGES} onChange={handlePage} />
-
+              <Pagination
+                page={pagination.currentPage}
+                totalPages={pagination.totalPages}
+                totalItems={pagination.totalItems}
+                displayedCount={products.length}
+                label="sản phẩm"
+                onPageChange={handlePage}
+              />
+            </>
+          )}
         </main>
       </div>
-
-      {/* Đóng sort menu khi click ngoài */}
-      {sortOpen && (
-        <div
-          style={{ position: "fixed", inset: 0, zIndex: 99 }}
-          onClick={() => setSortOpen(false)}
-        />
-      )}
-    </>
+    </div>
   );
 }

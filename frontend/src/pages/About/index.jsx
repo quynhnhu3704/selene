@@ -1,280 +1,217 @@
-// frontend\src\pages\Contact.jsx
+// frontend\src\pages\About\index.jsx
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Helmet } from "react-helmet-async";
+import Breadcrumb from "../../components/layout/Breadcrumb";
 
 export default function Contact() {
-  const [form, setForm] = useState({ name: "", email: "", phone: "", content: "" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    content: "",
+  });
   const [sent, setSent] = useState(false);
+  const address = "48 Trần Quang Diệu, Phường Nhiêu Lộc, TP. HCM";
+  const mapQuery = encodeURIComponent(address);
 
-  const handleChange = (e) =>
-    setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
+  const handleChange = (e) => {
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    setSent(false);
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    // TODO: gọi API gửi form
-    console.log(form);
+    const subject = encodeURIComponent(
+      `Lời nhắn gửi SELENE STUDIO từ ${form.name.trim()}`,
+    );
+    const body = encodeURIComponent(
+      `Họ và tên: ${form.name.trim()}\nEmail: ${form.email.trim()}\nĐiện thoại: ${form.phone.trim()}\n\n${form.content.trim()}`,
+    );
+    window.location.href = `mailto:selenein2026@gmail.com?subject=${subject}&body=${body}`;
     setSent(true);
-    setTimeout(() => setSent(false), 3500);
   };
 
   return (
     <>
-      <style>{`
-        /* ── BREADCRUMB WRAP ── */
-        .ct-breadcrumb-wrap {
-          padding: 13px 75px;
-          background: #fff;
-          border-bottom: 1px solid #f0f0f0;
-        }
+      <Helmet>
+        <title>Về chúng tôi | Selene</title>
+        <meta
+          name="description"
+          content={`Kết nối với SELENE STUDIO tại ${address}. Điện thoại: 098 462 4532. Email: selenein2026@gmail.com.`}
+        />
+      </Helmet>
 
-        /* ── PAGE WRAPPER ── */
-        .ct-page {
-          padding: 48px 75px 72px;
-          background: #fff;
-          min-height: 80vh;
-        }
-
-        /* ── LAYOUT: FORM trái + MAP phải ── */
-        .ct-layout {
-          display: flex;
-          align-items: flex-start;
-          gap: 48px;
-        }
-
-        /* ── LEFT: thông tin + form ── */
-        .ct-left {
-          flex: 0 0 46%;
-          max-width: 46%;
-        }
-
-        .ct-heading {
-          font-size: 17px;
-          font-weight: 800;
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
-          color: #111;
-          margin-bottom: 20px;
-        }
-
-        /* thông tin liên hệ */
-        .ct-info { margin-bottom: 28px; }
-        .ct-info p {
-          font-size: 14.5px;
-          color: #222;
-          margin-bottom: 8px;
-          line-height: 1.6;
-        }
-        .ct-info strong { font-weight: 700; color: #111; }
-        .ct-info a { color: #871B1B; text-decoration: none; font-weight: 600; }
-        .ct-info a:hover { text-decoration: underline; }
-
-        /* ── FORM ── */
-        .ct-form { display: flex; flex-direction: column; gap: 14px; }
-
-        /* hàng ngang: họ tên + email */
-        .ct-form-row {
-          display: flex;
-          gap: 14px;
-        }
-        .ct-form-row .ct-input { flex: 1; }
-
-        /* input chung */
-        .ct-input {
-          width: 100%;
-          border: 1.5px solid #d8d8d8;
-          border-radius: 6px;
-          padding: 13px 15px;
-          font-size: 14px;
-          font-family: 'Montserrat', sans-serif;
-          color: #333;
-          outline: none;
-          background: #fff;
-          transition: border-color 0.2s;
-          resize: none;
-        }
-        .ct-input::placeholder { color: #bbb; }
-        .ct-input:focus { border-color: #871B1B; }
-
-        textarea.ct-input {
-          height: 150px;
-          resize: vertical;
-        }
-
-        /* nút gửi */
-        .ct-btn-submit {
-          align-self: flex-start;
-          padding: 13px 36px;
-          background: #111;
-          color: #fff;
-          font-size: 14px;
-          font-weight: 700;
-          font-family: 'Montserrat', sans-serif;
-          border: none;
-          border-radius: 6px;
-          cursor: pointer;
-          letter-spacing: 0.4px;
-          transition: background 0.18s, transform 0.1s;
-          margin-top: 4px;
-        }
-        .ct-btn-submit:hover { background: #871B1B; }
-        .ct-btn-submit:active { transform: scale(0.97); }
-
-        /* toast success */
-        .ct-toast {
-          margin-top: 12px;
-          padding: 10px 16px;
-          background: #e8f5e9;
-          border: 1px solid #a5d6a7;
-          border-radius: 6px;
-          font-size: 13.5px;
-          color: #2e7d32;
-          font-weight: 600;
-        }
-
-        /* ── RIGHT: MAP ── */
-        .ct-right {
-          flex: 1 1 0;
-          min-width: 0;
-        }
-
-        .ct-map-wrap {
-          width: 100%;
-          border-radius: 8px;
-          overflow: hidden;
-          border: 1px solid #e0e0e0;
-          box-shadow: 0 2px 12px rgba(0,0,0,0.08);
-          line-height: 0;
-        }
-
-        .ct-map-wrap iframe {
-          width: 100%;
-          height: 520px;
-          border: none;
-          display: block;
-        }
-
-        /* ── RESPONSIVE ── */
-        @media (max-width: 1520px) {
-          .ct-breadcrumb-wrap { padding: 13px 24px; }
-          .ct-page { padding: 36px 24px 56px; }
-        }
-        @media (max-width: 900px) {
-          .ct-layout { flex-direction: column; gap: 32px; }
-          .ct-left { flex: unset; max-width: 100%; width: 100%; }
-          .ct-right { width: 100%; }
-          .ct-map-wrap iframe { height: 360px; }
-        }
-        @media (max-width: 560px) {
-          .ct-form-row { flex-direction: column; gap: 14px; }
-          .ct-map-wrap iframe { height: 280px; }
-        }
-      `}</style>
-
-      {/* ── BREADCRUMB ── */}
       <div className="ct-breadcrumb-wrap">
-        <nav aria-label="breadcrumb">
-          <ol className="breadcrumb mb-0">
-            <li className="breadcrumb-item">
-              <Link to="/">Trang chủ</Link>
-            </li>
-            <li className="breadcrumb-item active" aria-current="page">
-              Về chúng tôi
-            </li>
-          </ol>
-        </nav>
+        <Breadcrumb
+          items={[{ label: "Trang chủ", path: "/" }, { label: "Về chúng tôi" }]}
+        />
       </div>
 
-      {/* ── TRANG NỘI DUNG ── */}
       <div className="ct-page">
         <div className="ct-layout">
-
-          {/* ═══ CỘT TRÁI: thông tin + form ═══ */}
-          <div className="ct-left">
-
-            <h1 className="ct-heading">Ý kiến của bạn về Rubies</h1>
-
+          {/* ── THÔNG TIN + FORM ── */}
+          <section aria-labelledby="ct-contact-title">
+            <h1 className="adm-page-title" id="ct-contact-title">
+              Kết nối với Selene
+            </h1>
             <div className="ct-info">
-              <p>
-                <strong>Địa chỉ:</strong>&nbsp;
-                47 - 49 Trần Quang Diệu, Phường 14, Quận 3, TP. HCM
-              </p>
-              <p>
-                <strong>Hotline:</strong>&nbsp;
-                <a href="tel:0703470938">070 347 0938</a>
-              </p>
-              <p>
-                <strong>Email:</strong>&nbsp;
-                <a href="mailto:rubiesin2015@gmail.com">rubiesin2015@gmail.com</a>
-              </p>
+              <div className="ct-info-item">
+                <span className="ct-info-icon">
+                  <i className="bi bi-geo-alt" aria-hidden="true" />
+                </span>
+                <div>
+                  <strong>Địa chỉ studio</strong>
+                  <p>{address}</p>
+                </div>
+              </div>
+              <div className="ct-info-item">
+                <span className="ct-info-icon">
+                  <i className="bi bi-telephone" aria-hidden="true" />
+                </span>
+                <div>
+                  <strong>Điện thoại</strong>
+                  <a href="tel:0984624532">098 462 4532</a>
+                </div>
+              </div>
+              <div className="ct-info-item">
+                <span className="ct-info-icon">
+                  <i className="bi bi-envelope" aria-hidden="true" />
+                </span>
+                <div>
+                  <strong>Email</strong>
+                  <a href="mailto:selenein2026@gmail.com">
+                    selenein2026@gmail.com
+                  </a>
+                </div>
+              </div>
             </div>
 
-            <form className="ct-form" onSubmit={handleSubmit} noValidate>
-
-              {/* Họ và tên + Email */}
+            <form className="ct-form" onSubmit={handleSubmit}>
               <div className="ct-form-row">
+                <div>
+                  <label className="form-label" htmlFor="ct-name">
+                    Họ và tên <span className="text-danger">*</span>
+                  </label>
+                  <input
+                    id="ct-name"
+                    className="form-control"
+                    type="text"
+                    name="name"
+                    placeholder="Nhập họ và tên"
+                    autoComplete="name"
+                    maxLength={100}
+                    required
+                    value={form.name}
+                    onChange={handleChange}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" htmlFor="ct-email">
+                    Email <span className="text-danger">*</span>
+                  </label>
+                  <input
+                    id="ct-email"
+                    className="form-control"
+                    type="email"
+                    name="email"
+                    placeholder="Nhập địa chỉ email"
+                    autoComplete="email"
+                    maxLength={100}
+                    required
+                    value={form.email}
+                    onChange={handleChange}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="form-label" htmlFor="ct-phone">
+                  Điện thoại{" "}
+                  <span className="text-muted fw-normal">(không bắt buộc)</span>
+                </label>
                 <input
-                  className="ct-input"
-                  type="text"
-                  name="name"
-                  placeholder="Họ và tên"
-                  value={form.name}
-                  onChange={handleChange}
-                />
-                <input
-                  className="ct-input"
-                  type="email"
-                  name="email"
-                  placeholder="Email"
-                  value={form.email}
+                  id="ct-phone"
+                  className="form-control"
+                  type="tel"
+                  name="phone"
+                  placeholder="Nhập số điện thoại"
+                  autoComplete="tel"
+                  maxLength={20}
+                  value={form.phone}
                   onChange={handleChange}
                 />
               </div>
-
-              {/* Điện thoại */}
-              <input
-                className="ct-input"
-                type="tel"
-                name="phone"
-                placeholder="Điện thoại"
-                value={form.phone}
-                onChange={handleChange}
-              />
-
-              {/* Nội dung */}
-              <textarea
-                className="ct-input"
-                name="content"
-                placeholder="Nội dung"
-                value={form.content}
-                onChange={handleChange}
-              />
-
-              <button type="submit" className="ct-btn-submit">
-                Gửi thông tin
+              <div>
+                <label className="form-label" htmlFor="ct-content">
+                  Lời nhắn của bạn <span className="text-danger">*</span>
+                </label>
+                <textarea
+                  id="ct-content"
+                  className="form-control"
+                  name="content"
+                  placeholder="Bạn muốn chia sẻ điều gì với Selene?"
+                  rows={5}
+                  maxLength={2000}
+                  required
+                  value={form.content}
+                  onChange={handleChange}
+                />
+              </div>
+              <p className="ct-note" id="ct-email-note">
+                Biểu mẫu sẽ mở ứng dụng email với lời nhắn soạn sẵn. Bạn vui
+                lòng nhấn gửi trong ứng dụng email để liên hệ Selene.
+              </p>
+              <button
+                type="submit"
+                className="ct-btn-submit form-btn btn btn-dark fw-semibold px-4"
+                aria-describedby="ct-email-note"
+              >
+                Soạn email gửi Selene{" "}
+                <i className="bi bi-arrow-up-right" aria-hidden="true" />
               </button>
-
               {sent && (
-                <div className="ct-toast">
-                  ✓ Cảm ơn bạn! Chúng tôi sẽ liên hệ sớm nhất có thể.
+                <div className="ct-toast" role="status">
+                  Lời nhắn đã sẵn sàng. Nếu ứng dụng email chưa mở, bạn có thể
+                  gửi trực tiếp đến selenein2026@gmail.com hoặc gọi 098 462
+                  4532.
                 </div>
               )}
-
             </form>
-          </div>
+          </section>
 
-          {/* ═══ CỘT PHẢI: Google Map ═══ */}
-          <div className="ct-right">
+          {/* ── GOOGLE MAP ── */}
+          <section className="ct-right" aria-labelledby="ct-map-title">
+            <div className="ct-map-header">
+              <p className="ct-eyebrow">Ghé thăm chúng mình</p>
+              <h2 className="adm-page-title" id="ct-map-title">
+                Hẹn bạn tại Selene
+              </h2>
+              <p className="ct-description">{address}</p>
+            </div>
             <div className="ct-map-wrap">
               <iframe
-                title="Rubies Studio - Bản đồ"
-                src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3919.5177580073!2d106.6827!3d10.7763!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x31752f1b7c3a1d3b%3A0x0!2s47+Tr%E1%BA%A7n+Quang+Di%E1%BB%87u%2C+Ph%C6%B0%E1%BB%9Dng+14%2C+Qu%E1%BA%ADn+3%2C+Th%C3%A0nh+ph%E1%BB%91+H%E1%BB%93+Ch%C3%AD+Minh!5e0!3m2!1svi!2s!4v1700000000000"
-                allowFullScreen=""
+                title="SELENE STUDIO - Bản đồ 54 Trần Quang Diệu"
+                src={`https://www.google.com/maps?q=${mapQuery}&output=embed`}
+                allowFullScreen
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
               />
             </div>
-          </div>
-
+            <div className="ct-map-footer">
+              <p>
+                <strong>SELENE STUDIO</strong>Một điểm hẹn cho phong cách của
+                bạn.
+              </p>
+              <a
+                href={`https://www.google.com/maps/dir/?api=1&destination=${mapQuery}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ct-btn-directions form-btn btn btn-outline-dark fw-semibold px-4"
+              >
+                <i className="bi bi-sign-turn-right me-2" aria-hidden="true" />
+                Chỉ đường
+              </a>
+            </div>
+          </section>
         </div>
       </div>
     </>
