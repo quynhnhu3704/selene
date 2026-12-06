@@ -1695,12 +1695,17 @@
 }
 
 .dash-footer p {
-  max-width: 780px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin: 0;
 }
 
 .dash-footer > span {
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .dash-footer i {

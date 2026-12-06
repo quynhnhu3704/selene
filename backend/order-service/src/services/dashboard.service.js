@@ -46,15 +46,17 @@ export const getDashboardRange = (query, now = new Date()) => {
 };
 
 const summarize = (orders) => {
-  const recognized = orders.filter(isRecognized);
-  const revenue = recognized.reduce(
+  const placed = orders.filter(
+    (order) => !["cancel", "cancelled"].includes(order.status),
+  );
+  const revenue = placed.reduce(
     (sum, order) => sum + amount(order.final_amount),
     0,
   );
   return {
     revenue,
     orders: orders.length,
-    units: recognized.reduce(
+    units: placed.reduce(
       (sum, order) =>
         sum +
         (order.order_items || []).reduce(
@@ -63,9 +65,9 @@ const summarize = (orders) => {
         ),
       0,
     ),
-    buyers: new Set(recognized.map((order) => order.account_id).filter(Boolean))
+    buyers: new Set(placed.map((order) => order.account_id).filter(Boolean))
       .size,
-    average: recognized.length ? revenue / recognized.length : 0,
+    average: placed.length ? revenue / placed.length : 0,
     completion: orders.length
       ? (orders.filter((order) =>
           ["delivered", "completed"].includes(order.status),
@@ -73,7 +75,7 @@ const summarize = (orders) => {
           orders.length) *
         100
       : 0,
-    recognized: recognized.length,
+    recognized: orders.filter(isRecognized).length,
   };
 };
 
@@ -86,6 +88,43 @@ export const buildDashboardStatistics = (orders, range) => {
     const time = Date.parse(order.created_at);
     return time >= range.previousStart && time < range.start;
   });
+  const activeOrders = current.filter(
+    (order) => !["cancel", "cancelled"].includes(order.status),
+  );
+  const insightProducts = new Map();
+  const insightHours = Array.from({ length: 24 }, (_, hour) => ({
+    name: `${String(hour).padStart(2, "0")}h`,
+    orders: 0,
+  }));
+  activeOrders.forEach((order) => {
+    const hour = new Date(Date.parse(order.created_at) + OFFSET).getUTCHours();
+    insightHours[hour].orders += 1;
+    (order.order_items || []).forEach((item) => {
+      const key = item.product_id || item.product_name || "unknown";
+      if (!insightProducts.has(key)) {
+        insightProducts.set(key, {
+          id: key,
+          name: item.product_name || "Sản phẩm đã xóa",
+          units: 0,
+          revenue: 0,
+        });
+      }
+      const product = insightProducts.get(key);
+      product.units += amount(item.quantity);
+      product.revenue += amount(item.quantity) * amount(item.unit_price);
+    });
+  });
+  const insights = {
+    pending: activeOrders.filter(
+      (order) =>
+        ["pending", "unpaid"].includes(order.status) ||
+        order.payment_status === "unpaid",
+    ).length,
+    bestProduct: [...insightProducts.values()].sort(
+      (a, b) => b.units - a.units || b.revenue - a.revenue,
+    )[0] || null,
+    peakHour: insightHours.sort((a, b) => b.orders - a.orders)[0],
+  };
   const timeline = Array.from({ length: range.days }, (_, index) => ({
     date: dateKey(range.start + index * DAY),
     revenue: 0,
@@ -94,7 +133,6 @@ export const buildDashboardStatistics = (orders, range) => {
   }));
   const statuses = Object.create(null);
   const payments = Object.create(null);
-  const products = Object.create(null);
   const sizes = Object.create(null);
   const weekdays = [
     "Chủ nhật",
@@ -115,7 +153,7 @@ export const buildDashboardStatistics = (orders, range) => {
       1;
   });
   previous.forEach((order) => {
-    if (isRecognized(order))
+    if (!["cancel", "cancelled"].includes(order.status))
       timeline[
         Math.floor((Date.parse(order.created_at) - range.previousStart) / DAY)
       ].previousRevenue += amount(order.final_amount);
@@ -143,23 +181,13 @@ export const buildDashboardStatistics = (orders, range) => {
       ? order.payment_status
       : "unknown";
     payments[method][paymentStatus] += 1;
-    timeline[index].orders += 1;
     weekdays[local.getUTCDay()].orders += 1;
     hours[local.getUTCHours()].orders += 1;
 
-    if (!isRecognized(order)) return;
+    if (["cancel", "cancelled"].includes(order.status)) return;
+    timeline[index].orders += 1;
     timeline[index].revenue += amount(order.final_amount);
     (order.order_items || []).forEach((item) => {
-      const key = item.product_id || item.product_name || "unknown";
-      if (!products[key])
-        products[key] = {
-          id: key,
-          name: item.product_name || "Sản phẩm đã xóa",
-          units: 0,
-          revenue: 0,
-        };
-      products[key].units += amount(item.quantity);
-      products[key].revenue += amount(item.quantity) * amount(item.unit_price);
       const size = item.size || "Không phân loại";
       sizes[size] = (sizes[size] || 0) + amount(item.quantity);
     });
@@ -178,13 +206,14 @@ export const buildDashboardStatistics = (orders, range) => {
     },
     summary: summarize(current),
     previous: summarize(previous),
+    insights,
     timeline,
     statuses: Object.entries(statuses).map(([name, value]) => ({
       name,
       value,
     })),
     payments: Object.values(payments),
-    products: Object.values(products).sort(
+    products: [...insightProducts.values()].sort(
       (a, b) => b.units - a.units || b.revenue - a.revenue,
     ),
     sizes: Object.entries(sizes)

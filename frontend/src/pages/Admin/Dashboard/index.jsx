@@ -78,7 +78,7 @@ const STATS = [
     label: "Doanh thu ghi nhận",
     icon: "bi-wallet2",
     money: true,
-    note: "Đã giao / hoàn thành và đã thanh toán",
+    note: "Tất cả đơn đã đặt trong kỳ, trừ đơn đã hủy",
   },
   {
     key: "orders",
@@ -90,20 +90,20 @@ const STATS = [
     key: "units",
     label: "Sản phẩm đã bán",
     icon: "bi-box-seam",
-    note: "Số lượng từ đơn ghi nhận doanh thu",
+    note: "Số lượng từ đơn đã đặt trong kỳ, trừ đơn đã hủy",
   },
   {
     key: "buyers",
     label: "Khách đã mua",
     icon: "bi-people",
-    note: "Tài khoản có đơn ghi nhận doanh thu",
+    note: "Tài khoản thuộc mọi vai trò có đơn chưa hủy trong kỳ",
   },
   {
     key: "average",
     label: "Giá trị đơn trung bình",
     icon: "bi-receipt",
     money: true,
-    note: "Doanh thu / số đơn ghi nhận",
+    note: "Doanh thu / số đơn đã đặt trong kỳ, trừ đơn đã hủy",
   },
   {
     key: "completion",
@@ -431,13 +431,9 @@ export default function Dashboard() {
     .sort((a, b) => b[productMetric] - a[productMetric])
     .slice(0, 6);
   const chosenStatus = statuses.find((item) => item.key === selectedStatus);
-  const pending = statuses
-    .filter((item) => ["pending", "unpaid"].includes(item.key))
-    .reduce((sum, item) => sum + item.value, 0);
-  const bestProduct = data?.products?.[0];
-  const peakHour = [...(data?.hours || [])].sort(
-    (a, b) => b.orders - a.orders,
-  )[0];
+  const pending = data?.insights?.pending || 0;
+  const bestProduct = data?.insights?.bestProduct;
+  const peakHour = data?.insights?.peakHour;
 
   return (
     <div className="dash-page">
@@ -626,7 +622,7 @@ export default function Dashboard() {
                     <strong>
                       {trend === "revenue"
                         ? fmtVND(data.summary.revenue)
-                        : `${number(data.summary.orders)} đơn`}
+                        : `${number(data.timeline.reduce((total, day) => total + day.orders, 0))} đơn`}
                     </strong>
                     <span>trong {data.period.days} ngày</span>
                   </div>
@@ -903,11 +899,24 @@ export default function Dashboard() {
                             dataKey="name"
                             {...AXIS}
                             width={125}
-                            tickFormatter={(value) =>
-                              value.length > 18
-                                ? `${value.slice(0, 18)}…`
-                                : value
-                            }
+                            tick={({ x, y, payload }) => (
+                              <foreignObject x={0} y={y - 12} width={x} height={24}>
+                                <div
+                                  title={payload.value}
+                                  style={{
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                    textAlign: "right",
+                                    fontSize: 11,
+                                    lineHeight: "24px",
+                                    color: AXIS.tick.fill,
+                                  }}
+                                >
+                                  {payload.value}
+                                </div>
+                              </foreignObject>
+                            )}
                           />
                           <Tooltip
                             content={
@@ -1220,12 +1229,8 @@ export default function Dashboard() {
               )}
             </ChartCard>
             <footer className="dash-footer">
-              <p>
-                <i className="bi bi-info-circle" /> Tất cả thống kê được nhóm
-                theo ngày đặt đơn (GMT+7). Doanh thu chỉ tính đơn đã giao / hoàn
-                thành và đã thanh toán; gồm giảm giá và phí vận chuyển. Trạng
-                thái là trạng thái hiện tại của đơn, nên số liệu kỳ trước có thể
-                thay đổi.
+              <p title="Theo ngày đặt đơn (GMT+7). Doanh thu tính mọi đơn chưa hủy, không phụ thuộc giao hàng/thanh toán; đã trừ giảm giá và gồm phí vận chuyển. Số liệu cập nhật theo trạng thái hiện tại của đơn.">
+                <i className="bi bi-info-circle" /> Theo ngày đặt đơn (GMT+7). Doanh thu tính mọi đơn chưa hủy, đã trừ giảm giá và gồm phí vận chuyển.
               </p>
               <span>
                 <i className="bi bi-check2-circle" /> Cập nhật{" "}
