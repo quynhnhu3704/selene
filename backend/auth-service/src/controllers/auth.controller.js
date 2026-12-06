@@ -10,6 +10,10 @@ const COOKIE_OPTIONS = {
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 ngày tính bằng ms
 };
 
+const FRONTEND_URL = (
+  process.env.FRONTEND_URL || "http://localhost:5173"
+).replace(/\/+$/, "");
+
 // Xử lý đăng ký
 export const handleRegister = async (req, res) => {
   try {
@@ -156,7 +160,7 @@ export const handleLoginWithGoogle = async (req, res) => {
     // để bắn Token về Frontend hoặc chuyển hướng trình duyệt kèm Token qua query parameters.
     // Dưới đây là cách chuyển hướng đưa token về Frontend (Vite cổng 5173):
     return res.redirect(
-      `http://localhost:5173/auth/success?accessToken=${result.accessToken}&user=${userString}`,
+      `${FRONTEND_URL}/auth/success?accessToken=${result.accessToken}&user=${userString}`,
     );
 
     // const redirectUrl = `http://localhost:5173/tai-khoan/dang-nhap?accessToken=${result.accessToken}&refreshToken=${result.refreshToken}&user=${userString}`;
@@ -172,7 +176,7 @@ export const handleLoginWithGoogle = async (req, res) => {
   } catch (error) {
     console.error("Lỗi Controller Google Callback:", error.message);
     return res.redirect(
-      `http://localhost:5173/tai-khoan/dang-nhap?error=${encodeURIComponent(error.message)}`,
+      `${FRONTEND_URL}/tai-khoan/dang-nhap?error=${encodeURIComponent(error.message)}`,
     );
   }
 };
