@@ -22,7 +22,9 @@ export const getAdminVouchers = async (params = {}) => {
   } catch (err) {
     // Dự phòng trường hợp backend map GET tại /manage/vouchers/add
     if (err.response?.status === 404) {
-      const fallback = await http.get("/orders/manage/vouchers/add", { params });
+      const fallback = await http.get("/orders/manage/vouchers/add", {
+        params,
+      });
       return fallback.data;
     }
     throw err;

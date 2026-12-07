@@ -1,5 +1,8 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 // frontend\src\pages\Admin\Products\index.jsx
 import { useEffect, useRef, useState } from "react";
@@ -523,7 +526,14 @@ export default function AdminProducts() {
                   className="text-center text-danger fw-semibold py-5"
                   style={{ fontSize: 14 }}
                 >
-                  {connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : error}
+                  {connectionError ? (
+                    <ConnectionErrorState
+                      message={error}
+                      onRetry={() => setRevision((value) => value + 1)}
+                    />
+                  ) : (
+                    error
+                  )}
                 </td>
               </tr>
             ) : products.length === 0 ? (

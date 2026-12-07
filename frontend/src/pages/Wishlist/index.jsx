@@ -42,11 +42,13 @@ export default function Wishlist() {
         );
       case "price_asc":
         return items.sort(
-          (a, b) => Number(a.discount_price || 0) - Number(b.discount_price || 0),
+          (a, b) =>
+            Number(a.discount_price || 0) - Number(b.discount_price || 0),
         );
       case "price_desc":
         return items.sort(
-          (a, b) => Number(b.discount_price || 0) - Number(a.discount_price || 0),
+          (a, b) =>
+            Number(b.discount_price || 0) - Number(a.discount_price || 0),
         );
       default:
         return items;

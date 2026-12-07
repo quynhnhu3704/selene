@@ -63,7 +63,9 @@ export default function ProductSection({
         <div className="pl-home-title">
           <h2>
             {titleAccent ? title.slice(0, -titleAccent.length) : title}
-            {titleAccent && <span className="home-title-accent">{titleAccent}</span>}
+            {titleAccent && (
+              <span className="home-title-accent">{titleAccent}</span>
+            )}
           </h2>
 
           <div className="rb-divider">
@@ -72,8 +74,8 @@ export default function ProductSection({
             <div className="gl" />
           </div>
         </div>
-        <Link className="pl-home-view-all" to="/san-pham">
-          Xem tất cả <span aria-hidden="true">→</span>
+        <Link className="pl-home-view-all form-link-sm" to="/san-pham">
+          Xem tất cả <i className="bi bi-arrow-right" aria-hidden="true" />
         </Link>
       </div>
 
@@ -98,71 +100,73 @@ export default function ProductSection({
       ) : (
         <div className="pl-home-slider-wrap">
           <div className="pl-home-slider" ref={sliderRef}>
-              {products.map((product) => {
-                const isOutOfStock =
-                  product.is_out_of_stock === true ||
-                  (product.stock_quantity !== undefined &&
-                    Number(product.stock_quantity) <= 0) ||
-                  (Array.isArray(product.variants) &&
-                    product.variants.length > 0 &&
-                    product.variants.every(
-                      (v) => Number(v.stock_quantity || 0) <= 0,
-                    ));
+            {products.map((product) => {
+              const isOutOfStock =
+                product.is_out_of_stock === true ||
+                (product.stock_quantity !== undefined &&
+                  Number(product.stock_quantity) <= 0) ||
+                (Array.isArray(product.variants) &&
+                  product.variants.length > 0 &&
+                  product.variants.every(
+                    (v) => Number(v.stock_quantity || 0) <= 0,
+                  ));
 
-                return (
-                  <div className="pl-home-product-item" key={product.product_id}>
-                    <div
-                      className={`pl-pcard${isOutOfStock ? " is-out-of-stock" : ""}`}
-                    >
-                      <div className="pl-pimg-wrap">
-                        {isOutOfStock && (
-                          <span className="pl-badge-out-of-stock">
-                            Hết hàng
+              return (
+                <div className="pl-home-product-item" key={product.product_id}>
+                  <div
+                    className={`pl-pcard${isOutOfStock ? " is-out-of-stock" : ""}`}
+                  >
+                    <div className="pl-pimg-wrap">
+                      {isOutOfStock && (
+                        <span className="pl-badge-out-of-stock">Hết hàng</span>
+                      )}
+                      <ProductLink productId={product.product_id}>
+                        <ProductImage
+                          src={product.image_url}
+                          alt=""
+                          loading="lazy"
+                        />
+                        {product.second_image_url && (
+                          <img
+                            key={product.second_image_url}
+                            className="pl-pimg-secondary"
+                            src={product.second_image_url}
+                            alt=""
+                            aria-hidden="true"
+                            loading="lazy"
+                            onError={(event) => {
+                              event.currentTarget.style.display = "none";
+                            }}
+                          />
+                        )}
+                      </ProductLink>
+                    </div>
+
+                    <div className="pl-pinfo">
+                      <ProductLink
+                        className="pl-pname"
+                        productId={product.product_id}
+                      >
+                        {product.product_name}
+                      </ProductLink>
+
+                      <div className="pl-price-row">
+                        <span className="pl-price-current">
+                          {fmt(product.discount_price)}
+                        </span>
+
+                        {Number(product.original_price) >
+                          Number(product.discount_price) && (
+                          <span className="pl-price-original">
+                            {fmt(product.original_price)}
                           </span>
                         )}
-                        <ProductLink productId={product.product_id}>
-                      <ProductImage src={product.image_url} alt="" loading="lazy" />
-                      {product.second_image_url && (
-                        <img
-                          key={product.second_image_url}
-                          className="pl-pimg-secondary"
-                          src={product.second_image_url}
-                          alt=""
-                          aria-hidden="true"
-                          loading="lazy"
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                        />
-                      )}
-                    </ProductLink>
-                  </div>
-
-                  <div className="pl-pinfo">
-                    <ProductLink
-                      className="pl-pname"
-                      productId={product.product_id}
-                    >
-                      {product.product_name}
-                    </ProductLink>
-
-                    <div className="pl-price-row">
-                      <span className="pl-price-current">
-                        {fmt(product.discount_price)}
-                      </span>
-
-                      {Number(product.original_price) >
-                        Number(product.discount_price) && (
-                        <span className="pl-price-original">
-                          {fmt(product.original_price)}
-                        </span>
-                      )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
           </div>
           {(canScrollPrev || canScrollNext) && (
             <>
@@ -188,7 +192,6 @@ export default function ProductSection({
           )}
         </div>
       )}
-
     </section>
   );
 }

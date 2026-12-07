@@ -28,7 +28,8 @@ app.use(
 const AUTH_SERVICE_URL = process.env.AUTH_SERVICE_URL;
 const ORDER_SERVICE_URL = process.env.ORDER_SERVICE_URL;
 const PRODUCT_SERVICE_URL = process.env.PRODUCT_SERVICE_URL;
-const CHAT_SERVICE_URL = process.env.CHAT_SERVICE_URL || "http://127.0.0.1:8005";
+const CHAT_SERVICE_URL =
+  process.env.CHAT_SERVICE_URL || "http://127.0.0.1:8005";
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://127.0.0.1:8006";
 
 // Giữ nguyên đường dẫn Socket.IO qua Gateway, kể cả WebSocket upgrade đầu tiên.
@@ -56,7 +57,9 @@ app.use(
           err.message,
         );
         if (res.headersSent || res.destroyed) return;
-        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code) ? 504 : 502;
+        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code)
+          ? 504
+          : 502;
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -95,9 +98,16 @@ app.use(
       error: (err, req, res) => {
         console.error("Proxy Error (Product):", err.message);
         if (res.headersSent || res.destroyed) return;
-        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code) ? 504 : 502;
+        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code)
+          ? 504
+          : 502;
         res.writeHead(status, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ success: false, message: "Product Service Unavailable" }));
+        res.end(
+          JSON.stringify({
+            success: false,
+            message: "Product Service Unavailable",
+          }),
+        );
       },
     },
   }),
@@ -120,7 +130,9 @@ app.use(
         );
         if (res.headersSent || res.destroyed) return;
         // ECONNREFUSED: ai-service chưa chạy; ETIMEDOUT/ECONNRESET: ai-service phản hồi quá lâu.
-        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code) ? 504 : 502;
+        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code)
+          ? 504
+          : 502;
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
@@ -143,9 +155,16 @@ app.use(
       error: (err, req, res) => {
         console.error("Proxy Error (Order):", err.message);
         if (res.headersSent || res.destroyed) return;
-        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code) ? 504 : 502;
+        const status = ["ETIMEDOUT", "ECONNRESET"].includes(err.code)
+          ? 504
+          : 502;
         res.writeHead(status, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ success: false, message: "Order Service Unavailable" }));
+        res.end(
+          JSON.stringify({
+            success: false,
+            message: "Order Service Unavailable",
+          }),
+        );
       },
     },
   }),

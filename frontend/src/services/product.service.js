@@ -2,7 +2,11 @@
 import http from "./http";
 import { isLoggedIn } from "../utils/auth";
 
-export const getProducts = async (filters = {}, fallbackLimit = 12, { signal } = {}) => {
+export const getProducts = async (
+  filters = {},
+  fallbackLimit = 12,
+  { signal } = {},
+) => {
   const normalizedFilters =
     typeof filters === "number"
       ? { page: filters, limit: fallbackLimit }
@@ -178,7 +182,6 @@ export {
   updatePromotionItemStatus,
 } from "./promotion.service";
 
-
 export const createAdminProduct = async (formData) => {
   const res = await http.post("/products/manage/product/add", formData);
   return res.data;
@@ -210,13 +213,19 @@ const GUEST_SEARCH_HISTORY_LIMIT = 20;
 let lastRecordedSearchSignature = "";
 
 function normalizeSearchFilters(rawFilters = {}) {
-  if (!rawFilters || typeof rawFilters !== "object" || Array.isArray(rawFilters)) {
+  if (
+    !rawFilters ||
+    typeof rawFilters !== "object" ||
+    Array.isArray(rawFilters)
+  ) {
     return {};
   }
   const normalized = {};
   for (const key of ["categories", "sizes", "colors"]) {
     if (Array.isArray(rawFilters[key]) && rawFilters[key].length > 0) {
-      normalized[key] = rawFilters[key].map((v) => String(v).trim()).filter(Boolean);
+      normalized[key] = rawFilters[key]
+        .map((v) => String(v).trim())
+        .filter(Boolean);
     }
   }
   if (rawFilters.minPrice !== null && rawFilters.minPrice !== undefined) {
@@ -238,7 +247,9 @@ export const getGuestSearchHistory = () => {
 };
 
 export const saveSearchHistory = ({ keyword = "", filters = {} } = {}) => {
-  const cleanKeyword = String(keyword || "").trim().slice(0, 200);
+  const cleanKeyword = String(keyword || "")
+    .trim()
+    .slice(0, 200);
   const cleanFilters = normalizeSearchFilters(filters);
 
   if (!cleanKeyword && Object.keys(cleanFilters).length === 0) {
@@ -270,7 +281,9 @@ export const saveSearchHistory = ({ keyword = "", filters = {} } = {}) => {
     const existing = getGuestSearchHistory().filter(
       (item) =>
         JSON.stringify({
-          keyword: String(item?.keyword || "").trim().toLowerCase(),
+          keyword: String(item?.keyword || "")
+            .trim()
+            .toLowerCase(),
           filters: item?.filters || {},
         }) !== signature,
     );

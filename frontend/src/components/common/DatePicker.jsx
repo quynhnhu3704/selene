@@ -28,7 +28,16 @@ function parseDate(value) {
 }
 
 // Preserve the YYYY-MM-DD values expected by forms and APIs, in local time.
-export function DateInput({ value, onChange, min, max, name, id, "aria-label": ariaLabel, ...props }) {
+export function DateInput({
+  value,
+  onChange,
+  min,
+  max,
+  name,
+  id,
+  "aria-label": ariaLabel,
+  ...props
+}) {
   return (
     <DatePicker
       {...props}
@@ -38,9 +47,11 @@ export function DateInput({ value, onChange, min, max, name, id, "aria-label": a
       selected={parseDate(value)}
       minDate={parseDate(min)}
       maxDate={parseDate(max)}
-      onChange={(date) => onChange?.({
-        target: { name, id, value: date ? format(date, "yyyy-MM-dd") : "" },
-      })}
+      onChange={(date) =>
+        onChange?.({
+          target: { name, id, value: date ? format(date, "yyyy-MM-dd") : "" },
+        })
+      }
     />
   );
 }

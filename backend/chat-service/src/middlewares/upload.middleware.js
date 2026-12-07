@@ -32,12 +32,13 @@ export const chatUpload = multer({
 
     if (blockedExtensions.some((ext) => originalName.endsWith(ext))) {
       return cb(
-        new Error("Loại tệp thực thi này không được phép gửi vì lý do bảo mật!"),
-        false
+        new Error(
+          "Loại tệp thực thi này không được phép gửi vì lý do bảo mật!",
+        ),
+        false,
       );
     }
 
     cb(null, true);
   },
 });
-

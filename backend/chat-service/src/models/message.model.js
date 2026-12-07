@@ -20,8 +20,14 @@ const MESSAGE_FIELDS = `
 /**
  * Chuẩn hóa 1 bản ghi tin nhắn từ database kết hợp danh sách attachments
  */
-const formatMessageRow = (msg, attachments = [], defaultSenderRole = null, reactions = []) => {
-  const firstAtt = attachments && attachments.length > 0 ? attachments[0] : null;
+const formatMessageRow = (
+  msg,
+  attachments = [],
+  defaultSenderRole = null,
+  reactions = [],
+) => {
+  const firstAtt =
+    attachments && attachments.length > 0 ? attachments[0] : null;
 
   let fileUrl = firstAtt?.file_url || null;
   let fileName = firstAtt?.file_name || null;
@@ -31,7 +37,12 @@ const formatMessageRow = (msg, attachments = [], defaultSenderRole = null, react
   let displayContent = msg.content || "";
 
   // Dự phòng: Nếu content là JSON fallback
-  if (!fileUrl && displayContent && typeof displayContent === "string" && displayContent.startsWith("{")) {
+  if (
+    !fileUrl &&
+    displayContent &&
+    typeof displayContent === "string" &&
+    displayContent.startsWith("{")
+  ) {
     try {
       const parsed = JSON.parse(displayContent);
       if (parsed.file_url || parsed.url) {
@@ -39,24 +50,48 @@ const formatMessageRow = (msg, attachments = [], defaultSenderRole = null, react
         fileName = parsed.file_name || parsed.name || null;
         fileSize = parsed.file_size || parsed.size || null;
         fileType = parsed.file_type || parsed.type || null;
-        if (parsed.type && ["image", "video", "file", "audio"].includes(parsed.type)) {
+        if (
+          parsed.type &&
+          ["image", "video", "file", "audio"].includes(parsed.type)
+        ) {
           messageType = parsed.type;
         }
-        displayContent = parsed.text || parsed.caption || fileName || (messageType === "image" ? "[Hình ảnh]" : messageType === "video" ? "[Video]" : "[Tệp đính kèm]");
+        displayContent =
+          parsed.text ||
+          parsed.caption ||
+          fileName ||
+          (messageType === "image"
+            ? "[Hình ảnh]"
+            : messageType === "video"
+              ? "[Video]"
+              : "[Tệp đính kèm]");
       }
     } catch {}
   }
 
   // Tự động phân loại nếu có file đính kèm nhưng message_type vẫn là text
-  if ((fileUrl || (attachments && attachments.length > 0)) && messageType === "text") {
+  if (
+    (fileUrl || (attachments && attachments.length > 0)) &&
+    messageType === "text"
+  ) {
     if (attachments && attachments.length > 1) {
       messageType = "attachment";
     } else {
-      const ext = (fileName || fileUrl || "").split(".").pop()?.split("?")[0]?.toLowerCase();
+      const ext = (fileName || fileUrl || "")
+        .split(".")
+        .pop()
+        ?.split("?")[0]
+        ?.toLowerCase();
       const mime = (fileType || "").toLowerCase();
-      if (mime.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "gif", "svg"].includes(ext)) {
+      if (
+        mime.startsWith("image/") ||
+        ["jpg", "jpeg", "png", "webp", "gif", "svg"].includes(ext)
+      ) {
         messageType = "image";
-      } else if (mime.startsWith("video/") || ["mp4", "mov", "webm", "mkv"].includes(ext)) {
+      } else if (
+        mime.startsWith("video/") ||
+        ["mp4", "mov", "webm", "mkv"].includes(ext)
+      ) {
         messageType = "video";
       } else {
         messageType = "file";
@@ -64,7 +99,11 @@ const formatMessageRow = (msg, attachments = [], defaultSenderRole = null, react
     }
   }
 
-  const reactionsList = Array.isArray(reactions) ? reactions : (reactions ? [reactions] : []);
+  const reactionsList = Array.isArray(reactions)
+    ? reactions
+    : reactions
+      ? [reactions]
+      : [];
 
   return {
     message_id: msg.message_id,
@@ -146,7 +185,10 @@ const populateReplyMessages = async (formattedMessages = []) => {
         });
 
         data.forEach((raw) => {
-          const formatted = formatMessageRow(raw, attsByMsgId[String(raw.message_id)] || []);
+          const formatted = formatMessageRow(
+            raw,
+            attsByMsgId[String(raw.message_id)] || [],
+          );
           replyMap[String(raw.message_id)] = {
             message_id: formatted.message_id,
             conversation_id: formatted.conversation_id,
@@ -160,13 +202,18 @@ const populateReplyMessages = async (formattedMessages = []) => {
         });
       }
     } catch (err) {
-      console.warn("[populateReplyMessages] Warning loading parent messages:", err.message);
+      console.warn(
+        "[populateReplyMessages] Warning loading parent messages:",
+        err.message,
+      );
     }
   }
 
   // 3. Gán object reply_to vào từng tin nhắn
   formattedMessages.forEach((m) => {
-    m.reply_to = m.reply_to_message_id ? (replyMap[String(m.reply_to_message_id)] || null) : null;
+    m.reply_to = m.reply_to_message_id
+      ? replyMap[String(m.reply_to_message_id)] || null
+      : null;
   });
 
   return formattedMessages;
@@ -180,7 +227,8 @@ export const MessageModel = {
    * @param {number} limit - số lượng tin nhắn (mặc định 10)
    */
   findByConversation: async (conversationId, before = null, limit = 10) => {
-    const fetchLimit = Number.isInteger(Number(limit)) && Number(limit) > 0 ? Number(limit) : 10;
+    const fetchLimit =
+      Number.isInteger(Number(limit)) && Number(limit) > 0 ? Number(limit) : 10;
 
     let query = supabase
       .from("messages")
@@ -246,8 +294,10 @@ export const MessageModel = {
     return {
       messages: messagesWithReply,
       has_more: hasMore,
-      next_cursor: messagesWithReply.length > 0 ? messagesWithReply[0].created_at : null,
-      oldest_message_id: messagesWithReply.length > 0 ? messagesWithReply[0].message_id : null,
+      next_cursor:
+        messagesWithReply.length > 0 ? messagesWithReply[0].created_at : null,
+      oldest_message_id:
+        messagesWithReply.length > 0 ? messagesWithReply[0].message_id : null,
       total_returned: messagesWithReply.length,
     };
   },
@@ -255,8 +305,14 @@ export const MessageModel = {
   /**
    * Lấy danh sách tin nhắn theo từng khách hàng (kèm dữ liệu từ bảng message_attachments)
    */
-  findByCustomer: async (customerId, conversationIds = [], before = null, limit = 10) => {
-    const fetchLimit = Number.isInteger(Number(limit)) && Number(limit) > 0 ? Number(limit) : 10;
+  findByCustomer: async (
+    customerId,
+    conversationIds = [],
+    before = null,
+    limit = 10,
+  ) => {
+    const fetchLimit =
+      Number.isInteger(Number(limit)) && Number(limit) > 0 ? Number(limit) : 10;
 
     if (!conversationIds || conversationIds.length === 0) {
       return {
@@ -325,7 +381,7 @@ export const MessageModel = {
         msg,
         msgAtts,
         msg.sender_id === customerId ? "user" : "staff",
-        msgReactions
+        msgReactions,
       );
     });
 
@@ -335,8 +391,10 @@ export const MessageModel = {
     return {
       messages: messagesWithReply,
       has_more: hasMore,
-      next_cursor: messagesWithReply.length > 0 ? messagesWithReply[0].created_at : null,
-      oldest_message_id: messagesWithReply.length > 0 ? messagesWithReply[0].message_id : null,
+      next_cursor:
+        messagesWithReply.length > 0 ? messagesWithReply[0].created_at : null,
+      oldest_message_id:
+        messagesWithReply.length > 0 ? messagesWithReply[0].message_id : null,
       total_returned: messagesWithReply.length,
     };
   },
@@ -368,11 +426,17 @@ export const MessageModel = {
     let normalizedAttachments = [];
     if (Array.isArray(attachments) && attachments.length > 0) {
       normalizedAttachments = attachments.map((att) => ({
-        attachment_id: att.attachment_id || att.attachmentId || crypto.randomUUID(),
+        attachment_id:
+          att.attachment_id || att.attachmentId || crypto.randomUUID(),
         file_url: att.file_url || att.fileUrl,
         file_name: att.file_name || att.fileName || "file",
         file_type: att.file_type || att.fileType || "application/octet-stream",
-        file_size: att.file_size != null ? Number(att.file_size) : (att.fileSize != null ? Number(att.fileSize) : null),
+        file_size:
+          att.file_size != null
+            ? Number(att.file_size)
+            : att.fileSize != null
+              ? Number(att.fileSize)
+              : null,
         message_id: String(newMsgId),
       }));
     } else if (fileUrl) {
@@ -391,7 +455,8 @@ export const MessageModel = {
     // Tự động suy luận message_type nếu có attachments nhưng messageType đang là text
     let finalMessageType = messageType || "text";
     if (normalizedAttachments.length > 0 && finalMessageType === "text") {
-      finalMessageType = normalizedAttachments.length > 1 ? "attachment" : "file";
+      finalMessageType =
+        normalizedAttachments.length > 1 ? "attachment" : "file";
     }
 
     // Chuẩn bị nội dung text của tin nhắn
@@ -451,7 +516,11 @@ export const MessageModel = {
     }
 
     // 3. Dự phòng trường hợp DB yêu cầu client_id NOT NULL
-    if (error && error.message?.includes("client_id") && error.message?.includes("null")) {
+    if (
+      error &&
+      error.message?.includes("client_id") &&
+      error.message?.includes("null")
+    ) {
       insertPayload.client_id = crypto.randomUUID();
       const retry = await supabase
         .from("messages")
@@ -466,7 +535,8 @@ export const MessageModel = {
     if (
       error &&
       error.message?.includes("reply_to_message_id") &&
-      (error.message?.includes("column") || error.message?.includes("does not exist"))
+      (error.message?.includes("column") ||
+        error.message?.includes("does not exist"))
     ) {
       delete insertPayload.reply_to_message_id;
       const retry = await supabase
@@ -491,7 +561,10 @@ export const MessageModel = {
         }));
         savedAttachments = await AttachmentModel.createMany(attsWithMsgId);
       } catch (attError) {
-        console.warn("[MessageModel.create] Warning saving attachments to message_attachments:", attError.message);
+        console.warn(
+          "[MessageModel.create] Warning saving attachments to message_attachments:",
+          attError.message,
+        );
         savedAttachments = normalizedAttachments.map((a) => ({
           ...a,
           attachment_id: a.attachment_id || crypto.randomUUID(),
@@ -534,7 +607,10 @@ export const MessageModel = {
       .maybeSingle();
 
     if (error && error.code !== "PGRST116") {
-      console.warn("[MessageModel.findById] Warning finding message:", error.message);
+      console.warn(
+        "[MessageModel.findById] Warning finding message:",
+        error.message,
+      );
       return null;
     }
     if (!data) return null;
@@ -558,7 +634,9 @@ export const MessageModel = {
    * @param {Array<string|number>} messageIds
    */
   findByIds: async (messageIds = []) => {
-    const validIds = Array.from(new Set(messageIds.filter(Boolean).map(String)));
+    const validIds = Array.from(
+      new Set(messageIds.filter(Boolean).map(String)),
+    );
     if (!validIds.length) return [];
 
     const { data, error } = await supabase
@@ -567,7 +645,10 @@ export const MessageModel = {
       .in("message_id", validIds);
 
     if (error) {
-      console.warn("[MessageModel.findByIds] Warning querying messages:", error.message);
+      console.warn(
+        "[MessageModel.findByIds] Warning querying messages:",
+        error.message,
+      );
       return [];
     }
 
@@ -629,7 +710,9 @@ export const MessageModel = {
     if (!conversationId) return null;
     const { data, error } = await supabase
       .from("messages")
-      .select("message_id, conversation_id, sender_id, sender_type, message_type, content, created_at")
+      .select(
+        "message_id, conversation_id, sender_id, sender_type, message_type, content, created_at",
+      )
       .eq("conversation_id", conversationId)
       .order("created_at", { ascending: false })
       .limit(1)
@@ -643,7 +726,8 @@ export const MessageModel = {
    * Kiểm tra xem trong cuộc trò chuyện đã có tin nhắn với nội dung tương ứng chưa
    */
   existsWithContent: async (conversationId, content) => {
-    if (!conversationId || typeof content !== "string" || !content.trim()) return false;
+    if (!conversationId || typeof content !== "string" || !content.trim())
+      return false;
     const { data, error } = await supabase
       .from("messages")
       .select("message_id")

@@ -29,9 +29,23 @@ export const FAQS = [
 ];
 
 export const COMMITS = [
-  { icon: "bi-arrow-repeat", text1: "Đổi, trả miễn phí", text2: "tại nhà nếu không hài lòng", link: "Xem chính sách ↗", path: "/ve-chung-toi" },
-  { icon: "bi-truck", text1: "Giao trong 3-5 ngày", text2: "và freeship đơn từ 498k" },
-  { icon: "bi-shield-check", text1: "Cam kết bảo mật", text2: "thông tin khách hàng" },
+  {
+    icon: "bi-arrow-repeat",
+    text1: "Đổi, trả miễn phí",
+    text2: "tại nhà nếu không hài lòng",
+    link: "Xem chính sách ↗",
+    path: "/ve-chung-toi",
+  },
+  {
+    icon: "bi-truck",
+    text1: "Giao trong 3-5 ngày",
+    text2: "và freeship đơn từ 498k",
+  },
+  {
+    icon: "bi-shield-check",
+    text1: "Cam kết bảo mật",
+    text2: "thông tin khách hàng",
+  },
 ];
 
 export { default as SIZE_GUIDE_IMAGE } from "../../assets/images/size.png";

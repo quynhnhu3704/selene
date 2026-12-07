@@ -55,10 +55,14 @@ export default function MessageInput({
   const getReplyPreview = (msg) => {
     if (!msg) return "";
     if (msg.message_type === "image") {
-      return msg.content && msg.content !== "[Hình ảnh]" ? `[Hình ảnh] ${msg.content}` : "[Hình ảnh]";
+      return msg.content && msg.content !== "[Hình ảnh]"
+        ? `[Hình ảnh] ${msg.content}`
+        : "[Hình ảnh]";
     }
     if (msg.message_type === "video") {
-      return msg.content && msg.content !== "[Video]" ? `[Video] ${msg.content}` : "[Video]";
+      return msg.content && msg.content !== "[Video]"
+        ? `[Video] ${msg.content}`
+        : "[Video]";
     }
     if (msg.message_type === "audio") return "[Âm thanh]";
     if (msg.attachments && msg.attachments.length > 0) {
@@ -69,7 +73,8 @@ export default function MessageInput({
 
   const submit = async (event) => {
     if (event) event.preventDefault();
-    if (disabled || busyRef.current || (!content.trim() && files.length === 0)) return;
+    if (disabled || busyRef.current || (!content.trim() && files.length === 0))
+      return;
     busyRef.current = true;
     setSending(true);
 
@@ -98,14 +103,14 @@ export default function MessageInput({
   const inputPlaceholder = disabled
     ? "Chưa thể gửi tin nhắn"
     : files.length > 0
-    ? files.length === 1
-      ? `Đã chọn "${files[0].name}" (nhập chú thích nếu muốn)...`
-      : `Đã chọn ${files.length} tệp tin (nhập chú thích nếu muốn)...`
-    : replyingTo
-    ? `Trả lời tin nhắn...`
-    : !isCustomer && customerName
-    ? `Nhập @, tin nhắn tới ${customerName}`
-    : "Nhập tin nhắn của bạn...";
+      ? files.length === 1
+        ? `Đã chọn "${files[0].name}" (nhập chú thích nếu muốn)...`
+        : `Đã chọn ${files.length} tệp tin (nhập chú thích nếu muốn)...`
+      : replyingTo
+        ? `Trả lời tin nhắn...`
+        : !isCustomer && customerName
+          ? `Nhập @, tin nhắn tới ${customerName}`
+          : "Nhập tin nhắn của bạn...";
 
   return (
     <div className="support-composer-wrapper">
@@ -126,7 +131,10 @@ export default function MessageInput({
               </svg>
               <span>Trả lời</span>
             </div>
-            <div className="support-reply-banner-text" title={getReplyPreview(replyingTo)}>
+            <div
+              className="support-reply-banner-text"
+              title={getReplyPreview(replyingTo)}
+            >
               {getReplyPreview(replyingTo)}
             </div>
           </div>
@@ -174,8 +182,8 @@ export default function MessageInput({
                   f.type.startsWith("image/")
                     ? "bi bi-image text-primary"
                     : f.type.startsWith("video/")
-                    ? "bi bi-film text-danger"
-                    : "bi bi-paperclip text-success"
+                      ? "bi bi-film text-danger"
+                      : "bi bi-paperclip text-success"
                 }
               />
               <span
@@ -224,11 +232,29 @@ export default function MessageInput({
 
       {/* 3. Form nhập liệu tin nhắn */}
       <form className="support-composer" onSubmit={submit}>
-        {!isCustomer && <>
-          <input type="file" ref={imageInputRef} multiple accept="image/*" hidden onChange={handleFileChange} disabled={disabled || sending} />
-          <button type="button" className="form-btn btn btn-retry btn-outline-dark mb-0" title="Đính kèm hình ảnh" aria-label="Đính kèm hình ảnh"
-            disabled={disabled || sending} onClick={() => imageInputRef.current?.click()}><i className="bi bi-image" /></button>
-        </>}
+        {!isCustomer && (
+          <>
+            <input
+              type="file"
+              ref={imageInputRef}
+              multiple
+              accept="image/*"
+              hidden
+              onChange={handleFileChange}
+              disabled={disabled || sending}
+            />
+            <button
+              type="button"
+              className="form-btn btn btn-retry btn-outline-dark mb-0"
+              title="Đính kèm hình ảnh"
+              aria-label="Đính kèm hình ảnh"
+              disabled={disabled || sending}
+              onClick={() => imageInputRef.current?.click()}
+            >
+              <i className="bi bi-image" />
+            </button>
+          </>
+        )}
         <input
           type="file"
           ref={fileInputRef}
@@ -248,14 +274,45 @@ export default function MessageInput({
           <i className="bi bi-paperclip" />
         </button>
 
-        {!isCustomer && <div className="support-emoji-control">
-          <button type="button" className="form-btn btn btn-retry btn-outline-dark mb-0" title="Chèn biểu tượng cảm xúc" aria-label="Chèn biểu tượng cảm xúc"
-            aria-expanded={showEmojiPicker} disabled={disabled || sending} onClick={() => setShowEmojiPicker(value => !value)}><i className="bi bi-emoji-smile" /></button>
-          {showEmojiPicker && <div className="support-emoji-picker" role="group" aria-label="Biểu tượng cảm xúc">
-            {['😊', '❤️', '👍', '😍', '🙏', '🎉', '👋', '✨'].map(emoji => <button type="button" key={emoji} aria-label={emoji}
-              onClick={() => { setContent(value => (value + emoji).slice(0, 2000)); setShowEmojiPicker(false); textareaRef.current?.focus(); }}>{emoji}</button>)}
-          </div>}
-        </div>}
+        {!isCustomer && (
+          <div className="support-emoji-control">
+            <button
+              type="button"
+              className="form-btn btn btn-retry btn-outline-dark mb-0"
+              title="Chèn biểu tượng cảm xúc"
+              aria-label="Chèn biểu tượng cảm xúc"
+              aria-expanded={showEmojiPicker}
+              disabled={disabled || sending}
+              onClick={() => setShowEmojiPicker((value) => !value)}
+            >
+              <i className="bi bi-emoji-smile" />
+            </button>
+            {showEmojiPicker && (
+              <div
+                className="support-emoji-picker"
+                role="group"
+                aria-label="Biểu tượng cảm xúc"
+              >
+                {["😊", "❤️", "👍", "😍", "🙏", "🎉", "👋", "✨"].map(
+                  (emoji) => (
+                    <button
+                      type="button"
+                      key={emoji}
+                      aria-label={emoji}
+                      onClick={() => {
+                        setContent((value) => (value + emoji).slice(0, 2000));
+                        setShowEmojiPicker(false);
+                        textareaRef.current?.focus();
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <textarea
           ref={textareaRef}
@@ -269,7 +326,11 @@ export default function MessageInput({
           onKeyDown={(event) => {
             if (event.key === "Escape" && replyingTo) {
               onCancelReply?.();
-            } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            } else if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
               submit(event);
             }
           }}
@@ -278,7 +339,9 @@ export default function MessageInput({
         <button
           className="btn btn-dark"
           type="submit"
-          disabled={disabled || sending || (!content.trim() && files.length === 0)}
+          disabled={
+            disabled || sending || (!content.trim() && files.length === 0)
+          }
           aria-label="Gửi tin nhắn"
           title="Gửi tin nhắn (Enter)"
         >

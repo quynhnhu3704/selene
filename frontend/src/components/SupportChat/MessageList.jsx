@@ -11,12 +11,27 @@ import { formatChatTime } from "../../utils/chatTime";
 function AttachmentImage({ src, name, className, style }) {
   const [failedUrl, setFailedUrl] = useState(null);
   if (!src || failedUrl === src) {
-    return <span className="support-image-unavailable" role="img" aria-label={`Không tải được ảnh ${name || "đính kèm"}`}>
-      <i className="bi bi-image" /><span>Ảnh không khả dụng</span>
-    </span>;
+    return (
+      <span
+        className="support-image-unavailable"
+        role="img"
+        aria-label={`Không tải được ảnh ${name || "đính kèm"}`}
+      >
+        <i className="bi bi-image" />
+        <span>Ảnh không khả dụng</span>
+      </span>
+    );
   }
-  return <img src={src} alt={name || "Hình ảnh đính kèm"} className={className}
-    style={style} loading="lazy" onError={() => setFailedUrl(src)} />;
+  return (
+    <img
+      src={src}
+      alt={name || "Hình ảnh đính kèm"}
+      className={className}
+      style={style}
+      loading="lazy"
+      onError={() => setFailedUrl(src)}
+    />
+  );
 }
 
 // Định dạng kích thước tệp tin (KB, MB)
@@ -37,7 +52,9 @@ function resolveMedia(message) {
   let messageType = message.message_type || "text";
   let caption = message.content || "";
 
-  let attachmentsList = Array.isArray(message.attachments) ? message.attachments : [];
+  let attachmentsList = Array.isArray(message.attachments)
+    ? message.attachments
+    : [];
 
   // Nếu tin nhắn có danh sách attachments từ bảng message_attachments
   if (attachmentsList.length > 0) {
@@ -72,13 +89,27 @@ function resolveMedia(message) {
 
   // Tự động phân loại nếu có link file
   if (fileUrl) {
-    const ext = (fileName || fileUrl).split(".").pop()?.split("?")[0]?.toLowerCase();
+    const ext = (fileName || fileUrl)
+      .split(".")
+      .pop()
+      ?.split("?")[0]
+      ?.toLowerCase();
     const mime = (fileType || "").toLowerCase();
 
     if (
       messageType === "image" ||
       mime.startsWith("image/") ||
-      ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "heic", "avif"].includes(ext)
+      [
+        "jpg",
+        "jpeg",
+        "png",
+        "gif",
+        "webp",
+        "svg",
+        "bmp",
+        "heic",
+        "avif",
+      ].includes(ext)
     ) {
       messageType = "image";
     } else if (
@@ -109,7 +140,15 @@ function resolveMedia(message) {
 
   const displayCaption = isCaptionRedundant ? "" : caption;
 
-  return { fileUrl, fileName, fileSize, fileType, messageType, displayCaption, attachmentsList };
+  return {
+    fileUrl,
+    fileName,
+    fileSize,
+    fileType,
+    messageType,
+    displayCaption,
+    attachmentsList,
+  };
 }
 
 export default function MessageList({
@@ -173,10 +212,14 @@ export default function MessageList({
   const getReplySenderName = (replyObj) => {
     if (!replyObj) return "Tin nhắn";
     const isReplySenderCustomer =
-      replyObj.sender_role === "customer" || replyObj.sender_type === "customer";
+      replyObj.sender_role === "customer" ||
+      replyObj.sender_type === "customer";
 
     if (isCustomer) {
-      if (isReplySenderCustomer || (accountId && String(replyObj.sender_id) === String(accountId))) {
+      if (
+        isReplySenderCustomer ||
+        (accountId && String(replyObj.sender_id) === String(accountId))
+      ) {
         return "Bạn";
       }
       if (replyObj.sender_type === "ai") return "Selene AI";
@@ -196,10 +239,14 @@ export default function MessageList({
   const getReplyText = (replyObj) => {
     if (!replyObj) return "";
     if (replyObj.message_type === "image") {
-      return replyObj.content && replyObj.content !== "[Hình ảnh]" ? `[Hình ảnh] ${replyObj.content}` : "[Hình ảnh]";
+      return replyObj.content && replyObj.content !== "[Hình ảnh]"
+        ? `[Hình ảnh] ${replyObj.content}`
+        : "[Hình ảnh]";
     }
     if (replyObj.message_type === "video") {
-      return replyObj.content && replyObj.content !== "[Video]" ? `[Video] ${replyObj.content}` : "[Video]";
+      return replyObj.content && replyObj.content !== "[Video]"
+        ? `[Video] ${replyObj.content}`
+        : "[Video]";
     }
     if (replyObj.message_type === "audio") return "[Âm thanh]";
     if (replyObj.attachments && replyObj.attachments.length > 0) {
@@ -242,22 +289,33 @@ export default function MessageList({
           message.sender_role === "customer" && message.sender_type !== "ai";
         const own = isCustomer
           ? isSenderCustomer ||
-            (message.sender_type !== "ai" && String(message.sender_id) === String(accountId))
-          : !isSenderCustomer && (
-              String(message.sender_id) === String(accountId) ||
+            (message.sender_type !== "ai" &&
+              String(message.sender_id) === String(accountId))
+          : !isSenderCustomer &&
+            (String(message.sender_id) === String(accountId) ||
               message.sender_role === "staff" ||
               message.sender_role === "admin" ||
-              message.sender_type === "ai"
-            );
+              message.sender_type === "ai");
 
-        const { fileUrl, fileName, fileSize, messageType, displayCaption, attachmentsList } = resolveMedia(message);
+        const {
+          fileUrl,
+          fileName,
+          fileSize,
+          messageType,
+          displayCaption,
+          attachmentsList,
+        } = resolveMedia(message);
 
         const hasReactions =
           Boolean(message.reaction_summary?.total > 0) ||
-          Boolean(Array.isArray(message.reactions) && message.reactions.length > 0);
+          Boolean(
+            Array.isArray(message.reactions) && message.reactions.length > 0,
+          );
 
         const myReaction = Array.isArray(message.reactions)
-          ? message.reactions.find((r) => String(r.account_id) === String(accountId))
+          ? message.reactions.find(
+              (r) => String(r.account_id) === String(accountId),
+            )
           : null;
         const myReactionEmoji = myReaction?.reaction || null;
 
@@ -274,7 +332,7 @@ export default function MessageList({
               onClick={(e) => {
                 e.stopPropagation();
                 setActivePickerMessageId((prev) =>
-                  prev === message.message_id ? null : message.message_id
+                  prev === message.message_id ? null : message.message_id,
                 );
               }}
             >
@@ -318,10 +376,16 @@ export default function MessageList({
             }`}
           >
             {/* Nếu là tin nhắn của chính mình: nút hành động xuất hiện bên trái */}
-            {showAvatars && !own && <span className="support-message-avatar" aria-hidden="true"><i className="bi bi-person-fill" /></span>}
+            {showAvatars && !own && (
+              <span className="support-message-avatar" aria-hidden="true">
+                <i className="bi bi-person-fill" />
+              </span>
+            )}
             {own && actionButtons}
 
-            <div className={`support-bubble${hasReactions ? " support-has-reactions" : ""}`}>
+            <div
+              className={`support-bubble${hasReactions ? " support-has-reactions" : ""}`}
+            >
               {/* Thanh chọn biểu cảm nổi bên trên tin nhắn (Capsule pill theo mẫu) */}
               {activePickerMessageId === message.message_id && (
                 <ReactionPicker
@@ -346,7 +410,12 @@ export default function MessageList({
               {message.reply_to && (
                 <div
                   className="support-reply-quote"
-                  onClick={() => scrollToMessage(message.reply_to.message_id, message.reply_to)}
+                  onClick={() =>
+                    scrollToMessage(
+                      message.reply_to.message_id,
+                      message.reply_to,
+                    )
+                  }
                   title="Nhấp để cuộn đến tin nhắn được trả lời"
                 >
                   <div className="support-reply-quote-sender">
@@ -385,10 +454,22 @@ export default function MessageList({
                       const attUrl = att.file_url;
                       const attName = att.file_name || "file";
                       const attType = (att.file_type || "").toLowerCase();
-                      const ext = (attName.split(".").pop() || "").toLowerCase();
+                      const ext = (
+                        attName.split(".").pop() || ""
+                      ).toLowerCase();
                       const isImg =
                         attType.startsWith("image/") ||
-                        ["jpg", "jpeg", "png", "webp", "gif", "svg", "bmp", "heic", "avif"].includes(ext);
+                        [
+                          "jpg",
+                          "jpeg",
+                          "png",
+                          "webp",
+                          "gif",
+                          "svg",
+                          "bmp",
+                          "heic",
+                          "avif",
+                        ].includes(ext);
                       const isVid =
                         attType.startsWith("video/") ||
                         ["mp4", "mov", "webm", "mkv", "avi"].includes(ext);
@@ -409,7 +490,10 @@ export default function MessageList({
                               overflow: "hidden",
                               border: "1px solid rgba(0,0,0,0.08)",
                               display: "inline-block",
-                              flex: attachmentsList.length === 2 ? "1 1 calc(50% - 6px)" : "1 1 calc(33.3% - 6px)",
+                              flex:
+                                attachmentsList.length === 2
+                                  ? "1 1 calc(50% - 6px)"
+                                  : "1 1 calc(33.3% - 6px)",
                               maxWidth: "180px",
                               minWidth: "95px",
                             }}
@@ -433,12 +517,20 @@ export default function MessageList({
                         return (
                           <div
                             key={att.attachment_id || idx}
-                            style={{ width: "100%", maxWidth: "340px", marginBottom: "4px" }}
+                            style={{
+                              width: "100%",
+                              maxWidth: "340px",
+                              marginBottom: "4px",
+                            }}
                           >
                             <video
                               controls
                               src={attUrl}
-                              style={{ width: "100%", borderRadius: "8px", maxHeight: "200px" }}
+                              style={{
+                                width: "100%",
+                                borderRadius: "8px",
+                                maxHeight: "200px",
+                              }}
                               preload="metadata"
                             />
                           </div>
@@ -449,9 +541,17 @@ export default function MessageList({
                         return (
                           <div
                             key={att.attachment_id || idx}
-                            style={{ width: "100%", maxWidth: "300px", marginBottom: "4px" }}
+                            style={{
+                              width: "100%",
+                              maxWidth: "300px",
+                              marginBottom: "4px",
+                            }}
                           >
-                            <audio controls src={attUrl} style={{ width: "100%" }} />
+                            <audio
+                              controls
+                              src={attUrl}
+                              style={{ width: "100%" }}
+                            />
                           </div>
                         );
                       }
@@ -474,7 +574,10 @@ export default function MessageList({
                               <i className="bi bi-file-earmark-arrow-down-fill" />
                             </div>
                             <div className="support-file-meta">
-                              <div className="support-file-title" title={attName}>
+                              <div
+                                className="support-file-title"
+                                title={attName}
+                              >
                                 {attName}
                               </div>
                               {att.file_size && (
@@ -490,7 +593,9 @@ export default function MessageList({
                     })}
                   </div>
                   {displayCaption && (
-                    <div className="support-media-caption mt-1">{displayCaption}</div>
+                    <div className="support-media-caption mt-1">
+                      {displayCaption}
+                    </div>
                   )}
                 </div>
               ) : (
@@ -514,10 +619,15 @@ export default function MessageList({
                           <strong>{fileName || "Hình ảnh đính kèm"}</strong>
                           {fileSize && <span>{formatFileSize(fileSize)}</span>}
                         </span>
-                        <i className="bi bi-box-arrow-up-right support-image-open" aria-hidden="true" />
+                        <i
+                          className="bi bi-box-arrow-up-right support-image-open"
+                          aria-hidden="true"
+                        />
                       </a>
                       {displayCaption && (
-                        <div className="support-media-caption">{displayCaption}</div>
+                        <div className="support-media-caption">
+                          {displayCaption}
+                        </div>
                       )}
                     </div>
                   )}
@@ -534,7 +644,9 @@ export default function MessageList({
                         Trình duyệt không hỗ trợ phát video này.
                       </video>
                       {displayCaption && (
-                        <div className="support-media-caption">{displayCaption}</div>
+                        <div className="support-media-caption">
+                          {displayCaption}
+                        </div>
                       )}
                     </div>
                   )}
@@ -542,9 +654,15 @@ export default function MessageList({
                   {/* 3. Tin nhắn Âm thanh / Ghi âm */}
                   {fileUrl && messageType === "audio" && (
                     <div className="support-media-box">
-                      <audio controls src={fileUrl} className="support-audio-preview" />
+                      <audio
+                        controls
+                        src={fileUrl}
+                        className="support-audio-preview"
+                      />
                       {displayCaption && (
-                        <div className="support-media-caption">{displayCaption}</div>
+                        <div className="support-media-caption">
+                          {displayCaption}
+                        </div>
                       )}
                     </div>
                   )}
@@ -564,17 +682,24 @@ export default function MessageList({
                           <i className="bi bi-file-earmark-arrow-down-fill" />
                         </div>
                         <div className="support-file-meta">
-                          <div className="support-file-title" title={fileName || "Tệp tin đính kèm"}>
+                          <div
+                            className="support-file-title"
+                            title={fileName || "Tệp tin đính kèm"}
+                          >
                             {fileName || "Tệp tin đính kèm"}
                           </div>
                           {fileSize && (
-                            <div className="support-file-size">{formatFileSize(fileSize)}</div>
+                            <div className="support-file-size">
+                              {formatFileSize(fileSize)}
+                            </div>
                           )}
                         </div>
                         <i className="bi bi-download support-file-dl-icon" />
                       </a>
                       {displayCaption && (
-                        <div className="support-media-caption mt-1">{displayCaption}</div>
+                        <div className="support-media-caption mt-1">
+                          {displayCaption}
+                        </div>
                       )}
                     </div>
                   )}
@@ -586,7 +711,11 @@ export default function MessageList({
 
               <small>
                 {formatChatTime(message.created_at) || "Vừa xong"}
-                {own && <span className="ms-2">{message.is_read ? "Đã xem" : "Đã gửi"}</span>}
+                {own && (
+                  <span className="ms-2">
+                    {message.is_read ? "Đã xem" : "Đã gửi"}
+                  </span>
+                )}
               </small>
 
               {/* Huy hiệu tổng hợp cảm xúc gắn ở chân tin nhắn (như trong ảnh mẫu) */}
@@ -604,9 +733,15 @@ export default function MessageList({
 
             {/* Nếu là tin nhắn của đối phương: nút hành động xuất hiện bên phải */}
             {!own && actionButtons}
-            {showAvatars && own && <span className="support-message-avatar" aria-hidden="true">
-              {staffAvatar ? <AttachmentImage src={staffAvatar} name="Nhân viên" /> : <i className="bi bi-person-fill" />}
-            </span>}
+            {showAvatars && own && (
+              <span className="support-message-avatar" aria-hidden="true">
+                {staffAvatar ? (
+                  <AttachmentImage src={staffAvatar} name="Nhân viên" />
+                ) : (
+                  <i className="bi bi-person-fill" />
+                )}
+              </span>
+            )}
           </div>
         );
       })}
@@ -623,10 +758,10 @@ export default function MessageList({
               onRemoveReaction(msgId);
             } else if (onReact) {
               const targetMsg = messages.find(
-                (m) => String(m.message_id) === String(msgId)
+                (m) => String(m.message_id) === String(msgId),
               );
               const myR = targetMsg?.reactions?.find(
-                (r) => String(r.account_id) === String(accountId)
+                (r) => String(r.account_id) === String(accountId),
               );
               if (myR) onReact(msgId, myR.reaction);
             }

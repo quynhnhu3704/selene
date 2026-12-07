@@ -19,7 +19,12 @@ export const getChatSession = async () => {
         accountId: user?.accountId || user?.account_id || 1,
         full_name: user?.full_name || "Nhân viên hỗ trợ",
         role: user?.role || "admin",
-        permissions: user?.permissions || ["chat:view", "chat:assign", "chat:close", "chat:reply"],
+        permissions: user?.permissions || [
+          "chat:view",
+          "chat:assign",
+          "chat:close",
+          "chat:reply",
+        ],
       },
     },
   };
@@ -68,7 +73,11 @@ export const getConversation = async (id) => ({
       assigned_staff_id: null,
       status: "waiting",
       created_at: new Date().toISOString(),
-      customer: { full_name: "Nguyễn Văn A", email: "khachhang@example.com", phone: "0901234567" },
+      customer: {
+        full_name: "Nguyễn Văn A",
+        email: "khachhang@example.com",
+        phone: "0901234567",
+      },
     },
   },
 });
@@ -79,7 +88,10 @@ export const getConversation = async (id) => ({
  * @param {Object} payload - { staff_name, content }
  */
 export const assignConversation = async (conversationId, payload = {}) => {
-  const response = await http.put(`/chat/manage/conversations/${conversationId}/assign`, payload);
+  const response = await http.put(
+    `/chat/manage/conversations/${conversationId}/assign`,
+    payload,
+  );
   window.dispatchEvent(new Event("support:conversations-changed"));
   return response;
 };
@@ -89,11 +101,12 @@ export const assignConversation = async (conversationId, payload = {}) => {
  * @param {string} conversationId
  */
 export const closeConversation = async (conversationId) => {
-  const response = await http.put(`/chat/manage/conversations/${conversationId}/close`);
+  const response = await http.put(
+    `/chat/manage/conversations/${conversationId}/close`,
+  );
   window.dispatchEvent(new Event("support:conversations-changed"));
   return response;
 };
-
 
 /**
  * Lấy danh sách tin nhắn và thông tin chi tiết cuộc trò chuyện (khách hàng, đơn hàng)
@@ -101,7 +114,10 @@ export const closeConversation = async (conversationId) => {
  * @param {Object} params - { before, limit }
  */
 export const getConversationDetails = async (conversationId, params = {}) => {
-  return await http.get(`/chat/manage/conversations/${conversationId}/messages`, { params });
+  return await http.get(
+    `/chat/manage/conversations/${conversationId}/messages`,
+    { params },
+  );
 };
 
 export const getMessages = async (conversationId, params = {}) => {
@@ -161,16 +177,19 @@ export const sendAttachmentMessage = async (payload) => {
       "attachments",
       typeof payload.attachments === "string"
         ? payload.attachments
-        : JSON.stringify(payload.attachments)
+        : JSON.stringify(payload.attachments),
     );
   }
-  if (payload.conversation_id) formData.append("conversation_id", payload.conversation_id);
+  if (payload.conversation_id)
+    formData.append("conversation_id", payload.conversation_id);
   if (payload.content) formData.append("content", payload.content);
   if (payload.caption) formData.append("caption", payload.caption);
   if (payload.customer_id) formData.append("customer_id", payload.customer_id);
-  if (payload.reply_to_message_id) formData.append("reply_to_message_id", payload.reply_to_message_id);
+  if (payload.reply_to_message_id)
+    formData.append("reply_to_message_id", payload.reply_to_message_id);
   if (payload.sender_type) formData.append("sender_type", payload.sender_type);
-  if (payload.message_type) formData.append("message_type", payload.message_type);
+  if (payload.message_type)
+    formData.append("message_type", payload.message_type);
   if (payload.mode) formData.append("mode", payload.mode);
 
   return await http.post("/chat/messages/attachments", formData, {
@@ -187,7 +206,10 @@ export const sendMessage = async (idOrPayload, data = {}) => {
     return await sendTextMessage(idOrPayload);
   }
   if (data?.file) {
-    return await sendAttachmentMessage({ conversation_id: idOrPayload, ...data });
+    return await sendAttachmentMessage({
+      conversation_id: idOrPayload,
+      ...data,
+    });
   }
   return await sendTextMessage({
     conversation_id: idOrPayload,
@@ -209,14 +231,20 @@ export const replyMessage = async (messageIdOrPayload, data = {}) => {
   let messageId = null;
   let payload = data;
 
-  if (typeof messageIdOrPayload === "string" || typeof messageIdOrPayload === "number") {
+  if (
+    typeof messageIdOrPayload === "string" ||
+    typeof messageIdOrPayload === "number"
+  ) {
     messageId = String(messageIdOrPayload);
   } else if (messageIdOrPayload instanceof FormData) {
     messageId =
       messageIdOrPayload.get("reply_to_message_id") ||
       messageIdOrPayload.get("message_id");
     payload = messageIdOrPayload;
-  } else if (typeof messageIdOrPayload === "object" && messageIdOrPayload !== null) {
+  } else if (
+    typeof messageIdOrPayload === "object" &&
+    messageIdOrPayload !== null
+  ) {
     messageId =
       messageIdOrPayload.reply_to_message_id ||
       messageIdOrPayload.message_id ||
@@ -230,7 +258,10 @@ export const replyMessage = async (messageIdOrPayload, data = {}) => {
     });
   }
 
-  if (payload?.file || (Array.isArray(payload?.files) && payload.files.length > 0)) {
+  if (
+    payload?.file ||
+    (Array.isArray(payload?.files) && payload.files.length > 0)
+  ) {
     const formData = new FormData();
     Object.entries(payload).forEach(([key, val]) => {
       if (val !== undefined && val !== null) {
@@ -281,9 +312,3 @@ export const getMessageReaction = async (messageId) => {
 };
 
 export const getMessageReactions = getMessageReaction;
-
-
-
-
-
-

@@ -89,12 +89,14 @@ export const createChatSocket = (server) => {
         const result = await ReactionService.reactToMessage(
           user,
           targetMsgId,
-          reaction || emoji
+          reaction || emoji,
         );
 
         const targetRooms = [
           `conversation:${result.conversation_id}`,
-          result.conversation?.customer_id ? `customer:${result.conversation.customer_id}` : null,
+          result.conversation?.customer_id
+            ? `customer:${result.conversation.customer_id}`
+            : null,
           "support:staff",
         ].filter(Boolean);
 
@@ -123,7 +125,9 @@ export const createChatSocket = (server) => {
         if (typeof ack === "function") {
           ack({
             success: false,
-            message: error.status ? error.message : (error.message || "Không thể thực hiện reaction!"),
+            message: error.status
+              ? error.message
+              : error.message || "Không thể thực hiện reaction!",
           });
         }
       }

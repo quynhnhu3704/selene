@@ -12,24 +12,36 @@ export const getCustomerOrders = async (customerId) => {
 
   // 1. Thử gọi API nội bộ từ order-service (Token nội bộ tồn tại 30 giây)
   try {
-    const token = jwt.sign({ scope: "chat:orders", customerId }, config.jwtAccessSecret, {
-      expiresIn: "30s",
-      audience: "order-service",
-      issuer: "chat-service",
-    });
+    const token = jwt.sign(
+      { scope: "chat:orders", customerId },
+      config.jwtAccessSecret,
+      {
+        expiresIn: "30s",
+        audience: "order-service",
+        issuer: "chat-service",
+      },
+    );
 
-    const response = await fetch(`${config.orderServiceUrl.replace(/\/$/, "")}/internal/support/orders`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(3000),
-    });
+    const response = await fetch(
+      `${config.orderServiceUrl.replace(/\/$/, "")}/internal/support/orders`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(3000),
+      },
+    );
 
     if (response.ok) {
       const result = await response.json();
       const orders = Array.isArray(result.data) ? result.data : [];
-      return orders.filter((o) => new Date(o.created_at) >= twoMonthsAgo).slice(0, 3);
+      return orders
+        .filter((o) => new Date(o.created_at) >= twoMonthsAgo)
+        .slice(0, 3);
     }
   } catch (error) {
-    console.warn("Lỗi gọi internal order-service, chuyển sang fallback Supabase:", error.message);
+    console.warn(
+      "Lỗi gọi internal order-service, chuyển sang fallback Supabase:",
+      error.message,
+    );
   }
 
   // 2. Fallback trực tiếp qua Supabase (chia sẻ chung database) để tránh lỗi gián đoạn hỗ trợ
@@ -53,4 +65,3 @@ export const getCustomerOrders = async (customerId) => {
     return [];
   }
 };
-

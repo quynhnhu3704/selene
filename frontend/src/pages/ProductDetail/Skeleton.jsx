@@ -9,10 +9,7 @@ export default function ProductDetailSkeleton({ parentBreadcrumb }) {
       aria-busy="true"
     >
       <Breadcrumb
-        items={[
-          { label: "Trang chủ", path: "/" },
-          parentBreadcrumb,
-        ]}
+        items={[{ label: "Trang chủ", path: "/" }, parentBreadcrumb]}
       />
       <div className="pd-skeleton-layout" aria-hidden="true">
         <div className="pd-skeleton-gallery">

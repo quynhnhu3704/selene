@@ -1,0 +1,325 @@
+.bank-transfer-actions > a {
+  flex: 1 1 180px;
+}
+.payment-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.bank-transfer-artwork {
+  width: 144px;
+  height: 120px;
+  margin: 0 auto 4px;
+}
+.bank-transfer-artwork svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform: translateX(8px);
+}
+.bank-transfer-confirmation .bank-transfer-title {
+  margin: 0 0 8px;
+  color: #871b1b;
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 800;
+}
+.bank-transfer-confirmation .bank-transfer-description {
+  margin: 0 0 24px;
+  color: #6c757d;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.payment-page .checkout-back-link {
+  margin-left: auto;
+  font-size: 15px;
+}
+.payment-qr-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: 50px;
+  background: linear-gradient(180deg, #b92535, #931522);
+  box-shadow: inset 0 0 0 2px #ffffff40;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 6px;
+}
+.payment-qr-badge .bi {
+  font-size: 18px;
+}
+.payment-page .qr-wrapper {
+  position: relative;
+  border: 0;
+  padding: 18px;
+  margin-top: 8px;
+  max-width: 100%;
+  border-radius: 24px;
+  box-shadow: 0 0 30px #b9253510;
+}
+.payment-page .qr-wrapper img {
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.qr-corner {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  border: solid #a32230;
+}
+.qr-corner.top-left {
+  top: -5px;
+  left: -5px;
+  border-width: 2px 0 0 2px;
+  border-radius: 17px 0 0;
+}
+.qr-corner.top-right {
+  top: -5px;
+  right: -5px;
+  border-width: 2px 2px 0 0;
+  border-radius: 0 17px 0 0;
+}
+.qr-corner.bottom-left {
+  bottom: -5px;
+  left: -5px;
+  border-width: 0 0 2px 2px;
+  border-radius: 0 0 0 17px;
+}
+.qr-corner.bottom-right {
+  bottom: -5px;
+  right: -5px;
+  border-width: 0 2px 2px 0;
+  border-radius: 0 0 17px;
+}
+.payment-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 28px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px auto 20px;
+  border-radius: 999px;
+  background: linear-gradient(110deg, #fdf4f5, #fae8ec);
+  text-align: left;
+  color: #941c29;
+}
+.payment-status-label {
+  color: #555;
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+.payment-status strong {
+  font-size: 14px;
+}
+.payment-status-spinner {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 2px solid #dfadb4;
+  border-right-color: transparent;
+  border-top-color: #941c29;
+  border-radius: 50%;
+  animation: payment-spin 1s linear infinite;
+}
+@keyframes payment-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.payment-section-title {
+  font-size: 20px;
+  font-weight: 800;
+  margin-bottom: 20px;
+}
+.payment-info > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.payment-guide {
+  margin-top: 36px;
+}
+.payment-guide .payment-section-title {
+  font-size: 20px;
+  margin-bottom: 14px;
+}
+.payment-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.payment-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.payment-step-number {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #fbe8ec;
+  color: #971e2c;
+  font-size: 14px;
+  font-weight: 700;
+}
+@media (max-width: 480px) {
+  .payment-page .payment-card {
+    padding: 24px 16px;
+  }
+  .payment-status {
+    padding: 10px 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .payment-status-spinner {
+    animation: none;
+  }
+}
+
+/* Payment success layout; actions inherit the shared shop button styles. */
+.payment-success {
+  padding: 24px 16px 48px;
+  text-align: center;
+  background: #fff;
+  color: #212529;
+  font-family: "Manrope", sans-serif;
+}
+.payment-success-content {
+  position: relative;
+  isolation: isolate;
+  width: 590px;
+  max-width: 100%;
+  min-height: 516px;
+  margin: 0 auto;
+  padding: 20px 31px 24px 41px;
+  overflow: hidden;
+}
+.payment-success-artwork {
+  display: block;
+  width: 400px;
+  max-width: 100%;
+  height: 165px;
+  margin: 0 auto;
+  overflow: visible;
+}
+.payment-success #payment-success-title {
+  margin: 0 0 4px;
+  color: #871b1b;
+  font-size: 30px;
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: -1.1px;
+  white-space: nowrap;
+}
+.payment-success-subtitle {
+  margin: 0;
+  color: #6c757d;
+  font-size: 14px;
+  line-height: 24px;
+}
+.payment-success-email {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 37px;
+  margin: 14px 0 23px;
+  padding: 8px 12px;
+  border-radius: 24px;
+  background: #ebfae3;
+  color: #00a900;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 21px;
+}
+.payment-success-email .bi {
+  font-size: 19px;
+  line-height: 1;
+}
+.payment-success-details {
+  margin: 0 2px 22px;
+  padding: 3px 30px;
+  border: 1px solid #ffd3dc;
+  border-radius: 16px;
+  background: linear-gradient(115deg, #fffafa, #fdf5f7);
+  text-align: left;
+}
+.payment-success-details > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 45px;
+}
+.payment-success-details > div + div {
+  border-top: 1px solid #f4e4e8;
+}
+.payment-success-details dt {
+  font-size: 14px;
+  font-weight: 500;
+  color: #212529;
+}
+.payment-success-details dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: #212529;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.payment-success-details .payment-success-amount {
+  color: #871b1b;
+  font-weight: 700;
+  font-size: 16px;
+}
+.payment-success .payment-success-button {
+  width: 232px;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.payment-success-button .bi {
+  font-size: 19px;
+}
+.payment-success .payment-success-button:focus-visible {
+  outline: 3px solid #871b1b;
+  outline-offset: 4px;
+}
+@media (max-width: 600px) {
+  .payment-success {
+    padding: 12px 8px 32px;
+  }
+  .payment-success-content {
+    padding: 16px 12px 24px;
+    min-height: auto;
+  }
+  .payment-success #payment-success-title {
+    font-size: clamp(23px, 6vw, 36px);
+    letter-spacing: -0.7px;
+  }
+  .payment-success-email {
+    font-size: 12px;
+    gap: 9px;
+  }
+  .payment-success-details {
+    padding: 3px 16px;
+  }
+  .payment-success-details dd {
+    font-size: 14px;
+  }
+}

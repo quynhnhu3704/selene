@@ -43,12 +43,10 @@ export const WishlistModel = {
       product_id: String(productId),
     }));
 
-    const { error } = await supabase
-      .from("user_wishlists")
-      .upsert(rows, {
-        onConflict: "account_id,product_id",
-        ignoreDuplicates: true,
-      });
+    const { error } = await supabase.from("user_wishlists").upsert(rows, {
+      onConflict: "account_id,product_id",
+      ignoreDuplicates: true,
+    });
 
     if (error) throw error;
   },

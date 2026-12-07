@@ -16,25 +16,51 @@ export default function PromotionCard({ voucher, variant = 0, onCopy }) {
 
   return (
     <article className={styles.card}>
-      <div className={`${styles.stub} ${variant === 0 ? styles.deep : variant === 1 ? styles.summer : styles.shopping}`}>
+      <div
+        className={`${styles.stub} ${variant === 0 ? styles.deep : variant === 1 ? styles.summer : styles.shopping}`}
+      >
         <strong className={styles.amount}>
-          {shipping ? <i className="bi bi-truck" aria-label="Miễn phí vận chuyển" /> : percentage ? `-${voucher.discount_value}%` : `-${compactMoney(voucher.discount_value)}`}
+          {shipping ? (
+            <i className="bi bi-truck" aria-label="Miễn phí vận chuyển" />
+          ) : percentage ? (
+            `-${voucher.discount_value}%`
+          ) : (
+            `-${compactMoney(voucher.discount_value)}`
+          )}
         </strong>
-        <span>{capped ? `Tối đa ${compactMoney(voucher.max_discount_amount)}` : shipping ? "Miễn phí ship" : `Đơn từ ${compactMoney(minimum)}`}</span>
+        <span>
+          {capped
+            ? `Tối đa ${compactMoney(voucher.max_discount_amount)}`
+            : shipping
+              ? "Miễn phí ship"
+              : `Đơn từ ${compactMoney(minimum)}`}
+        </span>
       </div>
       <div className={styles.details}>
         <div className={styles.heading}>
           <h2>{voucher.name}</h2>
           <i className="bi bi-ticket-perforated" aria-hidden="true" />
         </div>
-        <p className={styles.discount}>{shipping ? "Ưu đãi vận chuyển" : percentage ? `Giảm ${voucher.discount_value}%` : `Giảm ${money(voucher.discount_value)}`}</p>
+        <p className={styles.discount}>
+          {shipping
+            ? "Ưu đãi vận chuyển"
+            : percentage
+              ? `Giảm ${voucher.discount_value}%`
+              : `Giảm ${money(voucher.discount_value)}`}
+        </p>
         <p className={styles.conditions}>
           Đơn tối thiểu {money(minimum)}
           {capped && <> · Giảm tối đa {money(voucher.max_discount_amount)}</>}
         </p>
         <div className={styles.actions}>
           <span className={styles.code}>{voucher.code}</span>
-          <button type="button" className={styles.copy} onClick={() => onCopy(voucher)} aria-label={`Sao chép mã ${voucher.code}`} title={`Sao chép mã ${voucher.code}`}>
+          <button
+            type="button"
+            className={styles.copy}
+            onClick={() => onCopy(voucher)}
+            aria-label={`Sao chép mã ${voucher.code}`}
+            title={`Sao chép mã ${voucher.code}`}
+          >
             <i className="bi bi-copy" aria-hidden="true" />
           </button>
         </div>

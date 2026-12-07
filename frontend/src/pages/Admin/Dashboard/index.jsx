@@ -1,6 +1,9 @@
 import fallbackAvatar from "../../../assets/images/default-avatar.png";
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../utils/connectionError";
 import { DateInput } from "../../../components/common/DatePicker";
 import EmptyState from "../../../components/common/EmptyState";
 // frontend/src/pages/Admin/Dashboard/index.jsx
@@ -61,7 +64,12 @@ const compact = (value) =>
 const dateKey = (value) =>
   new Date(new Date(value).getTime() + 7 * 3600000).toISOString().slice(0, 10);
 const fullDate = (value) =>
-  new Date(value).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric" });
+  new Date(value).toLocaleDateString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
 const getPeriod = (days) => ({
   start: dateKey(Date.now() - (days - 1) * DAY),
   end: dateKey(Date.now()),
@@ -323,9 +331,7 @@ export default function Dashboard() {
       } catch (err) {
         if (isCurrentRequest) {
           setConnectionError(isConnectionError(err));
-          setError(
-            getAdminErrorMessage(err, "Không thể tải thống kê."),
-          );
+          setError(getAdminErrorMessage(err, "Không thể tải thống kê."));
         }
       } finally {
         if (isCurrentRequest) setLoading(false);
@@ -501,7 +507,10 @@ export default function Dashboard() {
               setDraft({ ...draft, end: event.target.value })
             }
           />
-          <button className="form-btn btn btn-export btn-outline-dark fw-semibold px-4 dash-button" type="submit">
+          <button
+            className="form-btn btn btn-export btn-outline-dark fw-semibold px-4 dash-button"
+            type="submit"
+          >
             Áp dụng <i className="bi bi-arrow-right-short" />
           </button>
         </form>
@@ -522,7 +531,13 @@ export default function Dashboard() {
       ) : error && connectionError ? (
         <div className="adm-table-wrap py-5">
           <ConnectionErrorState
-            message={<>Chưa thể tải thống kê<br />{error}</>}
+            message={
+              <>
+                Chưa thể tải thống kê
+                <br />
+                {error}
+              </>
+            }
             onRetry={() => setRevision((value) => value + 1)}
           />
         </div>
@@ -773,7 +788,10 @@ export default function Dashboard() {
                                 />
                               ))}
                             </Pie>
-                            <Tooltip wrapperStyle={{ zIndex: 2 }} content={<ChartTooltip />} />
+                            <Tooltip
+                              wrapperStyle={{ zIndex: 2 }}
+                              content={<ChartTooltip />}
+                            />
                           </PieChart>
                         </ResponsiveContainer>
                         <div className="dash-donut-center">
@@ -815,7 +833,10 @@ export default function Dashboard() {
                       </div>
                     </>
                   ) : (
-                    <EmptyState className="dash-empty" text="Không có dữ liệu nào để hiển thị" />
+                    <EmptyState
+                      className="dash-empty"
+                      text="Không có dữ liệu nào để hiển thị"
+                    />
                   )}
                 </ChartCard>
               </div>
@@ -900,7 +921,12 @@ export default function Dashboard() {
                             {...AXIS}
                             width={125}
                             tick={({ x, y, payload }) => (
-                              <foreignObject x={0} y={y - 12} width={x} height={24}>
+                              <foreignObject
+                                x={0}
+                                y={y - 12}
+                                width={x}
+                                height={24}
+                              >
                                 <div
                                   title={payload.value}
                                   style={{
@@ -947,7 +973,10 @@ export default function Dashboard() {
                       </ResponsiveContainer>
                     </div>
                   ) : (
-                    <EmptyState className="dash-empty" text="Không có sản phẩm nào để hiển thị" />
+                    <EmptyState
+                      className="dash-empty"
+                      text="Không có sản phẩm nào để hiển thị"
+                    />
                   )}
                   <div className="dash-chart-foot">
                     Tiền hàng = đơn giá × số lượng, trước giảm giá cấp đơn và
@@ -1022,7 +1051,10 @@ export default function Dashboard() {
                       </ResponsiveContainer>
                     </div>
                   ) : (
-                    <EmptyState className="dash-empty" text="Không có dữ liệu nào để hiển thị" />
+                    <EmptyState
+                      className="dash-empty"
+                      text="Không có dữ liệu nào để hiển thị"
+                    />
                   )}
                 </ChartCard>
               </div>
@@ -1124,7 +1156,10 @@ export default function Dashboard() {
                       </ResponsiveContainer>
                     </div>
                   ) : (
-                    <EmptyState className="dash-empty" text="Không có dữ liệu kích cỡ nào để hiển thị" />
+                    <EmptyState
+                      className="dash-empty"
+                      text="Không có dữ liệu kích cỡ nào để hiển thị"
+                    />
                   )}
                 </ChartCard>
               </div>
@@ -1149,10 +1184,16 @@ export default function Dashboard() {
             >
               {data.recentOrders.length ? (
                 <div className="adm-table-wrap table-responsive overflow-x-auto">
-                  <table className="table adm-table mb-0" style={{ minWidth: 1000 }}>
+                  <table
+                    className="table adm-table mb-0"
+                    style={{ minWidth: 1000 }}
+                  >
                     <thead>
                       <tr>
-                        <th className="text-center" style={{ width: "5%" }}></th>
+                        <th
+                          className="text-center"
+                          style={{ width: "5%" }}
+                        ></th>
                         <th style={{ width: "19%" }}>Đơn hàng</th>
                         <th style={{ width: "30%" }}>Khách hàng</th>
                         <th className="text-end" style={{ width: "15%" }}>
@@ -1176,10 +1217,7 @@ export default function Dashboard() {
                               <span className="adm-stt">{index + 1}</span>
                             </td>
                             <td>
-                              <Link
-                                className="adm-link"
-                                to={detail}
-                              >
+                              <Link className="adm-link" to={detail}>
                                 <div className="adm-name text-break fw-semibold">
                                   {order.order_code}
                                 </div>
@@ -1188,7 +1226,9 @@ export default function Dashboard() {
                             <td>
                               <div className="adm-cell">
                                 <img
-                                  src={order.customer?.avatar_url || fallbackAvatar}
+                                  src={
+                                    order.customer?.avatar_url || fallbackAvatar
+                                  }
                                   alt=""
                                   className="adm-thumb"
                                   onError={(event) => {
@@ -1197,7 +1237,9 @@ export default function Dashboard() {
                                   }}
                                 />
                                 <div>
-                                  <div className="adm-name">{order.recipient_name}</div>
+                                  <div className="adm-name">
+                                    {order.recipient_name}
+                                  </div>
                                   <div className="adm-sub">
                                     {order.customer?.email || "—"}
                                   </div>
@@ -1225,19 +1267,28 @@ export default function Dashboard() {
                   </table>
                 </div>
               ) : (
-                <EmptyState className="dash-empty" text="Không có đơn hàng nào để hiển thị" />
+                <EmptyState
+                  className="dash-empty"
+                  text="Không có đơn hàng nào để hiển thị"
+                />
               )}
             </ChartCard>
             <footer className="dash-footer">
               <p title="Theo ngày đặt đơn (GMT+7). Doanh thu tính mọi đơn chưa hủy, không phụ thuộc giao hàng/thanh toán; đã trừ giảm giá và gồm phí vận chuyển. Số liệu cập nhật theo trạng thái hiện tại của đơn.">
-                <i className="bi bi-info-circle" /> Theo ngày đặt đơn (GMT+7). Doanh thu tính mọi đơn chưa hủy, đã trừ giảm giá và gồm phí vận chuyển.
+                <i className="bi bi-info-circle" /> Theo ngày đặt đơn (GMT+7).
+                Doanh thu tính mọi đơn chưa hủy, đã trừ giảm giá và gồm phí vận
+                chuyển.
               </p>
               <span>
                 <i className="bi bi-check2-circle" /> Cập nhật{" "}
                 {new Date(data.updatedAt).toLocaleString("vi-VN", {
                   timeZone: "Asia/Ho_Chi_Minh",
-                  day: "2-digit", month: "2-digit", year: "numeric",
-                  hour: "2-digit", minute: "2-digit", second: "2-digit",
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
                 })}
               </span>
             </footer>

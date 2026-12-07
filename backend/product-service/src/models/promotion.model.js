@@ -41,8 +41,12 @@ export const PromotionModel = {
   getAllActiveProductIds: async () => {
     const ids = [];
     for (let from = 0; ; from += 500) {
-      const { data, error } = await supabase.from("products").select("product_id")
-        .eq("status", "active").order("product_id").range(from, from + 499);
+      const { data, error } = await supabase
+        .from("products")
+        .select("product_id")
+        .eq("status", "active")
+        .order("product_id")
+        .range(from, from + 499);
       if (error) throw error;
       ids.push(...(data || []).map((item) => item.product_id));
       if (!data || data.length < 500) return ids;
@@ -130,10 +134,15 @@ export const PromotionModel = {
     const rows = [];
     const batchSize = 500;
     for (let offset = 0; ; offset += batchSize) {
-      let query = supabase.from("promotions").select("*")
-        .order("promotion_id").range(offset, offset + batchSize - 1);
+      let query = supabase
+        .from("promotions")
+        .select("*")
+        .order("promotion_id")
+        .range(offset, offset + batchSize - 1);
       if (filters.q) {
-        query = query.or(`name.ilike.%${filters.q}%,promotion_id.ilike.%${filters.q}%`);
+        query = query.or(
+          `name.ilike.%${filters.q}%,promotion_id.ilike.%${filters.q}%`,
+        );
       }
       const { data, error } = await query;
       if (error) throw error;
@@ -142,7 +151,10 @@ export const PromotionModel = {
     }
     const selected = selectPromotions(rows, filters);
     return {
-      data: from !== undefined && to !== undefined ? selected.slice(from, to + 1) : selected,
+      data:
+        from !== undefined && to !== undefined
+          ? selected.slice(from, to + 1)
+          : selected,
       count: selected.length,
     };
   },
@@ -238,7 +250,9 @@ export const PromotionModel = {
       if (productsError) throw productsError;
 
       (productsData || []).forEach((prod) => {
-        const firstImg = extractFirstImageUrl(prod.image_urls || prod.image_url);
+        const firstImg = extractFirstImageUrl(
+          prod.image_urls || prod.image_url,
+        );
 
         productsMap[prod.product_id] = {
           ...prod,

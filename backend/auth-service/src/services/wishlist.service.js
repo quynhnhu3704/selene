@@ -93,7 +93,9 @@ export const mergeWishlist = async (accountId, productIds = []) => {
 
   if (uniqueIds.length > 0) {
     const checks = await Promise.all(
-      uniqueIds.map(async (pid) => ((await fetchProductDetail(pid)) ? pid : null)),
+      uniqueIds.map(async (pid) =>
+        (await fetchProductDetail(pid)) ? pid : null,
+      ),
     );
     const validIds = checks.filter(Boolean);
     await WishlistModel.addMany(accountId, validIds);

@@ -1,4 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { isLoggedIn } from "../utils/auth";
 import {
   getWishlistApi,
@@ -46,7 +52,10 @@ export function WishlistProvider({ children }) {
         setWishlist(res.data);
       }
     } catch (error) {
-      console.error("Không thể đồng bộ wishlist với máy chủ:", error?.message || error);
+      console.error(
+        "Không thể đồng bộ wishlist với máy chủ:",
+        error?.message || error,
+      );
     }
   }, []);
 
@@ -96,7 +105,10 @@ export function WishlistProvider({ children }) {
     try {
       await toggleWishlistApi(id);
     } catch (error) {
-      console.error("Lỗi cập nhật wishlist trên máy chủ:", error?.message || error);
+      console.error(
+        "Lỗi cập nhật wishlist trên máy chủ:",
+        error?.message || error,
+      );
       // Khôi phục lại trạng thái trước đó nếu đồng bộ server thất bại
       setWishlist((current) =>
         exists

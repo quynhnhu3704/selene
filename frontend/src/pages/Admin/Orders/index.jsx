@@ -1,5 +1,8 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 import fallbackAvatar from "../../../assets/images/default-avatar.png";
 // frontend/src/pages/Admin/Orders/index.jsx
@@ -272,7 +275,10 @@ export default function AdminOrders() {
                   {loading ? (
                     <Loading text="Đang tải đơn hàng..." />
                   ) : error && connectionError ? (
-                    <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
+                    <ConnectionErrorState
+                      message={error}
+                      onRetry={() => setRevision((value) => value + 1)}
+                    />
                   ) : error ? (
                     <>
                       <p className="text-danger">{error}</p>
@@ -293,7 +299,8 @@ export default function AdminOrders() {
             ) : (
               orders.map((order, index) => {
                 const state = getOrderStatus(order.status);
-                const stt = (pagination.page - 1) * pagination.limit + index + 1;
+                const stt =
+                  (pagination.page - 1) * pagination.limit + index + 1;
                 const detail = `/admin/don-hang/${encodeURIComponent(order.order_id)}`;
                 return (
                   <tr key={order.order_id}>

@@ -37,7 +37,9 @@ responseEmitter.setMaxListeners(0);
 
 export const connectRabbitMQ = async () => {
   if (!amqp) {
-    console.warn("[RabbitMQ Chat] amqplib library not found in node_modules, RPC fallback mode active");
+    console.warn(
+      "[RabbitMQ Chat] amqplib library not found in node_modules, RPC fallback mode active",
+    );
     return;
   }
 
@@ -54,11 +56,14 @@ export const connectRabbitMQ = async () => {
           const content = JSON.parse(msg.content.toString());
           responseEmitter.emit(correlationId, content);
         } catch (err) {
-          console.error("[RabbitMQ Chat] Error parsing response message:", err.message);
+          console.error(
+            "[RabbitMQ Chat] Error parsing response message:",
+            err.message,
+          );
           responseEmitter.emit(correlationId, null);
         }
       },
-      { noAck: true }
+      { noAck: true },
     );
 
     console.log("[x] Connected to RabbitMQ (Chat Service RPC Client)");
@@ -81,13 +86,15 @@ export const connectRabbitMQ = async () => {
 
 /**
  * Gửi yêu cầu RPC qua RabbitMQ đến auth-service để lấy thông tin người dùng theo account_id
- * @param {string} accountId 
- * @param {number} timeoutMs 
+ * @param {string} accountId
+ * @param {number} timeoutMs
  * @returns {Promise<object|null>}
  */
 export const requestCustomerProfile = async (accountId, timeoutMs = 6000) => {
   if (!channel) {
-    console.warn("[RabbitMQ Chat] Channel not ready yet for requestCustomerProfile");
+    console.warn(
+      "[RabbitMQ Chat] Channel not ready yet for requestCustomerProfile",
+    );
     return null;
   }
 
@@ -102,7 +109,9 @@ export const requestCustomerProfile = async (accountId, timeoutMs = 6000) => {
 
     const timer = setTimeout(() => {
       responseEmitter.removeAllListeners(correlationId);
-      console.warn(`[RabbitMQ Chat] RPC timeout waiting for customer profile (${accountId})`);
+      console.warn(
+        `[RabbitMQ Chat] RPC timeout waiting for customer profile (${accountId})`,
+      );
       resolve(null);
     }, timeoutMs);
 

@@ -1,4 +1,5 @@
 import EmptyState from "../../components/common/EmptyState";
+import ProductLink from "../../components/common/ProductLink";
 // frontend\src\pages\Checkout\index.jsx
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -213,17 +214,20 @@ export default function Checkout() {
         />
 
         <div className="checkout-page checkout-empty">
-          <EmptyState className="text-center" text="Không có sản phẩm nào để hiển thị" />
+          <EmptyState
+            className="text-center"
+            text="Không có sản phẩm nào để hiển thị"
+          />
 
           <div className="mt-4">
-          <Link
-            to="/gio-hang"
-            className="d-inline-flex align-items-center gap-2 form-link-sm"
-            style={{ fontSize: 15 }}
-          >
-            <i className="bi bi-arrow-left" />
-            Quay lại giỏ hàng
-          </Link>
+            <Link
+              to="/gio-hang"
+              className="d-inline-flex align-items-center gap-2 form-link-sm"
+              style={{ fontSize: 15 }}
+            >
+              <i className="bi bi-arrow-left" />
+              Quay lại giỏ hàng
+            </Link>
           </div>
         </div>
       </>
@@ -235,7 +239,6 @@ export default function Checkout() {
       <Helmet>
         <title>Thanh toán | Selene</title>
       </Helmet>
-
 
       <Breadcrumb
         items={[
@@ -260,7 +263,9 @@ export default function Checkout() {
 
               <div className="row">
                 <div className="col-md-6">
-                  <label htmlFor="checkout-name" className="checkout-label">Họ và tên<span className="text-danger ms-1">*</span></label>
+                  <label htmlFor="checkout-name" className="checkout-label">
+                    Họ và tên<span className="text-danger ms-1">*</span>
+                  </label>
 
                   <input
                     id="checkout-name"
@@ -285,7 +290,9 @@ export default function Checkout() {
                 </div>
 
                 <div className="col-md-6">
-                  <label htmlFor="checkout-phone" className="checkout-label">Số điện thoại<span className="text-danger ms-1">*</span></label>
+                  <label htmlFor="checkout-phone" className="checkout-label">
+                    Số điện thoại<span className="text-danger ms-1">*</span>
+                  </label>
 
                   <input
                     id="checkout-phone"
@@ -313,17 +320,17 @@ export default function Checkout() {
               <div className="checkout-label">Địa chỉ nhận hàng</div>
 
               <div className="checkout-address">
-              <Address
-                onChange={(address, area, detail) => {
-                  setAddressArea(area);
-                  setAddressDetail(detail);
-                  updateShippingInfo("recipient_address", address);
-                }}
-                inputClassName={`form-control checkout-input ${
-                  formErrors.recipient_address ? "input-error" : ""
-                }`}
-                invalid={Boolean(formErrors.recipient_address)}
-              />
+                <Address
+                  onChange={(address, area, detail) => {
+                    setAddressArea(area);
+                    setAddressDetail(detail);
+                    updateShippingInfo("recipient_address", address);
+                  }}
+                  inputClassName={`form-control checkout-input ${
+                    formErrors.recipient_address ? "input-error" : ""
+                  }`}
+                  invalid={Boolean(formErrors.recipient_address)}
+                />
               </div>
 
               {formErrors.recipient_address && (
@@ -332,7 +339,9 @@ export default function Checkout() {
                 </span>
               )}
 
-              <label htmlFor="checkout-note" className="checkout-label">Ghi chú</label>
+              <label htmlFor="checkout-note" className="checkout-label">
+                Ghi chú
+              </label>
 
               <textarea
                 id="checkout-note"
@@ -409,7 +418,6 @@ export default function Checkout() {
                   Thanh toán QR qua SePay
                 </span>
               </label>
-
             </div>
           </div>
 
@@ -426,39 +434,58 @@ export default function Checkout() {
 
                 return (
                   <div className="checkout-item" key={item.cart_item_id}>
-                    <img
-                      src={item.product.image_url || "/placeholder.jpg"}
-                      alt=""
-                      className="checkout-item-img"
-                      onError={(e) => {
-                        e.currentTarget.src = "/placeholder.jpg";
-                      }}
-                    />
+                    <ProductLink
+                      productId={item.product.product_id}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="checkout-item-img-link"
+                    >
+                      <img
+                        src={item.product.image_url || "/placeholder.jpg"}
+                        alt={item.product.product_name}
+                        className="checkout-item-img"
+                        onError={(e) => {
+                          e.currentTarget.src = "/placeholder.jpg";
+                        }}
+                      />
+                    </ProductLink>
 
                     <div className="checkout-item-info">
-                      <div className="checkout-item-name">
+                      <ProductLink
+                        productId={item.product.product_id}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="checkout-item-name"
+                      >
                         {item.product.product_name}
+                      </ProductLink>
+
+                      <div className="checkout-item-options">
+                        {item.product.color && (
+                          <span className="checkout-item-option">
+                            {item.product.color}
+                          </span>
+                        )}
+
+                        {item.product.size && (
+                          <span className="checkout-item-option">
+                            {item.product.size}
+                          </span>
+                        )}
                       </div>
-
-                      <div className="checkout-item-meta">
-                        SL: {item.quantity}
-                      </div>
-
-                      {item.product.color && (
-                        <div className="checkout-item-meta">
-                          Màu: {item.product.color}
-                        </div>
-                      )}
-
-                      {item.product.size && (
-                        <div className="checkout-item-meta">
-                          Size: {item.product.size}
-                        </div>
-                      )}
                     </div>
 
-                    <div className="checkout-item-price">
-                      {fmt(price * item.quantity)}
+                    <div className="checkout-item-amount">
+                      <div className="checkout-item-price">
+                        {fmt(price * item.quantity)}
+                      </div>
+                      <span
+                        className="checkout-item-quantity"
+                        aria-label={`Số lượng: ${item.quantity}`}
+                      >
+                        <i className="bi bi-x" aria-hidden="true"></i>
+                        {item.quantity}
+                      </span>
                     </div>
                   </div>
                 );
@@ -522,8 +549,12 @@ export default function Checkout() {
           </div>
         </div>
         <div className="mt-4">
-          <Link className="checkout-back-link d-inline-flex align-items-center gap-2 form-link-sm" to="/gio-hang">
-            <i className="bi bi-arrow-left" aria-hidden="true" /> Quay lại giỏ hàng
+          <Link
+            className="checkout-back-link d-inline-flex align-items-center gap-2 form-link-sm"
+            to="/gio-hang"
+          >
+            <i className="bi bi-arrow-left" aria-hidden="true" /> Quay lại giỏ
+            hàng
           </Link>
         </div>
       </div>

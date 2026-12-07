@@ -6,10 +6,8 @@ import { normalizeUtcTimestamp } from "../utils/timestamp.js";
 export const ConversationModel = {
   // Lấy danh sách toàn bộ cuộc trò chuyện với bộ lọc status và tìm kiếm
   findAll: async ({ status, search, order }) => {
-    let query = supabase
-      .from("conversations")
-      .select(
-        `
+    let query = supabase.from("conversations").select(
+      `
         conversation_id,
         customer_id,
         customer_name,
@@ -19,12 +17,13 @@ export const ConversationModel = {
         status,
         created_at,
         updated_at
-      `
-      );
+      `,
+    );
 
     // Lọc theo trạng thái nếu có
     const normalized = status ? status.toLowerCase() : "";
-    const isWaitingFilter = normalized === "pending" || normalized === "waiting";
+    const isWaitingFilter =
+      normalized === "pending" || normalized === "waiting";
 
     if (status && status !== "all") {
       if (isWaitingFilter) {
@@ -86,7 +85,9 @@ export const ConversationModel = {
         assigned_staff_id: staffMap[conv.conversation_id] || null,
         last_message_id: conv.last_message_id,
         last_message: conv.last_message,
-        last_message_at: normalizeUtcTimestamp(conv.last_message_at || conv.created_at),
+        last_message_at: normalizeUtcTimestamp(
+          conv.last_message_at || conv.created_at,
+        ),
         created_at: normalizeUtcTimestamp(conv.created_at),
         updated_at: normalizeUtcTimestamp(conv.updated_at),
         status: conv.status,
@@ -110,20 +111,34 @@ export const ConversationModel = {
     // - Các tab khác: Ưu tiên các cuộc trò chuyện trạng thái 'processing' lên đầu, sau đó sắp xếp theo thời gian giảm dần (mới nhất lên đầu)
     if (isAscending) {
       resultItems.sort((a, b) => {
-        const timeA = new Date(normalizeUtcTimestamp(a.last_message_at || a.created_at) || 0).getTime();
-        const timeB = new Date(normalizeUtcTimestamp(b.last_message_at || b.created_at) || 0).getTime();
+        const timeA = new Date(
+          normalizeUtcTimestamp(a.last_message_at || a.created_at) || 0,
+        ).getTime();
+        const timeB = new Date(
+          normalizeUtcTimestamp(b.last_message_at || b.created_at) || 0,
+        ).getTime();
         return timeA - timeB;
       });
     } else {
       resultItems.sort((a, b) => {
-        const isAProcessing = a.status === "processing" || a.status === "open" || a.status === "active";
-        const isBProcessing = b.status === "processing" || b.status === "open" || b.status === "active";
+        const isAProcessing =
+          a.status === "processing" ||
+          a.status === "open" ||
+          a.status === "active";
+        const isBProcessing =
+          b.status === "processing" ||
+          b.status === "open" ||
+          b.status === "active";
 
         if (isAProcessing && !isBProcessing) return -1;
         if (!isAProcessing && isBProcessing) return 1;
 
-        const timeA = new Date(normalizeUtcTimestamp(a.last_message_at || a.created_at) || 0).getTime();
-        const timeB = new Date(normalizeUtcTimestamp(b.last_message_at || b.created_at) || 0).getTime();
+        const timeA = new Date(
+          normalizeUtcTimestamp(a.last_message_at || a.created_at) || 0,
+        ).getTime();
+        const timeB = new Date(
+          normalizeUtcTimestamp(b.last_message_at || b.created_at) || 0,
+        ).getTime();
         return timeB - timeA;
       });
     }
@@ -157,7 +172,7 @@ export const ConversationModel = {
         status,
         created_at,
         updated_at
-      `
+      `,
       )
       .eq("conversation_id", conversationId)
       .maybeSingle();
@@ -176,7 +191,8 @@ export const ConversationModel = {
     return {
       conversation_id: data.conversation_id,
       customer_id: data.customer_id,
-      customer_name: (data.customer_name && data.customer_name.trim()) || "Khách hàng",
+      customer_name:
+        (data.customer_name && data.customer_name.trim()) || "Khách hàng",
       assigned_staff_id: staffParticipant?.account_id || null,
       last_message_id: data.last_message_id,
       last_message_at: normalizeUtcTimestamp(data.last_message_at),
@@ -205,7 +221,7 @@ export const ConversationModel = {
         status,
         created_at,
         updated_at
-      `
+      `,
       )
       .eq("customer_id", customerId)
       .in("status", ["waiting", "pending", "processing", "active", "open"])
@@ -229,7 +245,7 @@ export const ConversationModel = {
           status,
           created_at,
           updated_at
-        `
+        `,
         )
         .eq("customer_id", customerId)
         .order("created_at", { ascending: false })
@@ -253,7 +269,8 @@ export const ConversationModel = {
     return {
       conversation_id: conv.conversation_id,
       customer_id: conv.customer_id,
-      customer_name: (conv.customer_name && conv.customer_name.trim()) || "Khách hàng",
+      customer_name:
+        (conv.customer_name && conv.customer_name.trim()) || "Khách hàng",
       assigned_staff_id: staffParticipant?.account_id || null,
       last_message_id: conv.last_message_id,
       last_message_at: normalizeUtcTimestamp(conv.last_message_at),
@@ -296,7 +313,7 @@ export const ConversationModel = {
         status,
         created_at,
         updated_at
-      `
+      `,
       )
       .eq("customer_id", customerId)
       .in("status", ["pending", "waiting", "processing", "active", "open"])
@@ -372,7 +389,8 @@ export const ConversationModel = {
     if (
       error &&
       payload.assigned_staff_id &&
-      (error.message?.includes("assigned_staff_id") || error.message?.includes("column"))
+      (error.message?.includes("assigned_staff_id") ||
+        error.message?.includes("column"))
     ) {
       delete payload.assigned_staff_id;
       const retry = await supabase
@@ -427,7 +445,8 @@ export const ConversationModel = {
   }) => {
     const now = new Date().toISOString();
     const payload = {
-      conversation_participant_id: conversation_participant_id || crypto.randomUUID(),
+      conversation_participant_id:
+        conversation_participant_id || crypto.randomUUID(),
       conversation_id,
       account_id,
       role: role || "customer",
@@ -456,10 +475,14 @@ export const ConversationModel = {
   }) => {
     const now = new Date().toISOString();
 
-    const existing = await ConversationModel.findParticipant(conversation_id, account_id);
+    const existing = await ConversationModel.findParticipant(
+      conversation_id,
+      account_id,
+    );
     if (existing) {
       const updates = {};
-      if (last_read_message_id) updates.last_read_message_id = last_read_message_id;
+      if (last_read_message_id)
+        updates.last_read_message_id = last_read_message_id;
       if (last_read_at) updates.last_read_at = last_read_at;
 
       const { data, error } = await supabase

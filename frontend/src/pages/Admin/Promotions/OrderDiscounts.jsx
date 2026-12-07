@@ -2,7 +2,10 @@ import { ACTIVITY_STATUSES } from "./activityStatus";
 import { selectVouchers } from "./voucherList";
 import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Promotions/OrderDiscounts.jsx
 import { useState, useMemo, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
@@ -26,10 +29,7 @@ import {
 } from "../../../services/voucher.service";
 
 const ITEMS_PER_PAGE = 8;
-const STATUS_TABS = [
-  { key: "", label: "Tất cả" },
-  ...ACTIVITY_STATUSES,
-];
+const STATUS_TABS = [{ key: "", label: "Tất cả" }, ...ACTIVITY_STATUSES];
 const STATUS_LABELS = {
   active: "Hoạt động",
   inactive: "Đã khóa",
@@ -84,7 +84,8 @@ export default function OrderDiscounts() {
   const [completedRequest, setCompletedRequest] = useState(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const loading = completedRequest !== refreshVersion;
-  const { q, status, phase, sort, page, updateFilters } = usePromotionListParams();
+  const { q, status, phase, sort, page, updateFilters } =
+    usePromotionListParams();
 
   const composing = useRef(false);
 
@@ -113,7 +114,11 @@ export default function OrderDiscounts() {
           if (ignore) return;
           const batch = Array.isArray(res?.data) ? res.data : [];
           vouchers.push(...batch);
-          if (!batch.length || vouchers.length >= (res?.pagination?.totalItems ?? vouchers.length)) break;
+          if (
+            !batch.length ||
+            vouchers.length >= (res?.pagination?.totalItems ?? vouchers.length)
+          )
+            break;
           nextPage += 1;
         }
         setDiscounts(vouchers);
@@ -122,10 +127,14 @@ export default function OrderDiscounts() {
         if (ignore) return;
         setDiscounts([]);
         if (isConnectionError(err)) {
-          setConnectionError(getAdminErrorMessage(err, "Không thể tải danh sách voucher."));
+          setConnectionError(
+            getAdminErrorMessage(err, "Không thể tải danh sách voucher."),
+          );
         } else {
           setConnectionError("");
-          toast.error(getAdminErrorMessage(err, "Không thể tải danh sách voucher."));
+          toast.error(
+            getAdminErrorMessage(err, "Không thể tải danh sách voucher."),
+          );
         }
       } finally {
         if (!ignore) setCompletedRequest(refreshVersion);
@@ -183,7 +192,9 @@ export default function OrderDiscounts() {
           : `Đã mở hoạt động lại mã "${item.code}"`,
       );
     } catch (err) {
-      toast.error(getAdminErrorMessage(err, "Không thể đổi trạng thái voucher."));
+      toast.error(
+        getAdminErrorMessage(err, "Không thể đổi trạng thái voucher."),
+      );
     } finally {
       setUpdatingVoucherId("");
     }
@@ -269,7 +280,11 @@ export default function OrderDiscounts() {
         >
           <i className="bi bi-arrow-counterclockwise me-1" /> Đặt lại
         </button>
-        <div className="adm-tabs" role="group" aria-label="Lọc trạng thái mã giảm giá">
+        <div
+          className="adm-tabs"
+          role="group"
+          aria-label="Lọc trạng thái mã giảm giá"
+        >
           {STATUS_TABS.map((tab) => (
             <button
               key={tab.key}
@@ -287,137 +302,159 @@ export default function OrderDiscounts() {
       </div>
 
       {/* ── TABLE ── */}
-        <div className="adm-table-wrap table-responsive overflow-x-auto">
-          <table className="table adm-table mb-0" style={{ minWidth: 1050 }}>
-            <thead>
+      <div className="adm-table-wrap table-responsive overflow-x-auto">
+        <table className="table adm-table mb-0" style={{ minWidth: 1050 }}>
+          <thead>
+            <tr>
+              <th className="text-center" style={{ width: "4%" }} />
+              <th style={{ width: "12%" }}>Mã giảm giá</th>
+              <th style={{ width: "18%" }}>Tên ưu đãi</th>
+              <th className="adm-promotion-full-color" style={{ width: "27%" }}>
+                Chi tiết
+              </th>
+              <th
+                className="text-center adm-promotion-full-color"
+                style={{ width: "12%" }}
+              >
+                Lượt dùng
+              </th>
+              <th className="text-center" style={{ width: "12%" }}>
+                Trạng thái
+              </th>
+              <th
+                className="text-center adm-promotion-full-color"
+                style={{ width: "15%" }}
+              >
+                Thời gian
+              </th>
+              <th className="text-center" style={{ width: "8%" }} />
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
               <tr>
-                <th className="text-center" style={{ width: "4%" }} />
-                <th style={{ width: "12%" }}>Mã giảm giá</th>
-                <th style={{ width: "18%" }}>Tên ưu đãi</th>
-                <th className="adm-promotion-full-color" style={{ width: "27%" }}>Chi tiết</th>
-                <th className="text-center adm-promotion-full-color" style={{ width: "12%" }}>Lượt dùng</th>
-                <th className="text-center" style={{ width: "12%" }}>Trạng thái</th>
-                <th className="text-center adm-promotion-full-color" style={{ width: "15%" }}>Thời gian</th>
-                <th className="text-center" style={{ width: "8%" }} />
+                <td colSpan={8} className="text-center py-5">
+                  <Loading text="Đang tải mã giảm giá..." />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={8} className="text-center py-5">
-                    <Loading text="Đang tải mã giảm giá..." />
-                  </td>
-                </tr>
-              ) : connectionError ? (
-                <tr>
-                  <td colSpan={8} className="py-5">
-                    <ConnectionErrorState message={connectionError} onRetry={() => setRefreshVersion((value) => value + 1)} />
-                  </td>
-                </tr>
-              ) : !paginatedDiscounts.length ? (
-                <tr>
-                  <td colSpan={8} className="page-empty py-5">
-                    <EmptyState text="Không có mã giảm giá nào để hiển thị" />
-                  </td>
-                </tr>
-              ) : (
-                paginatedDiscounts.map((item, index) => {
-                  const state = getOrderDiscountStatus(item.display_status || item.status);
-                  const stt = (currentPage - 1) * ITEMS_PER_PAGE + index + 1;
-                  const usedQty = item.used_quantity ?? item.used_count ?? 0;
-                  const totalQty = item.total_quantity ?? item.max_usage ?? "—";
+            ) : connectionError ? (
+              <tr>
+                <td colSpan={8} className="py-5">
+                  <ConnectionErrorState
+                    message={connectionError}
+                    onRetry={() => setRefreshVersion((value) => value + 1)}
+                  />
+                </td>
+              </tr>
+            ) : !paginatedDiscounts.length ? (
+              <tr>
+                <td colSpan={8} className="page-empty py-5">
+                  <EmptyState text="Không có mã giảm giá nào để hiển thị" />
+                </td>
+              </tr>
+            ) : (
+              paginatedDiscounts.map((item, index) => {
+                const state = getOrderDiscountStatus(
+                  item.display_status || item.status,
+                );
+                const stt = (currentPage - 1) * ITEMS_PER_PAGE + index + 1;
+                const usedQty = item.used_quantity ?? item.used_count ?? 0;
+                const totalQty = item.total_quantity ?? item.max_usage ?? "—";
 
-                  const voucherKey = item.voucher_id || item.id;
-                  const editUrl = `/admin/uu-dai/ma-giam-gia/${voucherKey}/sua?returnUrl=${encodeURIComponent(
-                    window.location.pathname + window.location.search,
-                  )}`;
+                const voucherKey = item.voucher_id || item.id;
+                const editUrl = `/admin/uu-dai/ma-giam-gia/${voucherKey}/sua?returnUrl=${encodeURIComponent(
+                  window.location.pathname + window.location.search,
+                )}`;
 
-                  return (
-                    <tr key={voucherKey || item.code}>
-                      <td className="text-center">
-                        <span className="adm-stt">{stt}</span>
-                      </td>
-                      <td>
+                return (
+                  <tr key={voucherKey || item.code}>
+                    <td className="text-center">
+                      <span className="adm-stt">{stt}</span>
+                    </td>
+                    <td>
+                      <Link
+                        to={editUrl}
+                        className="adm-link adm-name text-break fw-semibold adm-promotion-code"
+                        title="Bấm để chỉnh sửa"
+                        onClick={saveScrollPosition}
+                      >
+                        {item.code}
+                      </Link>
+                    </td>
+                    <td>
+                      <span className="adm-name text-break">
+                        {item.name || item.code}
+                      </span>
+                    </td>
+                    <td className="adm-promotion-full-color">
+                      <div className="fw-normal text-break">
+                        {getVoucherDescription(item)}
+                      </div>
+                    </td>
+                    <td className="text-center text-nowrap adm-promotion-full-color">
+                      <span className="fw-semibold">{usedQty}</span>{" "}
+                      <span>/ {totalQty}</span>
+                      {item.per_user_limit ? (
+                        <div className="adm-sub">
+                          Tối đa {item.per_user_limit} lần/khách
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="text-center">
+                      <span
+                        className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
+                      >
+                        {STATUS_LABELS[item.display_status || item.status] ||
+                          state.label}
+                      </span>
+                    </td>
+                    <td className="text-center text-nowrap adm-promotion-full-color">
+                      <div className="fw-normal">
+                        {formatDate(item.start_date)}
+                      </div>
+                      <div>đến {formatDate(item.end_date)}</div>
+                    </td>
+                    <td className="text-center">
+                      <div className="d-flex gap-2 justify-content-center">
                         <Link
                           to={editUrl}
-                          className="adm-link adm-name text-break fw-semibold adm-promotion-code"
-                          title="Bấm để chỉnh sửa"
+                          className="adm-action-btn"
+                          title="Chỉnh sửa"
+                          aria-label={`Sửa ${item.code}`}
                           onClick={saveScrollPosition}
                         >
-                          {item.code}
+                          <i className="bi bi-pencil-square" />
                         </Link>
-                      </td>
-                      <td>
-                        <span className="adm-name text-break">
-                          {item.name || item.code}
-                        </span>
-                      </td>
-                      <td className="adm-promotion-full-color">
-                        <div className="fw-normal text-break">
-                          {getVoucherDescription(item)}
-                        </div>
-                      </td>
-                      <td className="text-center text-nowrap adm-promotion-full-color">
-                        <span className="fw-semibold">{usedQty}</span>{" "}
-                        <span>/ {totalQty}</span>
-                        {item.per_user_limit ? (
-                          <div className="adm-sub">
-                            Tối đa {item.per_user_limit} lần/khách
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className="text-center">
-                        <span
-                          className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
+                        <button
+                          type="button"
+                          className={`adm-action-btn ${item.status === "inactive" || item.status === "locked" ? "unlock" : "lock"}`}
+                          title={
+                            item.status === "inactive" ||
+                            item.status === "locked"
+                              ? "Mở hoạt động lại"
+                              : "Dừng hoạt động"
+                          }
+                          onClick={() => handleToggleLock(item)}
+                          disabled={Boolean(updatingVoucherId)}
                         >
-                          {STATUS_LABELS[item.display_status || item.status] || state.label}
-                        </span>
-                      </td>
-                      <td className="text-center text-nowrap adm-promotion-full-color">
-                        <div className="fw-normal">{formatDate(item.start_date)}</div>
-                        <div>
-                          đến {formatDate(item.end_date)}
-                        </div>
-                      </td>
-                      <td className="text-center">
-                        <div className="d-flex gap-2 justify-content-center">
-                          <Link
-                            to={editUrl}
-                            className="adm-action-btn"
-                            title="Chỉnh sửa"
-                            aria-label={`Sửa ${item.code}`}
-                            onClick={saveScrollPosition}
-                          >
-                            <i className="bi bi-pencil-square" />
-                          </Link>
-                          <button
-                            type="button"
-                            className={`adm-action-btn ${item.status === "inactive" || item.status === "locked" ? "unlock" : "lock"}`}
-                            title={
-                              item.status === "inactive" || item.status === "locked"
-                                ? "Mở hoạt động lại"
-                                : "Dừng hoạt động"
-                            }
-                            onClick={() => handleToggleLock(item)}
-                            disabled={Boolean(updatingVoucherId)}
-                          >
-                            <i
-                              className={`bi ${
-                                item.status === "inactive" || item.status === "locked"
-                                  ? "bi-unlock"
-                                  : "bi-lock"
-                              }`}
-                            />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                          <i
+                            className={`bi ${
+                              item.status === "inactive" ||
+                              item.status === "locked"
+                                ? "bi-unlock"
+                                : "bi-lock"
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
 
       {/* ── PAGINATION ── */}
       {!loading && totalItems > 0 && (

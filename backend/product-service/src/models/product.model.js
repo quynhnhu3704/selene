@@ -299,7 +299,9 @@ export const ProductModel = {
     const failed = results.find((result) => result.status === "rejected");
     if (failed) {
       await ProductModel.deleteFilesFromStorage(
-        results.filter((result) => result.status === "fulfilled").map((result) => result.value),
+        results
+          .filter((result) => result.status === "fulfilled")
+          .map((result) => result.value),
       );
       throw failed.reason;
     }
@@ -339,9 +341,15 @@ export const ProductModel = {
 
   // Only used to compensate a newly created product owned by this request.
   deleteCreatedProduct: async (productId) => {
-    const { error: variantError } = await supabase.from("product_variants").delete().eq("product_id", productId);
+    const { error: variantError } = await supabase
+      .from("product_variants")
+      .delete()
+      .eq("product_id", productId);
     if (variantError) throw variantError;
-    const { error } = await supabase.from("products").delete().eq("product_id", productId);
+    const { error } = await supabase
+      .from("products")
+      .delete()
+      .eq("product_id", productId);
     if (error) throw error;
   },
 

@@ -2,7 +2,10 @@ import crypto from "node:crypto";
 import { MessageModel } from "../models/message.model.js";
 import { ConversationModel } from "../models/conversation.model.js";
 import { CustomerModel } from "../models/customer.model.js";
-import { ConversationService, requirePermission } from "./conversation.service.js";
+import {
+  ConversationService,
+  requirePermission,
+} from "./conversation.service.js";
 import {
   uploadChatFile,
   uploadMultipleChatFiles,
@@ -48,7 +51,7 @@ export const MessageService = {
       file_size = null,
       file_type = null,
       message_type = "text",
-    } = {}
+    } = {},
   ) => {
     // Nếu có file, files, attachments hoặc file_url truyền vào, chuyển tiếp sang sendMediaMessage
     const hasAttachments =
@@ -84,13 +87,21 @@ export const MessageService = {
     }
     const cleanContent = content.trim();
     if (cleanContent.length > 2000) {
-      throw { status: 400, message: "Tin nhắn không được vượt quá 2000 ký tự!" };
+      throw {
+        status: 400,
+        message: "Tin nhắn không được vượt quá 2000 ký tự!",
+      };
     }
 
     // 2. Xác định người gửi
-    const senderId = String(user?.accountId || user?.account_id || user?.id || "");
+    const senderId = String(
+      user?.accountId || user?.account_id || user?.id || "",
+    );
     if (!senderId) {
-      throw { status: 401, message: "Không xác định được thông tin người gửi!" };
+      throw {
+        status: 401,
+        message: "Không xác định được thông tin người gửi!",
+      };
     }
     const userRole = user?.role || "customer";
     const isCustomer = userRole === "customer";
@@ -109,18 +120,27 @@ export const MessageService = {
       conversation = await ConversationModel.findById(conversation_id);
 
       // Nếu là khách hàng, đảm bảo cuộc hội thoại thuộc về chính khách hàng đó
-      if (conversation && isCustomer && String(conversation.customer_id) !== senderId) {
-        throw { status: 403, message: "Bạn không có quyền gửi tin nhắn vào hội thoại này!" };
+      if (
+        conversation &&
+        isCustomer &&
+        String(conversation.customer_id) !== senderId
+      ) {
+        throw {
+          status: 403,
+          message: "Bạn không có quyền gửi tin nhắn vào hội thoại này!",
+        };
       }
     }
 
     // B. Nếu chưa tìm thấy hội thoại (hoặc không truyền conversation_id)
     if (!conversation) {
-      const targetCustomerId = isCustomer ? senderId : (customer_id || null);
+      const targetCustomerId = isCustomer ? senderId : customer_id || null;
 
       if (targetCustomerId) {
         // Tìm cuộc hội thoại còn đang mở của khách hàng
-        conversation = await ConversationModel.findOpenByCustomerId(String(targetCustomerId));
+        conversation = await ConversationModel.findOpenByCustomerId(
+          String(targetCustomerId),
+        );
       }
     }
 
@@ -129,13 +149,19 @@ export const MessageService = {
     // 4. NẾU CHƯA CÓ CUỘC HỘI THOẠI: TẠO CUỘC HỘI THOẠI MỚI VÀ TẠO TIN NHẮN MỚI
     if (!conversation) {
       isNewConversation = true;
-      const targetCustomerId = isCustomer ? senderId : String(customer_id || senderId);
+      const targetCustomerId = isCustomer
+        ? senderId
+        : String(customer_id || senderId);
 
       // Lấy thông tin khách hàng để gán customer_name
       let customerName = "Khách hàng";
       try {
-        const customerProfile = await CustomerModel.findByAccountId(targetCustomerId);
-        if (customerProfile?.full_name && customerProfile.full_name !== "Khách hàng") {
+        const customerProfile =
+          await CustomerModel.findByAccountId(targetCustomerId);
+        if (
+          customerProfile?.full_name &&
+          customerProfile.full_name !== "Khách hàng"
+        ) {
           customerName = customerProfile.full_name;
         } else if (isCustomer && (user?.full_name || user?.username)) {
           customerName = user.full_name || user.username;
@@ -166,7 +192,10 @@ export const MessageService = {
           last_read_at: now,
         });
       } catch (err) {
-        console.warn("[MessageService] Warning adding customer to participants:", err.message);
+        console.warn(
+          "[MessageService] Warning adding customer to participants:",
+          err.message,
+        );
       }
 
       // Nếu người gửi là nhân viên / admin tạo hội thoại hỗ trợ khách hàng, thêm staff vào participants
@@ -179,7 +208,10 @@ export const MessageService = {
             last_read_at: now,
           });
         } catch (err) {
-          console.warn("[MessageService] Warning adding staff to participants:", err.message);
+          console.warn(
+            "[MessageService] Warning adding staff to participants:",
+            err.message,
+          );
         }
       }
     } else {
@@ -193,25 +225,35 @@ export const MessageService = {
             });
             conversation.status = "pending";
           } catch (err) {
-            console.warn("[MessageService] Warning reopening closed conversation:", err.message);
+            console.warn(
+              "[MessageService] Warning reopening closed conversation:",
+              err.message,
+            );
           }
         } else {
           throw {
             status: 400,
-            message: "Cuộc trò chuyện đã đóng! Vui lòng nhận xử lý cuộc trò chuyện trước khi gửi tin nhắn.",
+            message:
+              "Cuộc trò chuyện đã đóng! Vui lòng nhận xử lý cuộc trò chuyện trước khi gửi tin nhắn.",
           };
         }
       }
 
       // - Nếu nhân viên trả lời và hội thoại đang chờ hỗ trợ (pending/waiting) -> chuyển sang processing
-      if (!isCustomer && (conversation.status === "pending" || conversation.status === "waiting")) {
+      if (
+        !isCustomer &&
+        (conversation.status === "pending" || conversation.status === "waiting")
+      ) {
         try {
           await ConversationModel.update(conversation.conversation_id, {
             status: "processing",
           });
           conversation.status = "processing";
         } catch (err) {
-          console.warn("[MessageService] Warning updating status to processing:", err.message);
+          console.warn(
+            "[MessageService] Warning updating status to processing:",
+            err.message,
+          );
         }
       }
     }
@@ -221,7 +263,8 @@ export const MessageService = {
     const createdMessage = await MessageModel.create({
       messageId,
       conversationId: conversation.conversation_id,
-      senderId: sender_type === "ai" || sender_type === "system" ? null : senderId,
+      senderId:
+        sender_type === "ai" || sender_type === "system" ? null : senderId,
       senderType: sender_type || "user",
       messageType: "text",
       content: cleanContent,
@@ -242,7 +285,10 @@ export const MessageService = {
       conversation.last_message = cleanContent;
       conversation.last_message_at = messageCreatedAt;
     } catch (err) {
-      console.warn("[MessageService] Warning updating last_message in conversation:", err.message);
+      console.warn(
+        "[MessageService] Warning updating last_message in conversation:",
+        err.message,
+      );
     }
 
     // 8. CẬP NHẬT TRẠNG THÁI ĐÃ ĐỌC CHO NGƯỜI GỬI TRONG BẢNG conversation_participants
@@ -255,14 +301,19 @@ export const MessageService = {
         last_read_at: messageCreatedAt,
       });
     } catch (err) {
-      console.warn("[MessageService] Warning updating sender in conversation_participants:", err.message);
+      console.warn(
+        "[MessageService] Warning updating sender in conversation_participants:",
+        err.message,
+      );
     }
 
     // 9. CHUẨN HÓA DỮ LIỆU TIN NHẮN TRẢ VỀ
     let replyToData = null;
     if (createdMessage.reply_to_message_id) {
       try {
-        const parentMsg = await MessageModel.findById(createdMessage.reply_to_message_id);
+        const parentMsg = await MessageModel.findById(
+          createdMessage.reply_to_message_id,
+        );
         if (parentMsg) {
           replyToData = {
             message_id: parentMsg.message_id,
@@ -282,7 +333,10 @@ export const MessageService = {
           };
         }
       } catch (err) {
-        console.warn("[MessageService.sendTextMessage] Warning loading reply_to parent:", err.message);
+        console.warn(
+          "[MessageService.sendTextMessage] Warning loading reply_to parent:",
+          err.message,
+        );
       }
     }
 
@@ -362,12 +416,17 @@ export const MessageService = {
       caption = "",
       reply_to_message_id = null,
       sender_type = "user",
-    } = {}
+    } = {},
   ) => {
     // 1. Xác thực người gửi
-    const senderId = String(user?.accountId || user?.account_id || user?.id || "");
+    const senderId = String(
+      user?.accountId || user?.account_id || user?.id || "",
+    );
     if (!senderId) {
-      throw { status: 401, message: "Không xác định được thông tin người gửi!" };
+      throw {
+        status: 401,
+        message: "Không xác định được thông tin người gửi!",
+      };
     }
     const userRole = user?.role || "customer";
     const isCustomer = userRole === "customer";
@@ -401,9 +460,21 @@ export const MessageService = {
           finalAttachments.push({
             file_url: att.file_url || att.fileUrl,
             file_name: att.file_name || att.fileName || "file",
-            file_size: att.file_size != null ? Number(att.file_size) : (att.fileSize != null ? Number(att.fileSize) : null),
-            file_type: att.file_type || att.fileType || "application/octet-stream",
-            message_type: att.message_type || att.messageType || getMessageTypeFromMime(att.file_type || att.fileType, att.file_name || att.fileName),
+            file_size:
+              att.file_size != null
+                ? Number(att.file_size)
+                : att.fileSize != null
+                  ? Number(att.fileSize)
+                  : null,
+            file_type:
+              att.file_type || att.fileType || "application/octet-stream",
+            message_type:
+              att.message_type ||
+              att.messageType ||
+              getMessageTypeFromMime(
+                att.file_type || att.fileType,
+                att.file_name || att.fileName,
+              ),
           });
         }
       });
@@ -412,7 +483,11 @@ export const MessageService = {
     // Bổ sung file_urls (mảng các url) nếu có
     if (Array.isArray(file_urls) && file_urls.length > 0) {
       file_urls.forEach((url) => {
-        if (url && typeof url === "string" && !finalAttachments.some((a) => a.file_url === url)) {
+        if (
+          url &&
+          typeof url === "string" &&
+          !finalAttachments.some((a) => a.file_url === url)
+        ) {
           finalAttachments.push({
             file_url: url,
             file_name: url.split("/").pop()?.split("?")[0] || "file",
@@ -425,20 +500,28 @@ export const MessageService = {
     }
 
     // Bổ sung file_url đơn lẻ nếu có
-    if (file_url && typeof file_url === "string" && !finalAttachments.some((a) => a.file_url === file_url)) {
+    if (
+      file_url &&
+      typeof file_url === "string" &&
+      !finalAttachments.some((a) => a.file_url === file_url)
+    ) {
       finalAttachments.push({
         file_url,
-        file_name: file_name || file_url.split("/").pop()?.split("?")[0] || "file",
+        file_name:
+          file_name || file_url.split("/").pop()?.split("?")[0] || "file",
         file_size: file_size ? Number(file_size) : null,
         file_type: file_type || "application/octet-stream",
-        message_type: message_type || getMessageTypeFromMime(file_type, file_name || file_url),
+        message_type:
+          message_type ||
+          getMessageTypeFromMime(file_type, file_name || file_url),
       });
     }
 
     if (finalAttachments.length === 0) {
       throw {
         status: 400,
-        message: "Vui lòng đính kèm ít nhất một tệp tin (hình ảnh, video, tài liệu) hoặc cung cấp đường dẫn tệp!",
+        message:
+          "Vui lòng đính kèm ít nhất một tệp tin (hình ảnh, video, tài liệu) hoặc cung cấp đường dẫn tệp!",
       };
     }
 
@@ -449,7 +532,10 @@ export const MessageService = {
     }
 
     // 6. Chuẩn bị nội dung hiển thị & văn bản tóm tắt cho cuộc hội thoại
-    const textCaption = typeof (content || caption) === "string" ? (content || caption).trim() : "";
+    const textCaption =
+      typeof (content || caption) === "string"
+        ? (content || caption).trim()
+        : "";
     const previewText = generatePreviewText(finalAttachments, textCaption);
     const messageContent = textCaption || previewText;
 
@@ -459,15 +545,24 @@ export const MessageService = {
 
     if (conversation_id) {
       conversation = await ConversationModel.findById(conversation_id);
-      if (conversation && isCustomer && String(conversation.customer_id) !== senderId) {
-        throw { status: 403, message: "Bạn không có quyền gửi tin nhắn vào hội thoại này!" };
+      if (
+        conversation &&
+        isCustomer &&
+        String(conversation.customer_id) !== senderId
+      ) {
+        throw {
+          status: 403,
+          message: "Bạn không có quyền gửi tin nhắn vào hội thoại này!",
+        };
       }
     }
 
     if (!conversation) {
-      const targetCustomerId = isCustomer ? senderId : (customer_id || null);
+      const targetCustomerId = isCustomer ? senderId : customer_id || null;
       if (targetCustomerId) {
-        conversation = await ConversationModel.findOpenByCustomerId(String(targetCustomerId));
+        conversation = await ConversationModel.findOpenByCustomerId(
+          String(targetCustomerId),
+        );
       }
     }
 
@@ -476,12 +571,18 @@ export const MessageService = {
     // Nếu chưa có cuộc hội thoại, tự động tạo mới
     if (!conversation) {
       isNewConversation = true;
-      const targetCustomerId = isCustomer ? senderId : String(customer_id || senderId);
+      const targetCustomerId = isCustomer
+        ? senderId
+        : String(customer_id || senderId);
 
       let customerName = "Khách hàng";
       try {
-        const customerProfile = await CustomerModel.findByAccountId(targetCustomerId);
-        if (customerProfile?.full_name && customerProfile.full_name !== "Khách hàng") {
+        const customerProfile =
+          await CustomerModel.findByAccountId(targetCustomerId);
+        if (
+          customerProfile?.full_name &&
+          customerProfile.full_name !== "Khách hàng"
+        ) {
           customerName = customerProfile.full_name;
         } else if (isCustomer && (user?.full_name || user?.username)) {
           customerName = user.full_name || user.username;
@@ -511,7 +612,10 @@ export const MessageService = {
           last_read_at: now,
         });
       } catch (err) {
-        console.warn("[MessageService] Warning adding customer participant:", err.message);
+        console.warn(
+          "[MessageService] Warning adding customer participant:",
+          err.message,
+        );
       }
 
       if (!isCustomer && senderId !== targetCustomerId) {
@@ -523,32 +627,49 @@ export const MessageService = {
             last_read_at: now,
           });
         } catch (err) {
-          console.warn("[MessageService] Warning adding staff participant:", err.message);
+          console.warn(
+            "[MessageService] Warning adding staff participant:",
+            err.message,
+          );
         }
       }
     } else {
       if (conversation.status === "closed") {
         if (isCustomer) {
           try {
-            await ConversationModel.update(conversation.conversation_id, { status: "pending" });
+            await ConversationModel.update(conversation.conversation_id, {
+              status: "pending",
+            });
             conversation.status = "pending";
           } catch (err) {
-            console.warn("[MessageService] Warning reopening closed conversation:", err.message);
+            console.warn(
+              "[MessageService] Warning reopening closed conversation:",
+              err.message,
+            );
           }
         } else {
           throw {
             status: 400,
-            message: "Cuộc trò chuyện đã đóng! Vui lòng nhận xử lý cuộc trò chuyện trước khi gửi tệp tin.",
+            message:
+              "Cuộc trò chuyện đã đóng! Vui lòng nhận xử lý cuộc trò chuyện trước khi gửi tệp tin.",
           };
         }
       }
 
-      if (!isCustomer && (conversation.status === "pending" || conversation.status === "waiting")) {
+      if (
+        !isCustomer &&
+        (conversation.status === "pending" || conversation.status === "waiting")
+      ) {
         try {
-          await ConversationModel.update(conversation.conversation_id, { status: "processing" });
+          await ConversationModel.update(conversation.conversation_id, {
+            status: "processing",
+          });
           conversation.status = "processing";
         } catch (err) {
-          console.warn("[MessageService] Warning updating status to processing:", err.message);
+          console.warn(
+            "[MessageService] Warning updating status to processing:",
+            err.message,
+          );
         }
       }
     }
@@ -560,7 +681,8 @@ export const MessageService = {
     const createdMessage = await MessageModel.create({
       messageId,
       conversationId: conversation.conversation_id,
-      senderId: sender_type === "ai" || sender_type === "system" ? null : senderId,
+      senderId:
+        sender_type === "ai" || sender_type === "system" ? null : senderId,
       senderType: sender_type || "user",
       messageType: finalMessageType,
       content: messageContent,
@@ -586,7 +708,10 @@ export const MessageService = {
       conversation.last_message = previewText;
       conversation.last_message_at = messageCreatedAt;
     } catch (err) {
-      console.warn("[MessageService] Warning updating last_message in conversation:", err.message);
+      console.warn(
+        "[MessageService] Warning updating last_message in conversation:",
+        err.message,
+      );
     }
 
     // 10. Cập nhật trạng thái đã xem cho người gửi
@@ -599,14 +724,19 @@ export const MessageService = {
         last_read_at: messageCreatedAt,
       });
     } catch (err) {
-      console.warn("[MessageService] Warning updating participant read status:", err.message);
+      console.warn(
+        "[MessageService] Warning updating participant read status:",
+        err.message,
+      );
     }
 
     // 11. Định dạng dữ liệu tin nhắn trả về cho client
     let replyToData = null;
     if (createdMessage.reply_to_message_id) {
       try {
-        const parentMsg = await MessageModel.findById(createdMessage.reply_to_message_id);
+        const parentMsg = await MessageModel.findById(
+          createdMessage.reply_to_message_id,
+        );
         if (parentMsg) {
           replyToData = {
             message_id: parentMsg.message_id,
@@ -626,7 +756,10 @@ export const MessageService = {
           };
         }
       } catch (err) {
-        console.warn("[MessageService.sendMediaMessage] Warning loading reply_to parent:", err.message);
+        console.warn(
+          "[MessageService.sendMediaMessage] Warning loading reply_to parent:",
+          err.message,
+        );
       }
     }
 
@@ -638,7 +771,11 @@ export const MessageService = {
       conversation_id: createdMessage.conversation_id,
       sender_id: createdMessage.sender_id,
       sender_type: createdMessage.sender_type || "user",
-      sender_role: isCustomer ? "customer" : userRole === "admin" ? "admin" : "staff",
+      sender_role: isCustomer
+        ? "customer"
+        : userRole === "admin"
+          ? "admin"
+          : "staff",
       message_type: finalMessageType,
       content: createdMessage.content,
       attachments: savedAtts,
@@ -683,11 +820,15 @@ export const MessageService = {
       file_size = null,
       file_type = null,
       conversation_id = null,
-    } = {}
+    } = {},
   ) => {
     // 1. Kiểm tra tham số reply_to_message_id
     if (!reply_to_message_id) {
-      throw { status: 400, message: "Vui lòng cung cấp ID tin nhắn cần trả lời (reply_to_message_id)!" };
+      throw {
+        status: 400,
+        message:
+          "Vui lòng cung cấp ID tin nhắn cần trả lời (reply_to_message_id)!",
+      };
     }
 
     // 2. Tìm tin nhắn gốc cần reply
@@ -698,7 +839,10 @@ export const MessageService = {
 
     // Xác định cuộc trò chuyện từ tin nhắn gốc
     const targetConversationId = parentMessage.conversation_id;
-    if (conversation_id && String(conversation_id) !== String(targetConversationId)) {
+    if (
+      conversation_id &&
+      String(conversation_id) !== String(targetConversationId)
+    ) {
       throw {
         status: 400,
         message: "Tin nhắn được trả lời không thuộc về cuộc hội thoại này!",
@@ -706,9 +850,14 @@ export const MessageService = {
     }
 
     // 3. Xác thực người gửi và quyền hạn
-    const senderId = String(user?.accountId || user?.account_id || user?.id || "");
+    const senderId = String(
+      user?.accountId || user?.account_id || user?.id || "",
+    );
     if (!senderId) {
-      throw { status: 401, message: "Không xác định được thông tin người gửi!" };
+      throw {
+        status: 401,
+        message: "Không xác định được thông tin người gửi!",
+      };
     }
     const userRole = user?.role || "customer";
     const isCustomer = userRole === "customer";
@@ -720,36 +869,57 @@ export const MessageService = {
     // 4. Tìm và kiểm tra quyền truy cập cuộc trò chuyện
     const conversation = await ConversationModel.findById(targetConversationId);
     if (!conversation) {
-      throw { status: 404, message: "Không tìm thấy cuộc trò chuyện của tin nhắn này!" };
+      throw {
+        status: 404,
+        message: "Không tìm thấy cuộc trò chuyện của tin nhắn này!",
+      };
     }
 
     if (isCustomer && String(conversation.customer_id) !== senderId) {
-      throw { status: 403, message: "Bạn không có quyền trả lời tin nhắn trong cuộc trò chuyện này!" };
+      throw {
+        status: 403,
+        message:
+          "Bạn không có quyền trả lời tin nhắn trong cuộc trò chuyện này!",
+      };
     }
 
     // 5. Kiểm tra trạng thái cuộc trò chuyện
     if (conversation.status === "closed") {
       if (isCustomer) {
         try {
-          await ConversationModel.update(conversation.conversation_id, { status: "pending" });
+          await ConversationModel.update(conversation.conversation_id, {
+            status: "pending",
+          });
           conversation.status = "pending";
         } catch (err) {
-          console.warn("[MessageService.replyMessage] Warning reopening conversation:", err.message);
+          console.warn(
+            "[MessageService.replyMessage] Warning reopening conversation:",
+            err.message,
+          );
         }
       } else {
         throw {
           status: 400,
-          message: "Cuộc trò chuyện đã đóng! Vui lòng nhận xử lý cuộc trò chuyện trước khi gửi tin nhắn.",
+          message:
+            "Cuộc trò chuyện đã đóng! Vui lòng nhận xử lý cuộc trò chuyện trước khi gửi tin nhắn.",
         };
       }
     }
 
-    if (!isCustomer && (conversation.status === "pending" || conversation.status === "waiting")) {
+    if (
+      !isCustomer &&
+      (conversation.status === "pending" || conversation.status === "waiting")
+    ) {
       try {
-        await ConversationModel.update(conversation.conversation_id, { status: "processing" });
+        await ConversationModel.update(conversation.conversation_id, {
+          status: "processing",
+        });
         conversation.status = "processing";
       } catch (err) {
-        console.warn("[MessageService.replyMessage] Warning updating status to processing:", err.message);
+        console.warn(
+          "[MessageService.replyMessage] Warning updating status to processing:",
+          err.message,
+        );
       }
     }
 
@@ -774,9 +944,21 @@ export const MessageService = {
           finalAttachments.push({
             file_url: att.file_url || att.fileUrl,
             file_name: att.file_name || att.fileName || "file",
-            file_size: att.file_size != null ? Number(att.file_size) : (att.fileSize != null ? Number(att.fileSize) : null),
-            file_type: att.file_type || att.fileType || "application/octet-stream",
-            message_type: att.message_type || att.messageType || getMessageTypeFromMime(att.file_type || att.fileType, att.file_name || att.fileName),
+            file_size:
+              att.file_size != null
+                ? Number(att.file_size)
+                : att.fileSize != null
+                  ? Number(att.fileSize)
+                  : null,
+            file_type:
+              att.file_type || att.fileType || "application/octet-stream",
+            message_type:
+              att.message_type ||
+              att.messageType ||
+              getMessageTypeFromMime(
+                att.file_type || att.fileType,
+                att.file_name || att.fileName,
+              ),
           });
         }
       });
@@ -784,7 +966,11 @@ export const MessageService = {
 
     if (Array.isArray(file_urls) && file_urls.length > 0) {
       file_urls.forEach((url) => {
-        if (url && typeof url === "string" && !finalAttachments.some((a) => a.file_url === url)) {
+        if (
+          url &&
+          typeof url === "string" &&
+          !finalAttachments.some((a) => a.file_url === url)
+        ) {
           finalAttachments.push({
             file_url: url,
             file_name: url.split("/").pop()?.split("?")[0] || "file",
@@ -796,31 +982,53 @@ export const MessageService = {
       });
     }
 
-    if (file_url && typeof file_url === "string" && !finalAttachments.some((a) => a.file_url === file_url)) {
+    if (
+      file_url &&
+      typeof file_url === "string" &&
+      !finalAttachments.some((a) => a.file_url === file_url)
+    ) {
       finalAttachments.push({
         file_url,
-        file_name: file_name || file_url.split("/").pop()?.split("?")[0] || "file",
+        file_name:
+          file_name || file_url.split("/").pop()?.split("?")[0] || "file",
         file_size: file_size ? Number(file_size) : null,
         file_type: file_type || "application/octet-stream",
-        message_type: message_type || getMessageTypeFromMime(file_type, file_name || file_url),
+        message_type:
+          message_type ||
+          getMessageTypeFromMime(file_type, file_name || file_url),
       });
     }
 
-    const textContent = typeof (content || caption) === "string" ? (content || caption).trim() : "";
+    const textContent =
+      typeof (content || caption) === "string"
+        ? (content || caption).trim()
+        : "";
 
     if (finalAttachments.length === 0 && !textContent) {
-      throw { status: 400, message: "Nội dung tin nhắn trả lời không được để trống!" };
+      throw {
+        status: 400,
+        message: "Nội dung tin nhắn trả lời không được để trống!",
+      };
     }
     if (textContent.length > 2000) {
-      throw { status: 400, message: "Tin nhắn trả lời không được vượt quá 2000 ký tự!" };
+      throw {
+        status: 400,
+        message: "Tin nhắn trả lời không được vượt quá 2000 ký tự!",
+      };
     }
 
     let finalMessageType = message_type;
     if (!finalMessageType || finalMessageType === "text") {
-      finalMessageType = finalAttachments.length > 0 ? determineOverallMessageType(finalAttachments) : "text";
+      finalMessageType =
+        finalAttachments.length > 0
+          ? determineOverallMessageType(finalAttachments)
+          : "text";
     }
 
-    const previewText = finalAttachments.length > 0 ? generatePreviewText(finalAttachments, textContent) : textContent;
+    const previewText =
+      finalAttachments.length > 0
+        ? generatePreviewText(finalAttachments, textContent)
+        : textContent;
     const messageContent = textContent || previewText;
 
     // 7. Lưu tin nhắn vào bảng messages và message_attachments
@@ -831,7 +1039,8 @@ export const MessageService = {
     const createdMessage = await MessageModel.create({
       messageId,
       conversationId: conversation.conversation_id,
-      senderId: sender_type === "ai" || sender_type === "system" ? null : senderId,
+      senderId:
+        sender_type === "ai" || sender_type === "system" ? null : senderId,
       senderType: sender_type || "user",
       messageType: finalMessageType,
       content: messageContent,
@@ -857,7 +1066,10 @@ export const MessageService = {
       conversation.last_message = previewText;
       conversation.last_message_at = messageCreatedAt;
     } catch (err) {
-      console.warn("[MessageService.replyMessage] Warning updating conversation last_message:", err.message);
+      console.warn(
+        "[MessageService.replyMessage] Warning updating conversation last_message:",
+        err.message,
+      );
     }
 
     // 9. Cập nhật trạng thái đã xem cho người gửi
@@ -870,7 +1082,10 @@ export const MessageService = {
         last_read_at: messageCreatedAt,
       });
     } catch (err) {
-      console.warn("[MessageService.replyMessage] Warning updating participant read status:", err.message);
+      console.warn(
+        "[MessageService.replyMessage] Warning updating participant read status:",
+        err.message,
+      );
     }
 
     // 10. Định dạng thông tin tin nhắn gốc và tin nhắn mới trả về
@@ -899,7 +1114,11 @@ export const MessageService = {
       conversation_id: createdMessage.conversation_id,
       sender_id: createdMessage.sender_id,
       sender_type: createdMessage.sender_type || "user",
-      sender_role: isCustomer ? "customer" : userRole === "admin" ? "admin" : "staff",
+      sender_role: isCustomer
+        ? "customer"
+        : userRole === "admin"
+          ? "admin"
+          : "staff",
       message_type: finalMessageType,
       content: createdMessage.content,
       attachments: savedAtts,
@@ -936,7 +1155,7 @@ export const MessageService = {
       caption = "",
       reply_to_message_id = null,
       sender_type = "user",
-    } = {}
+    } = {},
   ) => {
     let rawFiles = [];
     if (Array.isArray(files) && files.length > 0) {
@@ -948,12 +1167,18 @@ export const MessageService = {
       uploaded = await uploadMultipleChatFiles(rawFiles);
     }
 
-    const allAttachments = [...uploaded, ...(Array.isArray(attachments) ? attachments : [])];
+    const allAttachments = [
+      ...uploaded,
+      ...(Array.isArray(attachments) ? attachments : []),
+    ];
     if (allAttachments.length === 0) {
       throw { status: 400, message: "Không có tệp đính kèm nào được tải lên!" };
     }
 
-    const textCaption = typeof (content || caption) === "string" ? (content || caption).trim() : "";
+    const textCaption =
+      typeof (content || caption) === "string"
+        ? (content || caption).trim()
+        : "";
     const createdMessages = [];
     let conversation = null;
     let isNewConv = false;
@@ -964,7 +1189,9 @@ export const MessageService = {
       const singleContent = isFirst && textCaption ? textCaption : "";
 
       const result = await MessageService.sendMediaMessage(user, {
-        conversation_id: conversation ? conversation.conversation_id : conversation_id,
+        conversation_id: conversation
+          ? conversation.conversation_id
+          : conversation_id,
         customer_id,
         attachments: [att],
         content: singleContent,
@@ -988,25 +1215,43 @@ export const MessageService = {
    * Đồng bộ tin nhắn của khách vãng lai từ localStorage vào DB sau khi đăng nhập
    * và chuyển trạng thái hội thoại sang chờ nhân viên hỗ trợ nếu có yêu cầu handoff.
    */
-  syncGuestMessages: async (user, { messages = [], handoff_to_staff = false } = {}) => {
-    const customerId = String(user?.accountId || user?.account_id || user?.id || "");
+  syncGuestMessages: async (
+    user,
+    { messages = [], handoff_to_staff = false } = {},
+  ) => {
+    const customerId = String(
+      user?.accountId || user?.account_id || user?.id || "",
+    );
     if (!customerId) {
-      throw { status: 401, message: "Không xác định được thông tin người gửi!" };
+      throw {
+        status: 401,
+        message: "Không xác định được thông tin người gửi!",
+      };
     }
     if (user?.role !== "customer") {
-      throw { status: 403, message: "Chỉ khách hàng mới có thể đồng bộ lịch sử trò chuyện!" };
+      throw {
+        status: 403,
+        message: "Chỉ khách hàng mới có thể đồng bộ lịch sử trò chuyện!",
+      };
     }
     if (!Array.isArray(messages) || messages.length === 0) {
-      throw { status: 400, message: "Danh sách tin nhắn cần đồng bộ không hợp lệ!" };
+      throw {
+        status: 400,
+        message: "Danh sách tin nhắn cần đồng bộ không hợp lệ!",
+      };
     }
 
     const recentMessages = messages.slice(-50);
     const validMessages = recentMessages.filter((msg) => {
       if (!msg || typeof msg !== "object") return false;
-      const hasContent = typeof msg.content === "string" && msg.content.trim().length > 0;
+      const hasContent =
+        typeof msg.content === "string" && msg.content.trim().length > 0;
       const hasAttachment =
         Array.isArray(msg.attachments) &&
-        msg.attachments.some((att) => att && typeof att.file_url === "string" && att.file_url.trim());
+        msg.attachments.some(
+          (att) =>
+            att && typeof att.file_url === "string" && att.file_url.trim(),
+        );
       return hasContent || hasAttachment;
     });
 
@@ -1023,7 +1268,10 @@ export const MessageService = {
       let customerName = "Khách hàng";
       try {
         const customerProfile = await CustomerModel.findByAccountId(customerId);
-        if (customerProfile?.full_name && customerProfile.full_name !== "Khách hàng") {
+        if (
+          customerProfile?.full_name &&
+          customerProfile.full_name !== "Khách hàng"
+        ) {
           customerName = customerProfile.full_name;
         } else if (user?.full_name || user?.username) {
           customerName = user.full_name || user.username;
@@ -1051,14 +1299,22 @@ export const MessageService = {
           last_read_at: now,
         });
       } catch (err) {
-        console.warn("[MessageService.syncGuestMessages] Warning adding participant:", err.message);
+        console.warn(
+          "[MessageService.syncGuestMessages] Warning adding participant:",
+          err.message,
+        );
       }
     } else if (conversation.status === "open" && handoff_to_staff) {
       try {
-        await ConversationModel.update(conversation.conversation_id, { status: "pending" });
+        await ConversationModel.update(conversation.conversation_id, {
+          status: "pending",
+        });
         conversation.status = "pending";
       } catch (err) {
-        console.warn("[MessageService.syncGuestMessages] Warning updating status to pending:", err.message);
+        console.warn(
+          "[MessageService.syncGuestMessages] Warning updating status to pending:",
+          err.message,
+        );
       }
     }
 
@@ -1085,7 +1341,8 @@ export const MessageService = {
       const dataUrlFiles = [];
       if (Array.isArray(msg.attachments)) {
         for (const att of msg.attachments) {
-          const url = typeof att?.file_url === "string" ? att.file_url.trim() : "";
+          const url =
+            typeof att?.file_url === "string" ? att.file_url.trim() : "";
           if (!url) continue;
           if (url.startsWith("data:")) {
             const match = url.match(/^data:([^;]+);base64,(.+)$/);
@@ -1094,7 +1351,8 @@ export const MessageService = {
               const buffer = Buffer.from(match[2], "base64");
               const ext = mimetype.split("/")[1] || "jpg";
               dataUrlFiles.push({
-                originalname: att.file_name || `guest-image-${Date.now()}.${ext}`,
+                originalname:
+                  att.file_name || `guest-image-${Date.now()}.${ext}`,
                 buffer,
                 mimetype,
                 size: att.file_size || buffer.length,
@@ -1108,7 +1366,10 @@ export const MessageService = {
               file_type: att.file_type || "application/octet-stream",
               message_type:
                 att.message_type ||
-                getMessageTypeFromMime(att.file_type || "", att.file_name || url),
+                getMessageTypeFromMime(
+                  att.file_type || "",
+                  att.file_name || url,
+                ),
             });
           }
         }
@@ -1121,15 +1382,20 @@ export const MessageService = {
         } catch (uploadErr) {
           console.warn(
             "[MessageService.syncGuestMessages] Warning uploading data URL attachment:",
-            uploadErr.message
+            uploadErr.message,
           );
         }
       }
 
       const finalMessageType =
-        finalAttachments.length > 0 ? determineOverallMessageType(finalAttachments) : "text";
+        finalAttachments.length > 0
+          ? determineOverallMessageType(finalAttachments)
+          : "text";
 
-      let cleanContent = typeof msg.content === "string" ? msg.content.trim().slice(0, 2000) : "";
+      let cleanContent =
+        typeof msg.content === "string"
+          ? msg.content.trim().slice(0, 2000)
+          : "";
       if (!cleanContent && finalAttachments.length > 0) {
         cleanContent = generatePreviewText(finalAttachments, "");
       }
@@ -1156,7 +1422,10 @@ export const MessageService = {
       });
 
       if (msg.guest_message_id) {
-        guestIdToSavedId.set(String(msg.guest_message_id), String(createdMessage.message_id));
+        guestIdToSavedId.set(
+          String(msg.guest_message_id),
+          String(createdMessage.message_id),
+        );
       }
 
       const savedAtts = createdMessage.attachments || [];
@@ -1179,7 +1448,8 @@ export const MessageService = {
         status: createdMessage.status || "sent",
         is_read: createdMessage.status === "seen",
         created_at: createdMessage.created_at || createdAt,
-        updated_at: createdMessage.updated_at || createdMessage.created_at || createdAt,
+        updated_at:
+          createdMessage.updated_at || createdMessage.created_at || createdAt,
       });
     }
 
@@ -1198,7 +1468,10 @@ export const MessageService = {
       conversation.last_message = lastMsg.content;
       conversation.last_message_at = lastMsg.created_at;
     } catch (err) {
-      console.warn("[MessageService.syncGuestMessages] Warning updating conversation:", err.message);
+      console.warn(
+        "[MessageService.syncGuestMessages] Warning updating conversation:",
+        err.message,
+      );
     }
 
     try {
@@ -1210,7 +1483,10 @@ export const MessageService = {
         last_read_at: lastMsg.created_at,
       });
     } catch (err) {
-      console.warn("[MessageService.syncGuestMessages] Warning updating participant:", err.message);
+      console.warn(
+        "[MessageService.syncGuestMessages] Warning updating participant:",
+        err.message,
+      );
     }
 
     return {
@@ -1223,7 +1499,11 @@ export const MessageService = {
 
   // Alias tương thích ngược cho hàm send cũ
   send: async (user, id, data) => {
-    if (data?.file || data?.file_url || (data?.message_type && data?.message_type !== "text")) {
+    if (
+      data?.file ||
+      data?.file_url ||
+      (data?.message_type && data?.message_type !== "text")
+    ) {
       return MessageService.sendMediaMessage(user, {
         ...data,
         conversation_id: id,

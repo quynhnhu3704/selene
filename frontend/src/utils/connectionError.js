@@ -1,11 +1,12 @@
 // Gateway/service outages are retryable; validation/auth errors and cancellations are not.
 export function isConnectionError(error) {
   return Boolean(
-    error?.isAxiosError && error.code !== "ERR_CANCELED" &&
-      ((!error.response &&
-        ["ERR_NETWORK", "ECONNABORTED", "ETIMEDOUT"].includes(error.code)) ||
-        error.response?.headers?.["x-selene-connection-error"] === "1" ||
-        [502, 503, 504].includes(error.response?.status)),
+    error?.isAxiosError &&
+    error.code !== "ERR_CANCELED" &&
+    ((!error.response &&
+      ["ERR_NETWORK", "ECONNABORTED", "ETIMEDOUT"].includes(error.code)) ||
+      error.response?.headers?.["x-selene-connection-error"] === "1" ||
+      [502, 503, 504].includes(error.response?.status)),
   );
 }
 

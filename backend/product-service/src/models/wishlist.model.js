@@ -14,7 +14,9 @@ export const WishlistModel = {
     if (!wishlistRows?.length) return [];
 
     const productIds = [
-      ...new Set(wishlistRows.map((row) => String(row.product_id)).filter(Boolean)),
+      ...new Set(
+        wishlistRows.map((row) => String(row.product_id)).filter(Boolean),
+      ),
     ];
 
     const { data: products, error: productError } = await supabase
@@ -116,12 +118,10 @@ export const WishlistModel = {
       product_id: String(productId),
     }));
 
-    const { error } = await supabase
-      .from("user_wishlists")
-      .upsert(rows, {
-        onConflict: "account_id,product_id",
-        ignoreDuplicates: true,
-      });
+    const { error } = await supabase.from("user_wishlists").upsert(rows, {
+      onConflict: "account_id,product_id",
+      ignoreDuplicates: true,
+    });
 
     if (error) throw error;
   },

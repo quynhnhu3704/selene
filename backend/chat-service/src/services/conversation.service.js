@@ -33,12 +33,13 @@ export const ConversationService = {
   getConversations: async (user, { status, search, order }) => {
     requirePermission(user, "chat:view");
 
-    const [conversations, waitingCount, processingCount, closedCount] = await Promise.all([
-      ConversationModel.findAll({ status, search, order }),
-      ConversationModel.countByStatus(["pending", "waiting"]),
-      ConversationModel.countByStatus(["processing", "open", "active"]),
-      ConversationModel.countByStatus(["closed"]),
-    ]);
+    const [conversations, waitingCount, processingCount, closedCount] =
+      await Promise.all([
+        ConversationModel.findAll({ status, search, order }),
+        ConversationModel.countByStatus(["pending", "waiting"]),
+        ConversationModel.countByStatus(["processing", "open", "active"]),
+        ConversationModel.countByStatus(["closed"]),
+      ]);
 
     return {
       conversations,
@@ -53,7 +54,10 @@ export const ConversationService = {
   getAccessible: async (user, id) => {
     const cleanId = id != null ? String(id).trim() : "";
     if (!cleanId) {
-      throw { status: 400, message: "Mã hội thoại hoặc mã khách hàng không hợp lệ!" };
+      throw {
+        status: 400,
+        message: "Mã hội thoại hoặc mã khách hàng không hợp lệ!",
+      };
     }
     // 1. Thử tìm theo conversation_id
     let conversation = await ConversationModel.findById(cleanId);
@@ -64,10 +68,16 @@ export const ConversationService = {
     }
 
     if (!conversation) {
-      throw { status: 404, message: "Không tìm thấy hội thoại của khách hàng này!" };
+      throw {
+        status: 404,
+        message: "Không tìm thấy hội thoại của khách hàng này!",
+      };
     }
 
-    if (user.role === "customer" && String(conversation.customer_id) !== String(user.accountId)) {
+    if (
+      user.role === "customer" &&
+      String(conversation.customer_id) !== String(user.accountId)
+    ) {
       throw { status: 403, message: "Bạn không được truy cập hội thoại này!" };
     }
     if (user.role !== "customer") requirePermission(user, "chat:view");
@@ -86,7 +96,11 @@ export const ConversationService = {
     // 2. Thông tin khách hàng (truy cập bảng user_profiles)
     // 3. Danh sách 3 đơn hàng gần nhất trong 2 tháng
     const [messagesResult, customerInfo, orders] = await Promise.all([
-      MessageModel.findByConversation(conversation.conversation_id, before, fetchLimit),
+      MessageModel.findByConversation(
+        conversation.conversation_id,
+        before,
+        fetchLimit,
+      ),
       CustomerModel.findByAccountId(customerId, conversation.customer_name),
       customerId ? getCustomerOrders(customerId) : Promise.resolve([]),
     ]);
@@ -105,7 +119,8 @@ export const ConversationService = {
 
     // Tìm nhân viên đã gửi tin nhắn hỗ trợ trong hội thoại (nếu DB chưa có cột assigned_staff_id)
     const staffMsg = formattedMessages.find((m) => m.sender_role === "staff");
-    const assignedStaffId = conversation.assigned_staff_id || staffMsg?.sender_id || null;
+    const assignedStaffId =
+      conversation.assigned_staff_id || staffMsg?.sender_id || null;
 
     return {
       conversation,
@@ -124,14 +139,24 @@ export const ConversationService = {
   },
 
   // Lấy danh sách tin nhắn theo từng khách hàng (10 tin nhắn gần nhất, hỗ trợ phân trang before khi kéo lên)
-  getCustomerMessages: async (user, customerId, { before, limit = 10 } = {}) => {
+  getCustomerMessages: async (
+    user,
+    customerId,
+    { before, limit = 10 } = {},
+  ) => {
     if (!customerId) {
       throw { status: 400, message: "Mã khách hàng không được để trống!" };
     }
 
     // Nếu người dùng là khách hàng, họ chỉ được xem tin nhắn của chính mình
-    if (user.role === "customer" && String(user.accountId) !== String(customerId)) {
-      throw { status: 403, message: "Bạn không được truy cập tin nhắn của khách hàng khác!" };
+    if (
+      user.role === "customer" &&
+      String(user.accountId) !== String(customerId)
+    ) {
+      throw {
+        status: 403,
+        message: "Bạn không được truy cập tin nhắn của khách hàng khác!",
+      };
     }
 
     // Nếu không phải khách hàng, yêu cầu quyền chat:view
@@ -143,17 +168,28 @@ export const ConversationService = {
 
     // Tìm cuộc hội thoại hiện tại hoặc tất cả cuộc hội thoại của khách hàng
     const conversation = await ConversationModel.findByCustomerId(customerId);
-    const conversationIds = await ConversationModel.findAllIdsByCustomerId(customerId);
+    const conversationIds =
+      await ConversationModel.findAllIdsByCustomerId(customerId);
 
     // Lấy thông tin khách hàng và 3 đơn hàng gần đây trong 2 tháng (dành cho nhân viên)
     const [customerInfo, orders] = await Promise.all([
-      CustomerModel.findByAccountId(customerId, conversation?.customer_name || "Khách hàng"),
-      user.role !== "customer" ? getCustomerOrders(customerId) : Promise.resolve([]),
+      CustomerModel.findByAccountId(
+        customerId,
+        conversation?.customer_name || "Khách hàng",
+      ),
+      user.role !== "customer"
+        ? getCustomerOrders(customerId)
+        : Promise.resolve([]),
     ]);
 
     let messagesResult;
     if (conversationIds.length > 0) {
-      messagesResult = await MessageModel.findByCustomer(customerId, conversationIds, before, fetchLimit);
+      messagesResult = await MessageModel.findByCustomer(
+        customerId,
+        conversationIds,
+        before,
+        fetchLimit,
+      );
     } else {
       messagesResult = {
         messages: [],
@@ -176,7 +212,8 @@ export const ConversationService = {
     }));
 
     const staffMsg = formattedMessages.find((m) => m.sender_role === "staff");
-    const assignedStaffId = conversation?.assigned_staff_id || staffMsg?.sender_id || null;
+    const assignedStaffId =
+      conversation?.assigned_staff_id || staffMsg?.sender_id || null;
 
     return {
       conversation: conversation || {
@@ -209,33 +246,52 @@ export const ConversationService = {
    * @param {string} conversationId - ID cuộc trò chuyện
    * @param {Object} options - { staff_name, content }
    */
-  assignConversation: async (user, conversationId, { staff_name, content } = {}) => {
+  assignConversation: async (
+    user,
+    conversationId,
+    { staff_name, content } = {},
+  ) => {
     requirePermission(user, "chat:assign");
 
     if (!conversationId || typeof conversationId !== "string") {
       throw { status: 400, message: "Mã hội thoại không hợp lệ!" };
     }
 
-    const conversation = await ConversationService.getAccessible(user, conversationId);
+    const conversation = await ConversationService.getAccessible(
+      user,
+      conversationId,
+    );
     if (!conversation) {
       throw { status: 404, message: "Không tìm thấy cuộc trò chuyện!" };
     }
 
-    const staffId = String(user?.accountId || user?.account_id || user?.id || "");
+    const staffId = String(
+      user?.accountId || user?.account_id || user?.id || "",
+    );
     if (!staffId) {
-      throw { status: 401, message: "Không xác định được thông tin nhân viên tiếp nhận!" };
+      throw {
+        status: 401,
+        message: "Không xác định được thông tin nhân viên tiếp nhận!",
+      };
     }
 
     // 1. Xác định tên hiển thị của nhân viên tiếp nhận
-    let staffName = staff_name || user?.full_name || user?.name || user?.username || "";
+    let staffName =
+      staff_name || user?.full_name || user?.name || user?.username || "";
     if (!staffName || staffName === "Khách hàng" || staffName === "Admin") {
       try {
         const staffProfile = await CustomerModel.findByAccountId(staffId);
-        if (staffProfile?.full_name && staffProfile.full_name !== "Khách hàng") {
+        if (
+          staffProfile?.full_name &&
+          staffProfile.full_name !== "Khách hàng"
+        ) {
           staffName = staffProfile.full_name;
         }
       } catch (err) {
-        console.warn("[assignConversation] Could not fetch staff profile:", err.message);
+        console.warn(
+          "[assignConversation] Could not fetch staff profile:",
+          err.message,
+        );
       }
     }
     if (!staffName) {
@@ -255,36 +311,59 @@ export const ConversationService = {
     // 2.1 Kiểm tra xem tin nhắn mới nhất có trùng với tin nhắn xin chào này không
     let isDuplicateGreeting = false;
     try {
-      const latestMsg = await MessageModel.findLatestByConversation(conversation.conversation_id);
+      const latestMsg = await MessageModel.findLatestByConversation(
+        conversation.conversation_id,
+      );
       if (latestMsg?.content) {
-        isDuplicateGreeting = latestMsg.content.trim().toLowerCase() === cleanGreeting;
+        isDuplicateGreeting =
+          latestMsg.content.trim().toLowerCase() === cleanGreeting;
       } else if (conversation.last_message) {
-        isDuplicateGreeting = conversation.last_message.trim().toLowerCase() === cleanGreeting;
+        isDuplicateGreeting =
+          conversation.last_message.trim().toLowerCase() === cleanGreeting;
       }
     } catch (err) {
-      console.warn("[assignConversation] Could not check latest message:", err.message);
+      console.warn(
+        "[assignConversation] Could not check latest message:",
+        err.message,
+      );
       if (conversation.last_message) {
-        isDuplicateGreeting = conversation.last_message.trim().toLowerCase() === cleanGreeting;
+        isDuplicateGreeting =
+          conversation.last_message.trim().toLowerCase() === cleanGreeting;
       }
     }
 
     // 3. Cập nhật trạng thái cuộc hội thoại thành 'processing' (hoặc 'active') và gán assigned_staff_id
     let updatedConv = null;
     try {
-      updatedConv = await ConversationModel.update(conversation.conversation_id, {
-        status: "processing",
-        assigned_staff_id: staffId,
-      });
-    } catch (err) {
-      console.warn("[assignConversation] Processing status failed, retrying with active:", err.message);
-      try {
-        updatedConv = await ConversationModel.update(conversation.conversation_id, {
-          status: "active",
+      updatedConv = await ConversationModel.update(
+        conversation.conversation_id,
+        {
+          status: "processing",
           assigned_staff_id: staffId,
-        });
+        },
+      );
+    } catch (err) {
+      console.warn(
+        "[assignConversation] Processing status failed, retrying with active:",
+        err.message,
+      );
+      try {
+        updatedConv = await ConversationModel.update(
+          conversation.conversation_id,
+          {
+            status: "active",
+            assigned_staff_id: staffId,
+          },
+        );
       } catch (err2) {
-        console.error("[assignConversation] Failed to update conversation status:", err2.message);
-        throw { status: 500, message: "Không thể cập nhật trạng thái cuộc trò chuyện!" };
+        console.error(
+          "[assignConversation] Failed to update conversation status:",
+          err2.message,
+        );
+        throw {
+          status: 500,
+          message: "Không thể cập nhật trạng thái cuộc trò chuyện!",
+        };
       }
     }
 
@@ -297,7 +376,10 @@ export const ConversationService = {
         last_read_at: now,
       });
     } catch (err) {
-      console.warn("[assignConversation] Warning upserting participant:", err.message);
+      console.warn(
+        "[assignConversation] Warning upserting participant:",
+        err.message,
+      );
     }
 
     let formattedMessage = null;
@@ -318,7 +400,10 @@ export const ConversationService = {
           status: "sent",
         });
       } catch (err) {
-        console.error("[assignConversation] Error creating greeting message:", err.message);
+        console.error(
+          "[assignConversation] Error creating greeting message:",
+          err.message,
+        );
         throw { status: 500, message: "Không thể tạo tin nhắn chào tự động!" };
       }
 
@@ -337,7 +422,10 @@ export const ConversationService = {
           updatedConv.last_message_at = messageCreatedAt;
         }
       } catch (err) {
-        console.warn("[assignConversation] Warning updating conversation last_message:", err.message);
+        console.warn(
+          "[assignConversation] Warning updating conversation last_message:",
+          err.message,
+        );
       }
 
       // 7. Cập nhật tin nhắn đã đọc gần nhất cho nhân viên
@@ -350,7 +438,10 @@ export const ConversationService = {
           last_read_at: messageCreatedAt,
         });
       } catch (err) {
-        console.warn("[assignConversation] Warning updating staff last_read:", err.message);
+        console.warn(
+          "[assignConversation] Warning updating staff last_read:",
+          err.message,
+        );
       }
 
       // 8. Định dạng dữ liệu tin nhắn trả về
@@ -409,7 +500,9 @@ export const ConversationService = {
 
     // Nếu cuộc trò chuyện đã đóng thì trả về hội thoại hiện tại một cách an toàn (idempotent)
     if (conversation.status === "closed") {
-      const fullExisting = await ConversationModel.findById(conversation.conversation_id);
+      const fullExisting = await ConversationModel.findById(
+        conversation.conversation_id,
+      );
       return fullExisting || conversation;
     }
 
@@ -421,12 +514,20 @@ export const ConversationService = {
         status: "closed",
       });
     } catch (err) {
-      console.error("[closeConversation] Error updating status to closed:", err.message);
-      throw { status: 500, message: "Không thể cập nhật trạng thái đóng cuộc trò chuyện!" };
+      console.error(
+        "[closeConversation] Error updating status to closed:",
+        err.message,
+      );
+      throw {
+        status: 500,
+        message: "Không thể cập nhật trạng thái đóng cuộc trò chuyện!",
+      };
     }
 
     // Lấy lại đầy đủ thông tin chi tiết cuộc hội thoại sau khi cập nhật
-    const fullConversation = await ConversationModel.findById(conversation.conversation_id);
+    const fullConversation = await ConversationModel.findById(
+      conversation.conversation_id,
+    );
 
     return (
       fullConversation || {
@@ -438,4 +539,3 @@ export const ConversationService = {
     );
   },
 };
-

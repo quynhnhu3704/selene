@@ -172,8 +172,18 @@ router.put(
 );
 
 // ================= CART (CUSTOMER) =================
-router.post("/cart/add", verifyToken, verifyPermission("cart:add"), cartController.handleAddItemToCart);
-router.get("/cart", verifyToken, verifyPermission("cart:view"), cartController.handleGetCart);
+router.post(
+  "/cart/add",
+  verifyToken,
+  verifyPermission("cart:add"),
+  cartController.handleAddItemToCart,
+);
+router.get(
+  "/cart",
+  verifyToken,
+  verifyPermission("cart:view"),
+  cartController.handleGetCart,
+);
 router.delete(
   "/cart/remove/:cartItemId",
   verifyToken,

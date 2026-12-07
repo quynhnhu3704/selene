@@ -45,7 +45,11 @@ import * as searchHistoryController from "../controllers/searchHistory.controlle
 
 const router = express.Router();
 const requireOwner = (req, res, next) => {
-  if (Number(req.user?.role_id) !== 1) return res.status(403).json({ status: 403, message: "Chỉ chủ cửa hàng được quản lý quyền và vai trò!" });
+  if (Number(req.user?.role_id) !== 1)
+    return res.status(403).json({
+      status: 403,
+      message: "Chỉ chủ cửa hàng được quản lý quyền và vai trò!",
+    });
   next();
 };
 
@@ -65,7 +69,10 @@ router.post("/refresh-token", handleRefreshToken);
 router.get("/session/access", verifyToken, (req, res) => {
   res.set("Cache-Control", "no-store");
   const { accountId, role_id, role, permissions, exp } = req.user;
-  res.json({ status: 200, data: { accountId, role_id, role, permissions, exp } });
+  res.json({
+    status: 200,
+    data: { accountId, role_id, role, permissions, exp },
+  });
 });
 
 // user - customer

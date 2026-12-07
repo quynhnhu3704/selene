@@ -1,6 +1,9 @@
 import EmptyState from "../../../components/common/EmptyState";
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../utils/connectionError";
 import { useEffect, useState, useCallback, useRef } from "react";
 import ChatPanel from "../../../components/SupportChat/ChatPanel";
 import {
@@ -146,7 +149,10 @@ function SupportInbox() {
 
         // Duy trì hội thoại đã chọn nếu còn tồn tại, không tự động chọn mặc định
         setSelectedId((prev) => {
-          if (prev && data.some((item) => String(item.conversation_id) === String(prev))) {
+          if (
+            prev &&
+            data.some((item) => String(item.conversation_id) === String(prev))
+          ) {
             return prev;
           }
           return null;
@@ -156,7 +162,7 @@ function SupportInbox() {
         console.error("Lỗi khi tải danh sách cuộc trò chuyện:", err);
         setConnectionError(isConnectionError(err));
         setError(
-          getAdminErrorMessage(err, "Không thể tải danh sách cuộc trò chuyện!")
+          getAdminErrorMessage(err, "Không thể tải danh sách cuộc trò chuyện!"),
         );
       } finally {
         if (requestId === listRequestRef.current) {
@@ -165,7 +171,7 @@ function SupportInbox() {
         }
       }
     },
-    []
+    [],
   );
 
   // Gọi API mỗi khi thay đổi filter status hoặc debounced search
@@ -195,7 +201,10 @@ function SupportInbox() {
       const data = res?.data?.data || null;
       if (data) {
         setDetailData((prev) => {
-          if (!prev || String(prev.conversation_id) !== String(conversationId)) {
+          if (
+            !prev ||
+            String(prev.conversation_id) !== String(conversationId)
+          ) {
             return data;
           }
           const prevMsgs = prev.messages || [];
@@ -208,7 +217,7 @@ function SupportInbox() {
             if (m.message_id) map.set(String(m.message_id), m);
           });
           const merged = Array.from(map.values()).sort(
-            (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0)
+            (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0),
           );
           return {
             ...data,
@@ -222,11 +231,15 @@ function SupportInbox() {
       console.error("Lỗi khi tải chi tiết tin nhắn:", err);
       if (!isSilent) {
         setDetailError(
-          getAdminErrorMessage(err, "Không thể tải danh sách tin nhắn của cuộc trò chuyện.")
+          getAdminErrorMessage(
+            err,
+            "Không thể tải danh sách tin nhắn của cuộc trò chuyện.",
+          ),
         );
       }
     } finally {
-      if (!isSilent && String(selectedIdRef.current) === String(conversationId)) setDetailLoading(false);
+      if (!isSilent && String(selectedIdRef.current) === String(conversationId))
+        setDetailLoading(false);
     }
   }, []);
 
@@ -261,10 +274,16 @@ function SupportInbox() {
         // Nhận tin nhắn mới theo thời gian thực mượt mà
         socket.on("message:new", (newMsg) => {
           if (!newMsg) return;
-          if (String(newMsg.conversation_id) === String(selectedIdRef.current)) {
+          if (
+            String(newMsg.conversation_id) === String(selectedIdRef.current)
+          ) {
             setDetailData((prev) => {
               if (!prev) return prev;
-              if (prev.messages?.some((m) => String(m.message_id) === String(newMsg.message_id))) {
+              if (
+                prev.messages?.some(
+                  (m) => String(m.message_id) === String(newMsg.message_id),
+                )
+              ) {
                 return prev;
               }
               return {
@@ -293,7 +312,9 @@ function SupportInbox() {
             payload?.conversation_id &&
             String(payload.conversation_id) === String(selectedIdRef.current)
           ) {
-            setDetailData((prev) => (prev ? { ...prev, status: "closed" } : prev));
+            setDetailData((prev) =>
+              prev ? { ...prev, status: "closed" } : prev,
+            );
             fetchDetail(payload.conversation_id, true);
           }
         });
@@ -314,10 +335,9 @@ function SupportInbox() {
                     return {
                       ...m,
                       reactions: payload.reactions || [],
-                      reaction_summary:
-                        payload.summary || {
-                          total: (payload.reactions || []).length,
-                        },
+                      reaction_summary: payload.summary || {
+                        total: (payload.reactions || []).length,
+                      },
                     };
                   }
                   return m;
@@ -367,18 +387,31 @@ function SupportInbox() {
   }, [selectedId]);
 
   const selected = selectedId
-    ? conversations.find((item) => String(item.conversation_id) === String(selectedId)) || null
+    ? conversations.find(
+        (item) => String(item.conversation_id) === String(selectedId),
+      ) || null
     : null;
 
-  const currentUserId = currentUser?.accountId ?? currentUser?.account_id ?? currentUser?.id;
-  const currentDetail = String(detailData?.conversation_id) === String(selectedId) ? detailData : null;
-  const currentStatus = (currentDetail?.status || selected?.status || "").toLowerCase();
+  const currentUserId =
+    currentUser?.accountId ?? currentUser?.account_id ?? currentUser?.id;
+  const currentDetail =
+    String(detailData?.conversation_id) === String(selectedId)
+      ? detailData
+      : null;
+  const currentStatus = (
+    currentDetail?.status ||
+    selected?.status ||
+    ""
+  ).toLowerCase();
   const isPending = currentStatus === "pending" || currentStatus === "waiting";
   const isProcessing =
-    currentStatus === "processing" || currentStatus === "active" || currentStatus === "open";
+    currentStatus === "processing" ||
+    currentStatus === "active" ||
+    currentStatus === "open";
   const isClosed = currentStatus === "closed";
 
-  const assignedStaffId = currentDetail?.assigned_staff_id ?? selected?.assigned_staff_id;
+  const assignedStaffId =
+    currentDetail?.assigned_staff_id ?? selected?.assigned_staff_id;
   const isAssignedToMe = Boolean(
     (assignedStaffId != null &&
       currentUserId != null &&
@@ -388,8 +421,8 @@ function SupportInbox() {
         (m) =>
           m.sender_role === "staff" &&
           currentUserId != null &&
-          String(m.sender_id) === String(currentUserId)
-      ))
+          String(m.sender_id) === String(currentUserId),
+      )),
   );
 
   // Điều kiện hiển thị theo yêu cầu:
@@ -399,7 +432,8 @@ function SupportInbox() {
   //    -> Hiển thị tin nhắn thôi, không hiển thị thông tin khách hàng/đơn hàng, ẩn thanh gửi tin nhắn
   // 3. Trạng thái closed:
   //    -> Hiển thị tin nhắn thôi, không hiển thị thông tin khách hàng/đơn hàng, ẩn thanh gửi tin nhắn
-  const canShowMessages = (isProcessing && isAssignedToMe) || isClosed || isPending;
+  const canShowMessages =
+    (isProcessing && isAssignedToMe) || isClosed || isPending;
   const canShowCustomerInfo = isProcessing && isAssignedToMe;
   const canSendMessage = isProcessing && isAssignedToMe;
 
@@ -412,16 +446,18 @@ function SupportInbox() {
     }
 
     const currentConv = conversations.find(
-      (item) => String(item.conversation_id) === String(selectedId)
+      (item) => String(item.conversation_id) === String(selectedId),
     );
     const rawStatus = (currentConv?.status || "").toLowerCase();
     const itemIsAssignedToMe = Boolean(
       currentConv?.assigned_staff_id != null &&
       currentUserId != null &&
-      String(currentConv.assigned_staff_id) === String(currentUserId)
+      String(currentConv.assigned_staff_id) === String(currentUserId),
     );
     const itemIsProcessingOther =
-      (rawStatus === "processing" || rawStatus === "active" || rawStatus === "open") &&
+      (rawStatus === "processing" ||
+        rawStatus === "active" ||
+        rawStatus === "open") &&
       !itemIsAssignedToMe &&
       currentConv?.assigned_staff_id != null;
 
@@ -434,9 +470,16 @@ function SupportInbox() {
 
     // Tải tin nhắn cho cuộc trò chuyện (pending, closed, hoặc processing)
     // Nếu đã có dữ liệu tin nhắn của hội thoại này rồi thì tải âm thầm để giao diện mượt mà
-    const isAlreadyLoaded = detailData && String(detailData.conversation_id) === String(selectedId);
+    const isAlreadyLoaded =
+      detailData && String(detailData.conversation_id) === String(selectedId);
     fetchDetail(selectedId, isAlreadyLoaded);
-  }, [selectedId, selected?.status, selected?.assigned_staff_id, currentUserId, fetchDetail]);
+  }, [
+    selectedId,
+    selected?.status,
+    selected?.assigned_staff_id,
+    currentUserId,
+    fetchDetail,
+  ]);
 
   // Xử lý nhận xử lý cuộc trò chuyện
   const handleAssign = async () => {
@@ -453,7 +496,9 @@ function SupportInbox() {
       const updatedConv = resData?.conversation;
       const greetingMsg = resData?.message;
 
-      toast.success(res?.data?.message || "Đã nhận xử lý cuộc trò chuyện thành công!");
+      toast.success(
+        res?.data?.message || "Đã nhận xử lý cuộc trò chuyện thành công!",
+      );
 
       // 1. Cập nhật danh sách cuộc hội thoại
       setConversations((prev) =>
@@ -462,19 +507,25 @@ function SupportInbox() {
             return {
               ...item,
               status: updatedConv?.status || "active",
-              assigned_staff_id: updatedConv?.assigned_staff_id || currentUserId,
+              assigned_staff_id:
+                updatedConv?.assigned_staff_id || currentUserId,
               last_message: greetingMsg?.content || item.last_message,
               last_message_at: greetingMsg?.created_at || item.last_message_at,
             };
           }
           return item;
-        })
+        }),
       );
 
       // 2. Cập nhật tóm tắt số lượng trên các tab
-      const prevStatus = (detailData?.status || selected?.status || "").toLowerCase();
+      const prevStatus = (
+        detailData?.status ||
+        selected?.status ||
+        ""
+      ).toLowerCase();
       const isFromClosed = prevStatus === "closed";
-      const isFromWaiting = prevStatus === "waiting" || prevStatus === "pending";
+      const isFromWaiting =
+        prevStatus === "waiting" || prevStatus === "pending";
 
       setSummary((prev) => ({
         ...prev,
@@ -497,8 +548,8 @@ function SupportInbox() {
         const updatedMsgs = hasMsg
           ? currentMsgs
           : greetingMsg
-          ? [...currentMsgs, greetingMsg]
-          : currentMsgs;
+            ? [...currentMsgs, greetingMsg]
+            : currentMsgs;
 
         return {
           ...prev,
@@ -521,7 +572,10 @@ function SupportInbox() {
     } catch (err) {
       console.error("Lỗi khi nhận xử lý cuộc trò chuyện:", err);
       toast.error(
-        getAdminErrorMessage(err, "Không thể nhận xử lý cuộc trò chuyện. Vui lòng thử lại!")
+        getAdminErrorMessage(
+          err,
+          "Không thể nhận xử lý cuộc trò chuyện. Vui lòng thử lại!",
+        ),
       );
     } finally {
       setAssigning(false);
@@ -562,17 +616,24 @@ function SupportInbox() {
     setClosing(true);
     try {
       const res = await closeConversation(selectedId);
-      toast.success(res?.data?.message || "Đã đóng cuộc trò chuyện thành công!");
+      toast.success(
+        res?.data?.message || "Đã đóng cuộc trò chuyện thành công!",
+      );
 
-      const prevStatus = (detailData?.status || selected?.status || "").toLowerCase();
-      const isFromWaiting = prevStatus === "waiting" || prevStatus === "pending";
+      const prevStatus = (
+        detailData?.status ||
+        selected?.status ||
+        ""
+      ).toLowerCase();
+      const isFromWaiting =
+        prevStatus === "waiting" || prevStatus === "pending";
 
       setConversations((prev) =>
         prev.map((item) =>
           String(item.conversation_id) === String(selectedId)
             ? { ...item, status: "closed" }
-            : item
-        )
+            : item,
+        ),
       );
 
       setSummary((prev) => ({
@@ -588,7 +649,11 @@ function SupportInbox() {
 
       setDetailData((prev) => (prev ? { ...prev, status: "closed" } : prev));
 
-      if (status === "processing" || status === "waiting" || status === "pending") {
+      if (
+        status === "processing" ||
+        status === "waiting" ||
+        status === "pending"
+      ) {
         setStatus("closed");
       }
 
@@ -596,19 +661,24 @@ function SupportInbox() {
     } catch (err) {
       console.error("Lỗi khi đóng hội thoại:", err);
       toast.error(
-        getAdminErrorMessage(err, "Không thể đóng cuộc trò chuyện. Vui lòng thử lại!")
+        getAdminErrorMessage(
+          err,
+          "Không thể đóng cuộc trò chuyện. Vui lòng thử lại!",
+        ),
       );
     } finally {
       setClosing(false);
     }
   };
 
-
   // Gửi tin nhắn mới trong khung chat (text hoặc một/nhiều file đính kèm)
   const handleSendMessage = async (data) => {
-    const rawFiles = Array.isArray(data?.files) && data.files.length > 0
-      ? data.files
-      : (data?.file ? [data.file] : []);
+    const rawFiles =
+      Array.isArray(data?.files) && data.files.length > 0
+        ? data.files
+        : data?.file
+          ? [data.file]
+          : [];
 
     if (!selectedId || (!data?.content && rawFiles.length === 0)) return;
     const content = data?.content ? data.content.trim() : "";
@@ -654,22 +724,28 @@ function SupportInbox() {
         is_read: true,
       };
 
-      setDetailData((prev) => !prev || String(prev.conversation_id) !== String(selectedId) ? prev : ({
-        ...prev,
-        messages: [
-          ...(prev?.messages || []).filter((m) => m.message_id !== newMsg.message_id),
-          newMsg,
-        ],
-      }));
+      setDetailData((prev) =>
+        !prev || String(prev.conversation_id) !== String(selectedId)
+          ? prev
+          : {
+              ...prev,
+              messages: [
+                ...(prev?.messages || []).filter(
+                  (m) => m.message_id !== newMsg.message_id,
+                ),
+                newMsg,
+              ],
+            },
+      );
 
       const previewText =
         newMsg.message_type === "image"
           ? "[Hình ảnh]"
           : newMsg.message_type === "video"
-          ? "[Video]"
-          : newMsg.attachments?.[0]
-          ? `[Tệp] ${newMsg.attachments[0].file_name || ""}`
-          : content || "Tin nhắn";
+            ? "[Video]"
+            : newMsg.attachments?.[0]
+              ? `[Tệp] ${newMsg.attachments[0].file_name || ""}`
+              : content || "Tin nhắn";
 
       setConversations((prev) =>
         prev.map((item) =>
@@ -679,8 +755,8 @@ function SupportInbox() {
                 last_message: previewText,
                 last_message_at: newMsg.created_at,
               }
-            : item
-        )
+            : item,
+        ),
       );
     } catch (err) {
       console.error("Lỗi khi gửi tin nhắn admin:", err);
@@ -703,9 +779,11 @@ function SupportInbox() {
         messages: prev.messages.map((m) => {
           if (String(m.message_id) !== String(messageId)) return m;
 
-          const currentReactions = Array.isArray(m.reactions) ? [...m.reactions] : [];
+          const currentReactions = Array.isArray(m.reactions)
+            ? [...m.reactions]
+            : [];
           const existingIdx = currentReactions.findIndex(
-            (r) => String(r.account_id) === currentIdStr
+            (r) => String(r.account_id) === currentIdStr,
           );
 
           if (existingIdx >= 0) {
@@ -772,8 +850,12 @@ function SupportInbox() {
     } catch (err) {
       console.error("Lỗi khi thả biểu cảm:", err);
       // Revert lại dữ liệu cũ nếu lỗi
-      setDetailData((prev) => (prev ? { ...prev, messages: prevMessages } : prev));
-      toast.error(getAdminErrorMessage(err, "Không thể thả biểu cảm tin nhắn!"));
+      setDetailData((prev) =>
+        prev ? { ...prev, messages: prevMessages } : prev,
+      );
+      toast.error(
+        getAdminErrorMessage(err, "Không thể thả biểu cảm tin nhắn!"),
+      );
     }
   };
 
@@ -790,7 +872,7 @@ function SupportInbox() {
         messages: prev.messages.map((m) => {
           if (String(m.message_id) !== String(messageId)) return m;
           const currentReactions = (m.reactions || []).filter(
-            (r) => String(r.account_id) !== currentIdStr
+            (r) => String(r.account_id) !== currentIdStr,
           );
           const counts = {};
           currentReactions.forEach((r) => {
@@ -831,7 +913,9 @@ function SupportInbox() {
       }
     } catch (err) {
       console.error("Lỗi khi gỡ biểu cảm:", err);
-      setDetailData((prev) => (prev ? { ...prev, messages: prevMessages } : prev));
+      setDetailData((prev) =>
+        prev ? { ...prev, messages: prevMessages } : prev,
+      );
       toast.error(getAdminErrorMessage(err, "Không thể gỡ biểu cảm!"));
     }
   };
@@ -842,8 +926,11 @@ function SupportInbox() {
     setLoadingMore(true);
     try {
       const beforeCursor =
-        detailData.pagination?.next_cursor || detailData.messages?.[0]?.created_at;
-      const res = await getConversationDetails(selectedId, { before: beforeCursor });
+        detailData.pagination?.next_cursor ||
+        detailData.messages?.[0]?.created_at;
+      const res = await getConversationDetails(selectedId, {
+        before: beforeCursor,
+      });
       if (String(selectedIdRef.current) !== String(selectedId)) return;
       const newData = res?.data?.data;
       if (newData?.messages?.length) {
@@ -859,7 +946,7 @@ function SupportInbox() {
             if (m.message_id) map.set(String(m.message_id), m);
           });
           const merged = Array.from(map.values()).sort(
-            (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0)
+            (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0),
           );
           return {
             ...prev,
@@ -876,31 +963,141 @@ function SupportInbox() {
   };
 
   // Tự động tải tiếp tin nhắn cũ hơn và cuộn đến tin nhắn gốc khi bấm vào trích dẫn reply
-  const handleJumpToMessage = useCallback(
-    async (targetMessageId) => {
-      if (!targetMessageId) return;
+  const handleJumpToMessage = useCallback(async (targetMessageId) => {
+    if (!targetMessageId) return;
 
-      // 1. Nếu tin nhắn đã hiển thị sẵn trong DOM, cuộn mượt và highlight ngay lập tức
-      const existingEl = document.getElementById(`msg-${targetMessageId}`);
-      if (existingEl) {
-        existingEl.scrollIntoView({ behavior: "smooth", block: "center" });
-        const bubble = existingEl.querySelector(".support-bubble");
-        if (bubble) {
-          bubble.classList.add("support-bubble-highlight");
-          setTimeout(() => bubble.classList.remove("support-bubble-highlight"), 1800);
+    // 1. Nếu tin nhắn đã hiển thị sẵn trong DOM, cuộn mượt và highlight ngay lập tức
+    const existingEl = document.getElementById(`msg-${targetMessageId}`);
+    if (existingEl) {
+      existingEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      const bubble = existingEl.querySelector(".support-bubble");
+      if (bubble) {
+        bubble.classList.add("support-bubble-highlight");
+        setTimeout(
+          () => bubble.classList.remove("support-bubble-highlight"),
+          1800,
+        );
+      }
+      return;
+    }
+
+    // 2. Nếu tin nhắn đã có sẵn trong state messages nhưng vừa mới render vào DOM
+    const currentDetail = detailDataRef.current;
+    const currentMessages = currentDetail?.messages || [];
+    const isAlreadyInState = currentMessages.some(
+      (m) => String(m.message_id) === String(targetMessageId),
+    );
+
+    if (isAlreadyInState) {
+      let retries = 0;
+      const tryScroll = () => {
+        const el = document.getElementById(`msg-${targetMessageId}`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          const bubble = el.querySelector(".support-bubble");
+          if (bubble) {
+            bubble.classList.add("support-bubble-highlight");
+            setTimeout(
+              () => bubble.classList.remove("support-bubble-highlight"),
+              1800,
+            );
+          }
+        } else if (retries < 8) {
+          retries += 1;
+          setTimeout(tryScroll, 60);
         }
-        return;
+      };
+      tryScroll();
+      return;
+    }
+
+    // 3. Nếu đang có một tiến trình tìm/tải tin nhắn khác, tránh gọi lặp lại
+    if (jumpingRef.current) return;
+
+    const currentConvId = selectedIdRef.current;
+    if (!currentConvId) return;
+
+    let hasMore = currentDetail?.pagination?.has_more !== false;
+    let cursor =
+      currentDetail?.pagination?.next_cursor || currentMessages[0]?.created_at;
+
+    // Nếu không còn tin nhắn cũ hơn để tải
+    if (!hasMore) {
+      toast.info("Không tìm thấy tin nhắn gốc trong lịch sử cuộc trò chuyện.");
+      return;
+    }
+
+    jumpingRef.current = true;
+    setLoadingMore(true);
+
+    try {
+      let found = false;
+      let attempts = 0;
+      const MAX_ATTEMPTS = 15; // Tải tối đa 15 đợt (30 tin/đợt = 450 tin)
+
+      while (!found && hasMore && attempts < MAX_ATTEMPTS) {
+        attempts += 1;
+        const res = await getConversationDetails(currentConvId, {
+          before: cursor,
+          limit: 30,
+        });
+
+        // Nếu người dùng đã chuyển sang cuộc trò chuyện khác trong khi đang tải
+        if (String(selectedIdRef.current) !== String(currentConvId)) {
+          return;
+        }
+
+        const newData = res?.data?.data;
+        const batchMessages = newData?.messages || [];
+
+        if (batchMessages.length === 0) {
+          hasMore = false;
+          break;
+        }
+
+        hasMore = Boolean(newData?.pagination?.has_more);
+        cursor =
+          newData?.pagination?.next_cursor || batchMessages[0]?.created_at;
+
+        // Cập nhật messages vào detailData ngay đợt này
+        setDetailData((prev) => {
+          if (!prev || String(prev.conversation_id) !== String(currentConvId))
+            return prev;
+          const prevMsgs = prev.messages || [];
+          const map = new Map();
+          batchMessages.forEach((m) => {
+            if (m.message_id) map.set(String(m.message_id), m);
+          });
+          prevMsgs.forEach((m) => {
+            if (m.message_id) map.set(String(m.message_id), m);
+          });
+          const merged = Array.from(map.values()).sort(
+            (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0),
+          );
+          return {
+            ...prev,
+            messages: merged,
+            pagination: {
+              ...(prev.pagination || {}),
+              has_more: hasMore,
+              next_cursor: cursor,
+            },
+          };
+        });
+
+        // Kiểm tra xem tin nhắn cần tìm đã xuất hiện trong batch mới tải chưa
+        if (
+          batchMessages.some(
+            (m) => String(m.message_id) === String(targetMessageId),
+          )
+        ) {
+          found = true;
+          break;
+        }
       }
 
-      // 2. Nếu tin nhắn đã có sẵn trong state messages nhưng vừa mới render vào DOM
-      const currentDetail = detailDataRef.current;
-      const currentMessages = currentDetail?.messages || [];
-      const isAlreadyInState = currentMessages.some(
-        (m) => String(m.message_id) === String(targetMessageId)
-      );
-
-      if (isAlreadyInState) {
-        let retries = 0;
+      if (found) {
+        let retryCount = 0;
         const tryScroll = () => {
           const el = document.getElementById(`msg-${targetMessageId}`);
           if (el) {
@@ -908,126 +1105,30 @@ function SupportInbox() {
             const bubble = el.querySelector(".support-bubble");
             if (bubble) {
               bubble.classList.add("support-bubble-highlight");
-              setTimeout(() => bubble.classList.remove("support-bubble-highlight"), 1800);
+              setTimeout(
+                () => bubble.classList.remove("support-bubble-highlight"),
+                1800,
+              );
             }
-          } else if (retries < 8) {
-            retries += 1;
+          } else if (retryCount < 10) {
+            retryCount += 1;
             setTimeout(tryScroll, 60);
           }
         };
-        tryScroll();
-        return;
+        setTimeout(tryScroll, 80);
+      } else {
+        toast.info(
+          "Không tìm thấy tin nhắn gốc trong lịch sử cuộc trò chuyện.",
+        );
       }
-
-      // 3. Nếu đang có một tiến trình tìm/tải tin nhắn khác, tránh gọi lặp lại
-      if (jumpingRef.current) return;
-
-      const currentConvId = selectedIdRef.current;
-      if (!currentConvId) return;
-
-      let hasMore = currentDetail?.pagination?.has_more !== false;
-      let cursor =
-        currentDetail?.pagination?.next_cursor || currentMessages[0]?.created_at;
-
-      // Nếu không còn tin nhắn cũ hơn để tải
-      if (!hasMore) {
-        toast.info("Không tìm thấy tin nhắn gốc trong lịch sử cuộc trò chuyện.");
-        return;
-      }
-
-      jumpingRef.current = true;
-      setLoadingMore(true);
-
-      try {
-        let found = false;
-        let attempts = 0;
-        const MAX_ATTEMPTS = 15; // Tải tối đa 15 đợt (30 tin/đợt = 450 tin)
-
-        while (!found && hasMore && attempts < MAX_ATTEMPTS) {
-          attempts += 1;
-          const res = await getConversationDetails(currentConvId, {
-            before: cursor,
-            limit: 30,
-          });
-
-          // Nếu người dùng đã chuyển sang cuộc trò chuyện khác trong khi đang tải
-          if (String(selectedIdRef.current) !== String(currentConvId)) {
-            return;
-          }
-
-          const newData = res?.data?.data;
-          const batchMessages = newData?.messages || [];
-
-          if (batchMessages.length === 0) {
-            hasMore = false;
-            break;
-          }
-
-          hasMore = Boolean(newData?.pagination?.has_more);
-          cursor = newData?.pagination?.next_cursor || batchMessages[0]?.created_at;
-
-          // Cập nhật messages vào detailData ngay đợt này
-          setDetailData((prev) => {
-            if (!prev || String(prev.conversation_id) !== String(currentConvId)) return prev;
-            const prevMsgs = prev.messages || [];
-            const map = new Map();
-            batchMessages.forEach((m) => {
-              if (m.message_id) map.set(String(m.message_id), m);
-            });
-            prevMsgs.forEach((m) => {
-              if (m.message_id) map.set(String(m.message_id), m);
-            });
-            const merged = Array.from(map.values()).sort(
-              (a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0)
-            );
-            return {
-              ...prev,
-              messages: merged,
-              pagination: {
-                ...(prev.pagination || {}),
-                has_more: hasMore,
-                next_cursor: cursor,
-              },
-            };
-          });
-
-          // Kiểm tra xem tin nhắn cần tìm đã xuất hiện trong batch mới tải chưa
-          if (batchMessages.some((m) => String(m.message_id) === String(targetMessageId))) {
-            found = true;
-            break;
-          }
-        }
-
-        if (found) {
-          let retryCount = 0;
-          const tryScroll = () => {
-            const el = document.getElementById(`msg-${targetMessageId}`);
-            if (el) {
-              el.scrollIntoView({ behavior: "smooth", block: "center" });
-              const bubble = el.querySelector(".support-bubble");
-              if (bubble) {
-                bubble.classList.add("support-bubble-highlight");
-                setTimeout(() => bubble.classList.remove("support-bubble-highlight"), 1800);
-              }
-            } else if (retryCount < 10) {
-              retryCount += 1;
-              setTimeout(tryScroll, 60);
-            }
-          };
-          setTimeout(tryScroll, 80);
-        } else {
-          toast.info("Không tìm thấy tin nhắn gốc trong lịch sử cuộc trò chuyện.");
-        }
-      } catch (err) {
-        console.error("Lỗi khi tự động tải tin nhắn cũ:", err);
-        toast.error("Không thể tải tin nhắn cũ. Vui lòng thử lại!");
-      } finally {
-        jumpingRef.current = false;
-        setLoadingMore(false);
-      }
-    },
-    []
-  );
+    } catch (err) {
+      console.error("Lỗi khi tự động tải tin nhắn cũ:", err);
+      toast.error("Không thể tải tin nhắn cũ. Vui lòng thử lại!");
+    } finally {
+      jumpingRef.current = false;
+      setLoadingMore(false);
+    }
+  }, []);
   const totalCount =
     (summary.waitingCount || 0) +
     (summary.processingCount || 0) +
@@ -1084,19 +1185,29 @@ function SupportInbox() {
           <div className="support-summary-chips">
             <span className="support-chip">
               <i className="bi bi-chat-dots text-muted" />
-              Tổng cộng: <strong className="support-chip-count">{totalCount}</strong>
+              Tổng cộng:{" "}
+              <strong className="support-chip-count">{totalCount}</strong>
             </span>
             <span className="support-chip waiting text-warning bg-warning-subtle">
               <i className="bi bi-clock-history text-warning" />
-              Chờ hỗ trợ: <strong className="support-chip-count">{summary.waitingCount || 0}</strong>
+              Chờ hỗ trợ:{" "}
+              <strong className="support-chip-count">
+                {summary.waitingCount || 0}
+              </strong>
             </span>
             <span className="support-chip processing text-success bg-success-subtle">
               <i className="bi bi-arrow-repeat text-success" />
-              Đang xử lý: <strong className="support-chip-count">{summary.processingCount || 0}</strong>
+              Đang xử lý:{" "}
+              <strong className="support-chip-count">
+                {summary.processingCount || 0}
+              </strong>
             </span>
             <span className="support-chip closed text-secondary bg-secondary-subtle">
               <i className="bi bi-check2-circle text-secondary" />
-              Đã đóng: <strong className="support-chip-count">{summary.closedCount || 0}</strong>
+              Đã đóng:{" "}
+              <strong className="support-chip-count">
+                {summary.closedCount || 0}
+              </strong>
             </span>
           </div>
         </div>
@@ -1110,7 +1221,9 @@ function SupportInbox() {
             disabled={loading || refreshing}
             title="Tải lại danh sách"
           >
-            <i className={`bi bi-arrow-clockwise ${refreshing || loading ? "spin-anim" : ""}`} />
+            <i
+              className={`bi bi-arrow-clockwise ${refreshing || loading ? "spin-anim" : ""}`}
+            />
             <span>{refreshing ? "Đang tải..." : "Làm mới"}</span>
           </button>
 
@@ -1146,7 +1259,9 @@ function SupportInbox() {
               >
                 <i className={`bi ${tab.icon}`} />
                 <span>{tab.label}</span>
-                <span className="badge bg-secondary">{getFilterBadgeCount(tab.key)}</span>
+                <span className="badge bg-secondary">
+                  {getFilterBadgeCount(tab.key)}
+                </span>
               </button>
             ))}
           </div>
@@ -1194,7 +1309,9 @@ function SupportInbox() {
             )}
             {error && !connectionError && (
               <div className="p-3 text-center">
-                <div className="alert alert-danger py-2 px-3 small mb-2">{error}</div>
+                <div className="alert alert-danger py-2 px-3 small mb-2">
+                  {error}
+                </div>
                 <button
                   type="button"
                   className="btn btn-sm btn-outline-dark"
@@ -1212,9 +1329,18 @@ function SupportInbox() {
                   <div key={idx} className="support-skeleton-item">
                     <div className="support-skeleton-avatar" />
                     <div className="flex-1 w-100">
-                      <div className="support-skeleton-line" style={{ width: "60%" }} />
-                      <div className="support-skeleton-line" style={{ width: "85%" }} />
-                      <div className="support-skeleton-line" style={{ width: "40%" }} />
+                      <div
+                        className="support-skeleton-line"
+                        style={{ width: "60%" }}
+                      />
+                      <div
+                        className="support-skeleton-line"
+                        style={{ width: "85%" }}
+                      />
+                      <div
+                        className="support-skeleton-line"
+                        style={{ width: "40%" }}
+                      />
                     </div>
                   </div>
                 ))}
@@ -1241,13 +1367,14 @@ function SupportInbox() {
             {!loading &&
               !error &&
               sortedConversations.map((item) => {
-                const isSelected = String(selectedId) === String(item.conversation_id);
+                const isSelected =
+                  String(selectedId) === String(item.conversation_id);
                 const statusClass = getStatusClass(item.status);
                 const statusLabel = getStatusLabel(item.status);
                 const customerName = item.customer_name || "Khách hàng";
                 const avatarChar = getAvatarInitial(customerName);
                 const timeText = formatConversationTime(
-                  item.last_message_at || item.created_at
+                  item.last_message_at || item.created_at,
                 );
 
                 return (
@@ -1265,15 +1392,23 @@ function SupportInbox() {
                     {/* Nội dung tóm tắt */}
                     <div className="support-conv-content">
                       <div className="support-conv-header">
-                        <strong className="support-conv-name" title={customerName}>
+                        <strong
+                          className="support-conv-name"
+                          title={customerName}
+                        >
                           {customerName}
                         </strong>
                         {timeText && (
-                          <small className="support-conv-time">{timeText}</small>
+                          <small className="support-conv-time">
+                            {timeText}
+                          </small>
                         )}
                       </div>
 
-                      <div className="support-preview" title={item.last_message || ""}>
+                      <div
+                        className="support-preview"
+                        title={item.last_message || ""}
+                      >
                         {item.last_message || "Chưa có tin nhắn mới"}
                       </div>
 
@@ -1308,7 +1443,9 @@ function SupportInbox() {
                       "Khách hàng"}
                   </strong>
                   <div className="mt-1 d-flex align-items-center gap-2">
-                    <span className={`support-status ${getStatusClass(currentStatus)}`}>
+                    <span
+                      className={`support-status ${getStatusClass(currentStatus)}`}
+                    >
                       {getStatusLabel(currentStatus)}
                     </span>
                     <small className="text-muted">
@@ -1319,9 +1456,14 @@ function SupportInbox() {
 
                 <div className="d-flex gap-2">
                   {canShowCustomerInfo && (
-                    <button type="button" className="form-btn btn btn-retry btn-outline-dark mb-0"
-                      title="Thông tin khách hàng và đơn hàng" aria-label="Thông tin khách hàng và đơn hàng"
-                      aria-expanded={showCustomerInfo} onClick={() => setShowCustomerInfo((value) => !value)}>
+                    <button
+                      type="button"
+                      className="form-btn btn btn-retry btn-outline-dark mb-0"
+                      title="Thông tin khách hàng và đơn hàng"
+                      aria-label="Thông tin khách hàng và đơn hàng"
+                      aria-expanded={showCustomerInfo}
+                      onClick={() => setShowCustomerInfo((value) => !value)}
+                    >
                       <i className="bi bi-info-circle" />
                     </button>
                   )}
@@ -1333,7 +1475,10 @@ function SupportInbox() {
                       disabled={assigning || closing}
                     >
                       {assigning && (
-                        <span className="spinner-border spinner-border-sm me-1" role="status" />
+                        <span
+                          className="spinner-border spinner-border-sm me-1"
+                          role="status"
+                        />
                       )}
                       <span>{assigning ? "Đang xử lý..." : "Nhận xử lý"}</span>
                     </button>
@@ -1347,7 +1492,10 @@ function SupportInbox() {
                       title="Kết thúc và đóng cuộc trò chuyện này"
                     >
                       {closing ? (
-                        <span className="spinner-border spinner-border-sm me-1" role="status" />
+                        <span
+                          className="spinner-border spinner-border-sm me-1"
+                          role="status"
+                        />
                       ) : (
                         <i className="bi bi-check2-circle" />
                       )}
@@ -1393,7 +1541,10 @@ function SupportInbox() {
             <div className="support-empty">
               <i className="bi bi-chat-square-text" />
               <h5>Chọn một cuộc trò chuyện để bắt đầu</h5>
-              <p>Chọn cuộc trò chuyện từ danh sách bên trái để xem nội dung và trả lời khách hàng.</p>
+              <p>
+                Chọn cuộc trò chuyện từ danh sách bên trái để xem nội dung và
+                trả lời khách hàng.
+              </p>
             </div>
           )}
         </section>
@@ -1405,7 +1556,8 @@ function SupportInbox() {
               ...(currentDetail?.customer || {
                 full_name: selected.customer_name,
                 email: selected.customer_email || "Chưa có email",
-                phone_number: selected.customer_phone || "Chưa có số điện thoại",
+                phone_number:
+                  selected.customer_phone || "Chưa có số điện thoại",
               }),
               orders: currentDetail?.orders || [],
             }}

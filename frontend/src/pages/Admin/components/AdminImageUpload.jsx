@@ -1,6 +1,12 @@
 import { useRef } from "react";
 
-export default function AdminImageUpload({ id, hasImage, accept, onChange, disabled = false }) {
+export default function AdminImageUpload({
+  id,
+  hasImage,
+  accept,
+  onChange,
+  disabled = false,
+}) {
   const inputRef = useRef(null);
 
   return (

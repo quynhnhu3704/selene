@@ -26,4 +26,3 @@ export const updateCartItemQuantity = async (cartItemId, quantity) => {
   });
   return res.data;
 };
-

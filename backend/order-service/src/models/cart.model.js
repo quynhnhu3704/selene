@@ -6,7 +6,8 @@ export const CartModel = {
   getCartWithItems: async (accountId) => {
     const { data, error } = await supabase
       .from("carts")
-      .select(`
+      .select(
+        `
         cart_id,
         cart_items (
           cart_item_id,
@@ -14,7 +15,8 @@ export const CartModel = {
           variant_id,
           quantity
         )
-      `)
+      `,
+      )
       .eq("account_id", accountId)
       .single();
 

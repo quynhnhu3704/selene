@@ -1,5 +1,8 @@
 import ConnectionErrorState from "../../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../../utils/connectionError";
 import MoneyInput from "../../components/MoneyInput";
 import Address from "../../../../components/common/Address";
 import AdminSaveButton from "../../components/AdminSaveButton";
@@ -56,7 +59,12 @@ export default function CreateOrder() {
     const timer = setTimeout(() => {
       setCustomerSearchState("loading");
       setCustomerConnectionError(false);
-      getAdminCustomers({ q: customerQuery, status: "active", limit: 100, include_order_counts: false })
+      getAdminCustomers({
+        q: customerQuery,
+        status: "active",
+        limit: 100,
+        include_order_counts: false,
+      })
         .then(({ data }) => {
           if (current) {
             setCustomers(data.data);
@@ -211,7 +219,12 @@ export default function CreateOrder() {
             <i className="bi bi-arrow-left me-2" aria-hidden="true" />
             Quay lại
           </Link>
-          <AdminSaveButton type="submit" form="create-order-form" disabled={!items.length} saving={saving}>
+          <AdminSaveButton
+            type="submit"
+            form="create-order-form"
+            disabled={!items.length}
+            saving={saving}
+          >
             Thêm mới
           </AdminSaveButton>
         </div>
@@ -224,9 +237,7 @@ export default function CreateOrder() {
         )}
         <fieldset disabled={saving}>
           <section className="edit-section">
-            <h2 className="edit-section-title">
-              Thông tin người nhận
-            </h2>
+            <h2 className="edit-section-title">Thông tin người nhận</h2>
             <div className="row g-3 gx-4">
               <div className="col-md-6">
                 <label className="form-label" htmlFor="customer-search">
@@ -260,7 +271,13 @@ export default function CreateOrder() {
                   }}
                 >
                   <option value="">
-                    {customerSearchState === "loading" ? "Đang tìm khách hàng..." : customerSearchState === "error" ? "Không thể tải khách hàng" : customers.length === 0 ? "Không tìm thấy khách hàng" : "Chọn khách hàng"}
+                    {customerSearchState === "loading"
+                      ? "Đang tìm khách hàng..."
+                      : customerSearchState === "error"
+                        ? "Không thể tải khách hàng"
+                        : customers.length === 0
+                          ? "Không tìm thấy khách hàng"
+                          : "Chọn khách hàng"}
                   </option>
                   {form.account_id &&
                     !customers.some(
@@ -276,7 +293,12 @@ export default function CreateOrder() {
                     </option>
                   ))}
                 </AdminSelect>
-                {customerConnectionError && <ConnectionErrorState message="Không thể tải danh sách khách hàng!" onRetry={() => setCustomerRevision((value) => value + 1)} />}
+                {customerConnectionError && (
+                  <ConnectionErrorState
+                    message="Không thể tải danh sách khách hàng!"
+                    onRetry={() => setCustomerRevision((value) => value + 1)}
+                  />
+                )}
               </div>
               {[
                 ["recipient_name", "Người nhận", "text"],
@@ -296,28 +318,32 @@ export default function CreateOrder() {
                     <Address
                       required
                       initialAddress={form.recipient_address || ""}
-                      onChange={(address) => change("recipient_address", address)}
+                      onChange={(address) =>
+                        change("recipient_address", address)
+                      }
                     />
                   ) : (
                     <input
-                    id={key}
-                    className="form-control"
-                    required
-                    type={type}
-                    placeholder={key === "recipient_name" ? "Nhập họ và tên người nhận" : "Nhập số điện thoại người nhận"}
-                    pattern={type === "tel" ? "0[0-9]{9}" : undefined}
-                    value={form[key]}
-                    onChange={(e) => change(key, e.target.value)}
-                  />
+                      id={key}
+                      className="form-control"
+                      required
+                      type={type}
+                      placeholder={
+                        key === "recipient_name"
+                          ? "Nhập họ và tên người nhận"
+                          : "Nhập số điện thoại người nhận"
+                      }
+                      pattern={type === "tel" ? "0[0-9]{9}" : undefined}
+                      value={form[key]}
+                      onChange={(e) => change(key, e.target.value)}
+                    />
                   )}
                 </div>
               ))}
             </div>
           </section>
           <section className="edit-section">
-            <h2 className="edit-section-title">
-              Sản phẩm trong đơn
-            </h2>
+            <h2 className="edit-section-title">Sản phẩm trong đơn</h2>
             <div className="row g-3 gx-4">
               <div className="col-md-6">
                 <label htmlFor="product-search" className="form-label">
@@ -339,7 +365,10 @@ export default function CreateOrder() {
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
-                      if (productSearchState === "ready" && products.length === 1) {
+                      if (
+                        productSearchState === "ready" &&
+                        products.length === 1
+                      ) {
                         selectProduct(products[0].product_id);
                       }
                     }
@@ -352,12 +381,20 @@ export default function CreateOrder() {
                 </label>
                 <AdminSelect
                   id="product"
-                  disabled={productSearchState !== "ready" || products.length === 0}
+                  disabled={
+                    productSearchState !== "ready" || products.length === 0
+                  }
                   value={selectedProductId}
                   onChange={(e) => selectProduct(e.target.value)}
                 >
                   <option value="">
-                    {productSearchState === "loading" ? "Đang tìm sản phẩm..." : productSearchState === "error" ? "Không thể tải sản phẩm" : products.length === 0 ? "Không tìm thấy sản phẩm" : "Chọn sản phẩm"}
+                    {productSearchState === "loading"
+                      ? "Đang tìm sản phẩm..."
+                      : productSearchState === "error"
+                        ? "Không thể tải sản phẩm"
+                        : products.length === 0
+                          ? "Không tìm thấy sản phẩm"
+                          : "Chọn sản phẩm"}
                   </option>
                   {products.map((row) => (
                     <option key={row.product_id} value={row.product_id}>
@@ -365,163 +402,194 @@ export default function CreateOrder() {
                     </option>
                   ))}
                 </AdminSelect>
-                {productConnectionError && <ConnectionErrorState message="Không thể tải danh sách sản phẩm!" onRetry={() => setProductRevision((value) => value + 1)} />}
+                {productConnectionError && (
+                  <ConnectionErrorState
+                    message="Không thể tải danh sách sản phẩm!"
+                    onRetry={() => setProductRevision((value) => value + 1)}
+                  />
+                )}
               </div>
               {product && (
                 <div className="col-12">
                   <div className="form-label">Phân loại đã chọn</div>
                   <div className="d-flex gap-3 flex-wrap">
-                  {product.variants?.map((variant) => {
-                    const selected = items.some(
-                      (item) => item.variant_id === variant.variant_id,
-                    );
-                    return (
-                    <button
-                      type="button"
-                      className="form-btn btn btn-outline-danger fw-semibold px-4 rounded-pill adm-order-variant"
-                      key={variant.variant_id}
-                      aria-pressed={selected}
-                      disabled={
-                        Number(variant.stock_quantity) < 1 || selected
-                      }
-                      onClick={() => addItem(variant)}
-                    >
-                      <i className="bi bi-tag" aria-hidden="true" />
-                      <span>
-                        {[variant.color, variant.size].filter(Boolean).map((value, index) => (
-                          <Fragment key={index}>
-                            {index > 0 && <i className="bi bi-dash mx-1" aria-hidden="true" />}
-                            {value}
-                          </Fragment>
-                        ))}
-                      </span>
-                      <span className="adm-order-variant-stock">
-                        Còn {variant.stock_quantity}
-                      </span>
-                      <i className={`bi ${selected ? "bi-check-lg" : "bi-plus-lg"}`} aria-hidden="true" />
-                    </button>
-                    );
-                  })}
+                    {product.variants?.map((variant) => {
+                      const selected = items.some(
+                        (item) => item.variant_id === variant.variant_id,
+                      );
+                      return (
+                        <button
+                          type="button"
+                          className="form-btn btn btn-outline-danger fw-semibold px-4 rounded-pill adm-order-variant"
+                          key={variant.variant_id}
+                          aria-pressed={selected}
+                          disabled={
+                            Number(variant.stock_quantity) < 1 || selected
+                          }
+                          onClick={() => addItem(variant)}
+                        >
+                          <i className="bi bi-tag" aria-hidden="true" />
+                          <span>
+                            {[variant.color, variant.size]
+                              .filter(Boolean)
+                              .map((value, index) => (
+                                <Fragment key={index}>
+                                  {index > 0 && (
+                                    <i
+                                      className="bi bi-dash mx-1"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  {value}
+                                </Fragment>
+                              ))}
+                          </span>
+                          <span className="adm-order-variant-stock">
+                            Còn {variant.stock_quantity}
+                          </span>
+                          <i
+                            className={`bi ${selected ? "bi-check-lg" : "bi-plus-lg"}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
               <div className="col-12">
                 <div className="adm-table-wrap table-responsive">
-                <table className="table adm-table adm-create-order-table mb-0">
-                  <thead>
-                    <tr>
-                      <th className="text-center" aria-label="Số thứ tự" />
-                      <th>Sản phẩm</th>
-                      <th className="text-end">Đơn giá</th>
-                      <th className="text-center">Số lượng</th>
-                      <th className="text-end">Thành tiền</th>
-                      <th className="position-relative"><span className="visually-hidden">Thao tác</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map((item, index) => (
-                      <tr key={item.variant_id}>
-                        <td className="text-center">
-                          <span className="adm-stt">{index + 1}</span>
-                        </td>
-                        <td>
-                          <div className="adm-cell">
-                            <Link
-                              to={`/san-pham/${item.product_id}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="adm-link"
-                              aria-label={item.product_name}
-                            >
-                              <img
-                                className="adm-thumb"
-                                src={item.image_url}
-                                alt=""
-                                onError={(event) => {
-                                  if (event.currentTarget.getAttribute("src") !== defaultImage) {
-                                    event.currentTarget.src = defaultImage;
-                                  }
-                                }}
-                              />
-                            </Link>
-                            <div>
+                  <table className="table adm-table adm-create-order-table mb-0">
+                    <thead>
+                      <tr>
+                        <th className="text-center" aria-label="Số thứ tự" />
+                        <th>Sản phẩm</th>
+                        <th className="text-end">Đơn giá</th>
+                        <th className="text-center">Số lượng</th>
+                        <th className="text-end">Thành tiền</th>
+                        <th className="position-relative">
+                          <span className="visually-hidden">Thao tác</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((item, index) => (
+                        <tr key={item.variant_id}>
+                          <td className="text-center">
+                            <span className="adm-stt">{index + 1}</span>
+                          </td>
+                          <td>
+                            <div className="adm-cell">
                               <Link
                                 to={`/san-pham/${item.product_id}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="adm-link"
+                                aria-label={item.product_name}
                               >
-                                <div className="adm-name">{item.product_name}</div>
+                                <img
+                                  className="adm-thumb"
+                                  src={item.image_url}
+                                  alt=""
+                                  onError={(event) => {
+                                    if (
+                                      event.currentTarget.getAttribute(
+                                        "src",
+                                      ) !== defaultImage
+                                    ) {
+                                      event.currentTarget.src = defaultImage;
+                                    }
+                                  }}
+                                />
                               </Link>
-                              <div className="adm-order-options">
-                                {item.color && <span className="adm-order-option">{item.color}</span>}
-                                {item.size && <span className="adm-order-option">{item.size}</span>}
+                              <div>
+                                <Link
+                                  to={`/san-pham/${item.product_id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="adm-link"
+                                >
+                                  <div className="adm-name">
+                                    {item.product_name}
+                                  </div>
+                                </Link>
+                                <div className="adm-order-options">
+                                  {item.color && (
+                                    <span className="adm-order-option">
+                                      {item.color}
+                                    </span>
+                                  )}
+                                  {item.size && (
+                                    <span className="adm-order-option">
+                                      {item.size}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="text-end text-nowrap adm-price">{fmtVND(item.unit_price)}</td>
-                        <td>
-                          <input
-                            className="form-control text-center mx-auto adm-order-quantity"
-                            style={{ width: 100 }}
-                            aria-label={`Số lượng ${item.product_name} ${item.color} ${item.size}`}
-                            required
-                            type="number"
-                            placeholder="Số lượng"
-                            min="1"
-                            max={item.stock_quantity}
-                            step="1"
-                            value={item.quantity}
-                            onChange={(e) =>
-                              setItems(
-                                items.map((row) =>
-                                  row.variant_id === item.variant_id
-                                    ? { ...row, quantity: e.target.value }
-                                    : row,
-                                ),
-                              )
-                            }
-                          />
-                        </td>
-                        <td className="text-end text-nowrap adm-price">
-                          {fmtVND(item.unit_price * Number(item.quantity))}
-                        </td>
-                        <td className="text-end">
-                          <button
-                            type="button"
-                            className="adm-action-btn lock ms-auto"
-                            aria-label={`Xóa ${item.product_name}`}
-                            onClick={() =>
-                              setItems(
-                                items.filter(
-                                  (row) => row.variant_id !== item.variant_id,
-                                ),
-                              )
-                            }
-                          >
-                            <i className="bi bi-trash" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {!items.length && (
-                      <tr>
-                        <td colSpan="6" className="text-center text-muted">
-                          Chọn sản phẩm và biến thể để thêm vào đơn.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                          </td>
+                          <td className="text-end text-nowrap adm-price">
+                            {fmtVND(item.unit_price)}
+                          </td>
+                          <td>
+                            <input
+                              className="form-control text-center mx-auto adm-order-quantity"
+                              style={{ width: 100 }}
+                              aria-label={`Số lượng ${item.product_name} ${item.color} ${item.size}`}
+                              required
+                              type="number"
+                              placeholder="Số lượng"
+                              min="1"
+                              max={item.stock_quantity}
+                              step="1"
+                              value={item.quantity}
+                              onChange={(e) =>
+                                setItems(
+                                  items.map((row) =>
+                                    row.variant_id === item.variant_id
+                                      ? { ...row, quantity: e.target.value }
+                                      : row,
+                                  ),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="text-end text-nowrap adm-price">
+                            {fmtVND(item.unit_price * Number(item.quantity))}
+                          </td>
+                          <td className="text-end">
+                            <button
+                              type="button"
+                              className="adm-action-btn lock ms-auto"
+                              aria-label={`Xóa ${item.product_name}`}
+                              onClick={() =>
+                                setItems(
+                                  items.filter(
+                                    (row) => row.variant_id !== item.variant_id,
+                                  ),
+                                )
+                              }
+                            >
+                              <i className="bi bi-trash" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {!items.length && (
+                        <tr>
+                          <td colSpan="6" className="text-center text-muted">
+                            Chọn sản phẩm và biến thể để thêm vào đơn.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
           </section>
           <section className="edit-section">
-            <h2 className="edit-section-title">
-              Thanh toán
-            </h2>
+            <h2 className="edit-section-title">Thanh toán</h2>
             <div className="row g-3 gx-4">
               <div className="col-md-4">
                 <label className="form-label" htmlFor="payment_method">

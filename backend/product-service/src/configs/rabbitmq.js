@@ -124,7 +124,8 @@ export const listenForCartProductDetails = async () => {
           // --- BƯỚC 2: Tối ưu truy vấn: Lấy các biến thể còn thiếu trong 1 lần gọi DB ---
           const { data: variantsWithProduct, error: joinErr } = await supabase
             .from("product_variants")
-            .select(`
+            .select(
+              `
               variant_id,
               product_id,
               size,
@@ -138,7 +139,8 @@ export const listenForCartProductDetails = async () => {
                 discount_price,
                 status
               )
-            `)
+            `,
+            )
             .in("variant_id", missingIds);
 
           if (!joinErr && Array.isArray(variantsWithProduct)) {

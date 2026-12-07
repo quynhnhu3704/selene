@@ -15,7 +15,7 @@ export const reactToMessage = async (req, res, next) => {
     const result = await ReactionService.reactToMessage(
       user,
       messageId,
-      reaction || emoji
+      reaction || emoji,
     );
 
     // Phát sự kiện realtime qua Socket.IO tới toàn bộ thành viên trong phòng chat
@@ -24,7 +24,9 @@ export const reactToMessage = async (req, res, next) => {
       try {
         const targetRooms = [
           `conversation:${result.conversation_id}`,
-          result.conversation?.customer_id ? `customer:${result.conversation.customer_id}` : null,
+          result.conversation?.customer_id
+            ? `customer:${result.conversation.customer_id}`
+            : null,
           "support:staff",
         ].filter(Boolean);
 
@@ -48,7 +50,10 @@ export const reactToMessage = async (req, res, next) => {
           notifyConversation(io, result.conversation);
         }
       } catch (socketErr) {
-        console.warn("[reactToMessage] Socket emission warning:", socketErr.message);
+        console.warn(
+          "[reactToMessage] Socket emission warning:",
+          socketErr.message,
+        );
       }
     }
 
@@ -94,7 +99,9 @@ export const removeReaction = async (req, res, next) => {
       try {
         const targetRooms = [
           `conversation:${result.conversation_id}`,
-          result.conversation?.customer_id ? `customer:${result.conversation.customer_id}` : null,
+          result.conversation?.customer_id
+            ? `customer:${result.conversation.customer_id}`
+            : null,
           "support:staff",
         ].filter(Boolean);
 
@@ -118,7 +125,10 @@ export const removeReaction = async (req, res, next) => {
           notifyConversation(io, result.conversation);
         }
       } catch (socketErr) {
-        console.warn("[removeReaction] Socket emission warning:", socketErr.message);
+        console.warn(
+          "[removeReaction] Socket emission warning:",
+          socketErr.message,
+        );
       }
     }
 

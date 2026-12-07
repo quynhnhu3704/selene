@@ -8,7 +8,12 @@ import { Link } from "react-router-dom";
 import { cancelOrder, getOrders } from "../../../../services/order.service";
 import "./OrdersPanel.css";
 
-import { formatCurrency, formatDate, getStatusMeta, paymentMethodLabel } from "./orderDisplay";
+import {
+  formatCurrency,
+  formatDate,
+  getStatusMeta,
+  paymentMethodLabel,
+} from "./orderDisplay";
 import OrderDetails from "./OrderDetails";
 
 export default function OrdersPanel() {
@@ -28,9 +33,13 @@ export default function OrdersPanel() {
   };
 
   const updateOrderDetails = (updatedOrder) => {
-    setOrders((current) => current.map((order) =>
-      order.order_id === updatedOrder.order_id ? { ...order, ...updatedOrder } : order,
-    ));
+    setOrders((current) =>
+      current.map((order) =>
+        order.order_id === updatedOrder.order_id
+          ? { ...order, ...updatedOrder }
+          : order,
+      ),
+    );
   };
 
   const handleCancel = async (order) => {
@@ -38,8 +47,8 @@ export default function OrdersPanel() {
     cancelLock.current = true;
     try {
       const confirmation = await Swal.fire({
-        titleText: `Hủy đơn hàng ${order.order_code || order.order_id}?`,
-        text: "Đơn hàng sẽ được chuyển sang trạng thái Đã hủy.",
+        titleText: "Hủy đơn hàng",
+        text: `Hủy đơn hàng "${order.order_code || order.order_id}"?`,
         showCancelButton: true,
         cancelButtonText: "Quay lại",
         confirmButtonText: "Xác nhận",
@@ -59,19 +68,26 @@ export default function OrdersPanel() {
       setCancellingId(order.order_id);
       const response = await cancelOrder(order.order_id);
       if (!response.success || response.data?.status !== "cancelled") {
-        throw new Error(response.message || "Không thể hủy đơn hàng. Vui lòng thử lại.");
+        throw new Error(
+          response.message || "Không thể hủy đơn hàng. Vui lòng thử lại.",
+        );
       }
-      setOrders((current) => current.map((item) =>
-        item.order_id === order.order_id
-          ? { ...item, ...response.data, order_items: item.order_items }
-          : item,
-      ));
+      setOrders((current) =>
+        current.map((item) =>
+          item.order_id === order.order_id
+            ? { ...item, ...response.data, order_items: item.order_items }
+            : item,
+        ),
+      );
       toast.success("Hủy đơn hàng thành công!");
     } catch (requestError) {
-      toast.error(requestError.response?.data?.message ||
-        (requestError.request
-          ? "Không thể kết nối đến hệ thống. Vui lòng thử lại."
-          : requestError.message || "Không thể hủy đơn hàng. Vui lòng thử lại."));
+      toast.error(
+        requestError.response?.data?.message ||
+          (requestError.request
+            ? "Không thể kết nối đến hệ thống. Vui lòng thử lại."
+            : requestError.message ||
+              "Không thể hủy đơn hàng. Vui lòng thử lại."),
+      );
       // Reconcile stale status or a response lost after the server committed.
       refreshOrders();
     } finally {
@@ -87,11 +103,17 @@ export default function OrdersPanel() {
         if (isCurrentRequest) {
           setError("");
           if (!response.success || !Array.isArray(response.data)) {
-            throw new Error("Không thể tải danh sách đơn hàng. Vui lòng thử lại.");
+            throw new Error(
+              "Không thể tải danh sách đơn hàng. Vui lòng thử lại.",
+            );
           }
-          setOrders([...response.data].sort((a, b) =>
-            (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0),
-          ));
+          setOrders(
+            [...response.data].sort(
+              (a, b) =>
+                (Date.parse(b.created_at) || 0) -
+                (Date.parse(a.created_at) || 0),
+            ),
+          );
         }
       })
       .catch((requestError) => {
@@ -112,14 +134,8 @@ export default function OrdersPanel() {
 
   return (
     <>
-
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
         <h5 className="page-panel-title mb-0">ĐƠN HÀNG CỦA BẠN</h5>
-        <button type="button" className="btn btn-outline-dark form-btn btn-sm px-3"
-          disabled={loading || cancellingId !== null} onClick={refreshOrders}>
-          <i className="bi bi-arrow-clockwise me-2" aria-hidden="true" />
-          Tải lại
-        </button>
       </div>
 
       {loading ? (
@@ -155,16 +171,29 @@ export default function OrdersPanel() {
           <table className="table adm-table mb-0">
             <thead>
               <tr>
+                <th
+                  className="text-center"
+                  style={{ width: "5%" }}
+                  aria-label="Số thứ tự"
+                />
                 <th style={{ width: "27%" }}>Mã đơn</th>
-                <th style={{ width: "13%" }}>Ngày đặt</th>
-                <th style={{ width: "12%" }}>Sản phẩm</th>
-                <th className="text-end" style={{ width: "17%" }}>Tổng tiền</th>
-                <th className="text-center" style={{ width: "21%" }}>Trạng thái</th>
-                <th className="text-end">Thao tác</th>
+                <th className="text-center" style={{ width: "13%" }}>
+                  Ngày đặt
+                </th>
+                <th className="text-center" style={{ width: "12%" }}>
+                  SL sản phẩm
+                </th>
+                <th className="text-end" style={{ width: "17%" }}>
+                  Tổng tiền
+                </th>
+                <th className="text-center" style={{ width: "21%" }}>
+                  Trạng thái
+                </th>
+                <th className="text-center" aria-label="Thao tác" />
               </tr>
             </thead>
             <tbody>
-              {orders.map((order) => {
+              {orders.map((order, index) => {
                 const status = getStatusMeta(order.status);
                 const itemCount = (order.order_items || []).reduce(
                   (total, item) => total + Number(item.quantity || 0),
@@ -173,12 +202,16 @@ export default function OrdersPanel() {
 
                 return (
                   <tr key={order.order_id}>
+                    <td className="text-center text-muted">{index + 1}</td>
                     <td>
-                      <button type="button" className="adm-name fw-semibold customer-order-code-link"
+                      <button
+                        type="button"
+                        className="adm-name fw-semibold customer-order-code-link"
                         disabled={cancellingId !== null}
                         aria-haspopup="dialog"
-                        onClick={() => setSelectedOrder(order)}>
-                        #{order.order_code || order.order_id}
+                        onClick={() => setSelectedOrder(order)}
+                      >
+                        {order.order_code || order.order_id}
                       </button>
                       <div className="adm-sub">
                         {paymentMethodLabel[order.payment_method] ||
@@ -186,63 +219,86 @@ export default function OrdersPanel() {
                           "—"}
                       </div>
                     </td>
-                    <td>
+                    <td className="text-center">
                       {formatDate(order.created_at)}
                     </td>
-                    <td>
-                      {itemCount ? `${itemCount} sản phẩm` : "—"}
-                    </td>
+                    <td className="text-center">{itemCount}</td>
                     <td className="text-end fw-semibold">
                       {formatCurrency(order.final_amount)}
                       {Number(order.total_discount_price) > 0 && (
                         <div className="adm-sub text-success">
-                          Đã giảm {formatCurrency(order.total_discount_price)}
+                          <i className="bi bi-tags me-1" aria-hidden="true" />
+                          <span className="visually-hidden">Đã giảm </span>
+                          {formatCurrency(order.total_discount_price)}
                         </div>
                       )}
                     </td>
                     <td className="text-center">
-                      <span className={`adm-status rounded-pill ${status.className}`} style={{ width: "8rem" }}>
-                        {status.label}
-                      </span>
-                      {["bank", "sepay"].includes(order.payment_method) && (
-                        <div className="adm-sub">
-                          {order.payment_status === "paid"
-                            ? "Đã thanh toán"
-                            : "Chờ thanh toán"}
-                        </div>
-                      )}
+                      <div className="customer-order-status">
+                        <span
+                          className={`customer-order-status-label ${status.className
+                            .split(" ")
+                            .filter((name) => name.startsWith("text-"))
+                            .join(" ")}`}
+                        >
+                          <span
+                            className="customer-order-status-dot"
+                            aria-hidden="true"
+                          />
+                          {status.label}
+                        </span>
+                        {["bank", "sepay"].includes(order.payment_method) && (
+                          <div className="adm-sub customer-order-payment-status">
+                            {order.payment_status === "paid"
+                              ? "Đã thanh toán"
+                              : "Chờ thanh toán"}
+                          </div>
+                        )}
+                      </div>
                     </td>
-                    <td className="text-end">
+                    <td className="text-center">
                       <div className="customer-order-actions">
-                      {order.payment_method === "cod" && order.status === "pending" ? (
-                        <button
-                          type="button"
-                          className="adm-action-btn lock"
-                          title="Hủy đơn hàng"
-                          aria-label={cancellingId === order.order_id ? "Đang hủy đơn hàng" : "Hủy đơn hàng"}
-                          aria-busy={cancellingId === order.order_id}
-                          disabled={cancellingId !== null}
-                          onClick={() => handleCancel(order)}
-                        >
-                          {cancellingId === order.order_id ? (
-                            <span className="spinner-border spinner-border-sm" aria-hidden="true" />
-                          ) : (
-                            <i className="bi bi-x-circle" aria-hidden="true" />
-                          )}
-                        </button>
-                      ) : ["bank", "sepay"].includes(order.payment_method) &&
-                      !["cancel", "cancelled"].includes(order.status) &&
-                      order.payment_status !== "paid" ? (
-                        <Link
-                          to={`/thanh-toan/qr?orderId=${encodeURIComponent(
-                            order.order_id,
-                          )}`}
-                          className="adm-action-btn unlock"
-                          title="Thanh toán" aria-label="Thanh toán"
-                        >
-                          <i className="bi bi-credit-card" aria-hidden="true" />
-                        </Link>
-                      ) : null}
+                        {order.payment_method === "cod" &&
+                        order.status === "pending" ? (
+                          <button
+                            type="button"
+                            className="adm-action-btn lock"
+                            title="Hủy đơn hàng"
+                            aria-label={
+                              cancellingId === order.order_id
+                                ? "Đang hủy đơn hàng"
+                                : "Hủy đơn hàng"
+                            }
+                            aria-busy={cancellingId === order.order_id}
+                            disabled={cancellingId !== null}
+                            onClick={() => handleCancel(order)}
+                          >
+                            {cancellingId === order.order_id ? (
+                              <span
+                                className="spinner-border spinner-border-sm"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <i
+                                className="bi bi-x-circle"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        ) : ["bank", "sepay"].includes(order.payment_method) &&
+                          !["cancel", "cancelled"].includes(order.status) &&
+                          order.payment_status !== "paid" ? (
+                          <Link
+                            to={`/thanh-toan/qr?orderId=${encodeURIComponent(
+                              order.order_id,
+                            )}`}
+                            className="adm-action-btn unlock"
+                            title="Thanh toán"
+                            aria-label="Thanh toán"
+                          >
+                            <i className="bi bi-qr-code" aria-hidden="true" />
+                          </Link>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -253,9 +309,12 @@ export default function OrdersPanel() {
         </div>
       )}
       {selectedOrder && (
-        <OrderDetails orderId={selectedOrder.order_id}
+        <OrderDetails
+          orderId={selectedOrder.order_id}
           orderCode={selectedOrder.order_code || selectedOrder.order_id}
-          onLoaded={updateOrderDetails} onClose={() => setSelectedOrder(null)} />
+          onLoaded={updateOrderDetails}
+          onClose={() => setSelectedOrder(null)}
+        />
       )}
     </>
   );

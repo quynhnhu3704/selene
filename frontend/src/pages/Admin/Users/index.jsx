@@ -1,4 +1,7 @@
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Users/index.jsx
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -139,9 +142,7 @@ export default function AdminUsers() {
       );
       toast.success(`Đã ${isLocking ? "khóa" : "mở khóa"} tài khoản ${name}`);
     } catch (err) {
-      toast.error(
-        getAdminErrorMessage(err, "Không thể cập nhật trạng thái!"),
-      );
+      toast.error(getAdminErrorMessage(err, "Không thể cập nhật trạng thái!"));
     } finally {
       setUpdatingId("");
     }

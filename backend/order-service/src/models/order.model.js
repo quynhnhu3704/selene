@@ -255,7 +255,9 @@ export const OrderModel = {
       .eq("account_id", accountId)
       .eq("payment_method", "cod")
       .eq("status", "pending");
-    query = updatedAt ? query.eq("updated_at", updatedAt) : query.is("updated_at", null);
+    query = updatedAt
+      ? query.eq("updated_at", updatedAt)
+      : query.is("updated_at", null);
     const { data, error } = await query.select().maybeSingle();
 
     if (error) throw error;

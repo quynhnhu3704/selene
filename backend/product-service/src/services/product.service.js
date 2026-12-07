@@ -578,77 +578,166 @@ export const createProductWithVariants = async (inputData, files = []) => {
       const parsed = typeof value === "string" ? JSON.parse(value) : value;
       if (!Array.isArray(parsed)) invalid(field);
       return parsed;
-    } catch { invalid(field); }
+    } catch {
+      invalid(field);
+    }
   };
-  const { product_name, category_id, description = "", status = "active" } = inputData;
-  if (typeof product_name !== "string" || !product_name.trim() || product_name.trim().length > 120)
+  const {
+    product_name,
+    category_id,
+    description = "",
+    status = "active",
+  } = inputData;
+  if (
+    typeof product_name !== "string" ||
+    !product_name.trim() ||
+    product_name.trim().length > 120
+  )
     invalid("Tên sản phẩm");
   if (typeof description !== "string") invalid("Mô tả");
-  if (typeof category_id !== "string" || !category_id.trim()) invalid("Danh mục");
-  if (!["active", "inactive", "archived"].includes(status)) invalid("Trạng thái sản phẩm");
+  if (typeof category_id !== "string" || !category_id.trim())
+    invalid("Danh mục");
+  if (!["active", "inactive", "archived"].includes(status))
+    invalid("Trạng thái sản phẩm");
   const prices = {};
   for (const field of ["price", "original_price", "discount_price"]) {
-    const value = field === "discount_price" && (inputData[field] == null || inputData[field] === "")
-      ? inputData.price : inputData[field];
-    if (!["string", "number"].includes(typeof value) || String(value).trim() === "" ||
-        !Number.isFinite(Number(value)) || Number(value) < 0) invalid("Giá sản phẩm");
+    const value =
+      field === "discount_price" &&
+      (inputData[field] == null || inputData[field] === "")
+        ? inputData.price
+        : inputData[field];
+    if (
+      !["string", "number"].includes(typeof value) ||
+      String(value).trim() === "" ||
+      !Number.isFinite(Number(value)) ||
+      Number(value) < 0
+    )
+      invalid("Giá sản phẩm");
     prices[field] = Number(value);
   }
-  if (prices.discount_price > prices.price) invalid("Giá khuyến mãi vượt giá bán");
+  if (prices.discount_price > prices.price)
+    invalid("Giá khuyến mãi vượt giá bán");
   const variants = parseArray(inputData.variants, "Danh sách biến thể");
   if (!variants.length) invalid("Sản phẩm phải có ít nhất một biến thể");
   const keys = new Set();
   const normalizedVariants = variants.map((v) => {
-    if (!v || typeof v.size !== "string" || typeof v.color !== "string" ||
-        !v.size.trim() || !v.color.trim() || v.size.trim().length > 50 || v.color.trim().length > 50)
+    if (
+      !v ||
+      typeof v.size !== "string" ||
+      typeof v.color !== "string" ||
+      !v.size.trim() ||
+      !v.color.trim() ||
+      v.size.trim().length > 50 ||
+      v.color.trim().length > 50
+    )
       invalid("Kích thước hoặc màu sắc (tối đa 50 ký tự)");
     const size = v.size.trim();
     const color = v.color.trim();
     const key = JSON.stringify([size.toUpperCase(), color.toUpperCase()]);
     if (keys.has(key)) invalid("Biến thể trùng kích thước và màu sắc");
     keys.add(key);
-    if (!["string", "number"].includes(typeof v.stock_quantity) || String(v.stock_quantity).trim() === "" ||
-        !Number.isInteger(Number(v.stock_quantity)) || Number(v.stock_quantity) < 0 || Number(v.stock_quantity) > 2147483647)
+    if (
+      !["string", "number"].includes(typeof v.stock_quantity) ||
+      String(v.stock_quantity).trim() === "" ||
+      !Number.isInteger(Number(v.stock_quantity)) ||
+      Number(v.stock_quantity) < 0 ||
+      Number(v.stock_quantity) > 2147483647
+    )
       invalid("Tồn kho");
     if (v.variant_id) invalid("Mã biến thể mới");
     const stock = Number(v.stock_quantity);
     const variantStatus = v.status || "active";
-    if (!["active", "inactive", "archived", "out_of_stock"].includes(variantStatus)) invalid("Trạng thái biến thể");
-    return { size, color, stock_quantity: stock,
-      status: ["inactive", "archived"].includes(variantStatus) ? variantStatus : resolveVariantStatus(stock, variantStatus) };
+    if (
+      !["active", "inactive", "archived", "out_of_stock"].includes(
+        variantStatus,
+      )
+    )
+      invalid("Trạng thái biến thể");
+    return {
+      size,
+      color,
+      stock_quantity: stock,
+      status: ["inactive", "archived"].includes(variantStatus)
+        ? variantStatus
+        : resolveVariantStatus(stock, variantStatus),
+    };
   });
-  if (!Array.isArray(files) || files.length < 1 || files.length > 10) invalid("Số lượng ảnh (1–10)");
-  if (files.some((f) => !f.mimetype?.startsWith("image/") || !f.size || f.size > 5 * 1024 * 1024)) invalid("Tệp ảnh (tối đa 5 MB)");
-  const order = inputData.image_order === undefined
-    ? files.map((_, upload) => ({ upload }))
-    : parseArray(inputData.image_order, "Thứ tự ảnh");
-  if (order.length !== files.length || new Set(order.map((e) => e?.upload)).size !== files.length ||
-      order.some((e) => !e || e.url !== undefined || !Number.isInteger(e.upload) || e.upload < 0 || e.upload >= files.length))
+  if (!Array.isArray(files) || files.length < 1 || files.length > 10)
+    invalid("Số lượng ảnh (1–10)");
+  if (
+    files.some(
+      (f) =>
+        !f.mimetype?.startsWith("image/") ||
+        !f.size ||
+        f.size > 5 * 1024 * 1024,
+    )
+  )
+    invalid("Tệp ảnh (tối đa 5 MB)");
+  const order =
+    inputData.image_order === undefined
+      ? files.map((_, upload) => ({ upload }))
+      : parseArray(inputData.image_order, "Thứ tự ảnh");
+  if (
+    order.length !== files.length ||
+    new Set(order.map((e) => e?.upload)).size !== files.length ||
+    order.some(
+      (e) =>
+        !e ||
+        e.url !== undefined ||
+        !Number.isInteger(e.upload) ||
+        e.upload < 0 ||
+        e.upload >= files.length,
+    )
+  )
     invalid("Thứ tự ảnh");
-  if (inputData.old_image_urls !== undefined && parseArray(inputData.old_image_urls, "Ảnh cũ").length) invalid("Ảnh cũ của sản phẩm mới");
+  if (
+    inputData.old_image_urls !== undefined &&
+    parseArray(inputData.old_image_urls, "Ảnh cũ").length
+  )
+    invalid("Ảnh cũ của sản phẩm mới");
   const category = await CategoryModel.getCategoryById(category_id);
-  if (!category || category.status === "inactive" || category.status === "archived") invalid("Danh mục sản phẩm");
+  if (
+    !category ||
+    category.status === "inactive" ||
+    category.status === "archived"
+  )
+    invalid("Danh mục sản phẩm");
   // The existing database requires a brand FK. Keep that internal, without a form field.
   let brandId = inputData.brand_id;
   if (brandId) {
-    if (typeof brandId !== "string" || !(await BrandModel.getBrandNameById(brandId))) invalid("Thương hiệu");
+    if (
+      typeof brandId !== "string" ||
+      !(await BrandModel.getBrandNameById(brandId))
+    )
+      invalid("Thương hiệu");
   } else {
     brandId = await BrandModel.ensureDefaultBrand();
   }
   const productId = generateId();
   const now = new Date().toISOString();
   const variantData = normalizedVariants.map((v, index) => ({
-    ...v, variant_id: `SELENE-${productId}-${index + 1}`, product_id: productId,
-    created_at: now, updated_at: now,
+    ...v,
+    variant_id: `SELENE-${productId}-${index + 1}`,
+    product_id: productId,
+    created_at: now,
+    updated_at: now,
   }));
   const uploadedUrls = await ProductModel.uploadMultipleFilesToStorage(files);
   const imageUrls = order.map((entry) => uploadedUrls[entry.upload]);
   let created = false;
   try {
     const product = await ProductModel.createProduct({
-      product_id: productId, category_id, brand_id: brandId, product_name: product_name.trim(),
-      description, ...prices, status, image_urls: JSON.stringify(imageUrls), product_url: null,
-      created_at: now, updated_at: now,
+      product_id: productId,
+      category_id,
+      brand_id: brandId,
+      product_name: product_name.trim(),
+      description,
+      ...prices,
+      status,
+      image_urls: JSON.stringify(imageUrls),
+      product_url: null,
+      created_at: now,
+      updated_at: now,
     });
     created = true;
     const savedVariants = await ProductModel.createVariants(variantData);
@@ -825,7 +914,10 @@ export const updateProductWithVariants = async (
     );
 
     // 3. Kiểm tra thương hiệu hợp lệ
-    const effectiveBrandId = brand_id || existingProduct.brand_id || await BrandModel.ensureDefaultBrand();
+    const effectiveBrandId =
+      brand_id ||
+      existingProduct.brand_id ||
+      (await BrandModel.ensureDefaultBrand());
     const dbBrandName = await BrandModel.getBrandNameById(effectiveBrandId);
     if (!dbBrandName) {
       throw new Error(`Mã thương hiệu (brand_id) '${brand_id}' không tồn tại!`);

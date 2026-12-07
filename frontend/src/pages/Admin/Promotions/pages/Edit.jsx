@@ -4,4 +4,3 @@ import VoucherPage from "../components/VoucherPage";
 export default function EditVoucher() {
   return <VoucherPage />;
 }
-

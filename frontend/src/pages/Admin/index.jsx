@@ -94,17 +94,25 @@ export default function AdminLayout() {
   const [profile, setProfile] = useState(() => {
     const user = isLoggedIn() ? getUser() : null;
     return user
-      ? { ...user, role_id: { admin: 1, staff: 2, customer: 3 }[user.role] ?? user.role_id }
+      ? {
+          ...user,
+          role_id:
+            { admin: 1, staff: 2, customer: 3 }[user.role] ?? user.role_id,
+        }
       : null;
   });
   const canAccessAdmin = [1, 2].includes(Number(profile?.role_id));
-  const ownerOnly = location.pathname === "/admin/phan-quyen" ||
+  const ownerOnly =
+    location.pathname === "/admin/phan-quyen" ||
     location.pathname.startsWith("/admin/phan-quyen/");
-  const accessDenied = !canAccessAdmin || (ownerOnly && Number(profile?.role_id) !== 1);
+  const accessDenied =
+    !canAccessAdmin || (ownerOnly && Number(profile?.role_id) !== 1);
 
   useEffect(() => {
     if (accessDenied) {
-      toast.error("Bạn không có quyền truy cập trang này", { toastId: "admin-access-denied" });
+      toast.error("Bạn không có quyền truy cập trang này", {
+        toastId: "admin-access-denied",
+      });
     }
   }, [accessDenied, location.pathname]);
   const [openMenus, setOpenMenus] = useState(() => ({
@@ -175,9 +183,7 @@ export default function AdminLayout() {
             aria-expanded={!collapsed && isOpen}
             aria-controls={`adm-submenu-${item.key}`}
           >
-            <i
-              className={`bi ${item.icon}`}
-            />
+            <i className={`bi ${item.icon}`} />
             <span className="adm-nav-label-txt">{item.label}</span>
             <i
               className={`bi bi-chevron-down adm-nav-chevron ${
@@ -269,7 +275,6 @@ export default function AdminLayout() {
 
   return (
     <>
-
       <div className={`adm-wrap${collapsed ? " adm-wrap--collapsed" : ""}`}>
         {/* ── SIDEBAR ── */}
         <aside className="adm-sidebar">

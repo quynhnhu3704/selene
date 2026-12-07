@@ -5,7 +5,9 @@ const API_BASE = import.meta.env.DEV ? "/api" : import.meta.env.VITE_API_URL;
 
 function buildGuestContext() {
   try {
-    const rawWishlist = JSON.parse(localStorage.getItem("selene-wishlist") || "[]");
+    const rawWishlist = JSON.parse(
+      localStorage.getItem("selene-wishlist") || "[]",
+    );
     const wishlistItems = Array.isArray(rawWishlist) ? rawWishlist : [];
     const wishlist_ids = wishlistItems
       .map((item) => String(item?.product_id || "").trim())
@@ -20,11 +22,16 @@ function buildGuestContext() {
       .slice(0, 20)
       .map((item) => ({
         keyword: String(item?.keyword || "").trim(),
-        filters: item?.filters && typeof item.filters === "object" ? item.filters : {},
+        filters:
+          item?.filters && typeof item.filters === "object" ? item.filters : {},
       }))
       .filter((item) => item.keyword || Object.keys(item.filters).length > 0);
 
-    if (!wishlist_ids.length && !wishlist_names.length && !recent_searches.length) {
+    if (
+      !wishlist_ids.length &&
+      !wishlist_names.length &&
+      !recent_searches.length
+    ) {
       return null;
     }
     return { wishlist_ids, wishlist_names, recent_searches };
@@ -92,8 +99,16 @@ export const endBotSession = async ({ session_id, user_id, messages = [] }) => {
 /**
  * Gửi tín hiệu kết thúc phiên khi người dùng đóng tab/rời trang bằng sendBeacon.
  */
-export const sendBotEndSessionBeacon = ({ session_id, user_id, messages = [] }) => {
-  if (!session_id || typeof navigator === "undefined" || !navigator.sendBeacon) {
+export const sendBotEndSessionBeacon = ({
+  session_id,
+  user_id,
+  messages = [],
+}) => {
+  if (
+    !session_id ||
+    typeof navigator === "undefined" ||
+    !navigator.sendBeacon
+  ) {
     return false;
   }
   const payload = { session_id: String(session_id) };
@@ -101,6 +116,8 @@ export const sendBotEndSessionBeacon = ({ session_id, user_id, messages = [] }) 
   if (Array.isArray(messages) && messages.length > 0) {
     payload.messages = messages;
   }
-  const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(payload)], {
+    type: "application/json",
+  });
   return navigator.sendBeacon(`${API_BASE}/chatbot/end-session`, blob);
 };

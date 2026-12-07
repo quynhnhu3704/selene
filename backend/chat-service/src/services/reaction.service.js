@@ -18,9 +18,14 @@ export const ReactionService = {
    */
   reactToMessage: async (user, messageId, reaction) => {
     // 1. Xác thực người dùng
-    const accountId = String(user?.accountId || user?.account_id || user?.id || "");
+    const accountId = String(
+      user?.accountId || user?.account_id || user?.id || "",
+    );
     if (!accountId) {
-      throw { status: 401, message: "Không xác định được thông tin người dùng!" };
+      throw {
+        status: 401,
+        message: "Không xác định được thông tin người dùng!",
+      };
     }
 
     // 2. Kiểm tra messageId
@@ -30,7 +35,10 @@ export const ReactionService = {
 
     // 3. Kiểm tra tính hợp lệ của biểu cảm
     if (typeof reaction !== "string" || !reaction.trim()) {
-      throw { status: 400, message: "Biểu cảm (reaction) không được để trống!" };
+      throw {
+        status: 400,
+        message: "Biểu cảm (reaction) không được để trống!",
+      };
     }
     const cleanReaction = reaction.trim();
     if (cleanReaction.length > 50) {
@@ -40,14 +48,23 @@ export const ReactionService = {
     // 4. Tìm tin nhắn cần thả reaction
     const message = await MessageModel.findById(messageId);
     if (!message) {
-      throw { status: 404, message: "Không tìm thấy tin nhắn để thả biểu cảm!" };
+      throw {
+        status: 404,
+        message: "Không tìm thấy tin nhắn để thả biểu cảm!",
+      };
     }
 
     // 5. Kiểm tra quyền truy cập vào cuộc hội thoại của tin nhắn
-    const conversation = await ConversationService.getAccessible(user, message.conversation_id);
+    const conversation = await ConversationService.getAccessible(
+      user,
+      message.conversation_id,
+    );
 
     // 6. Kiểm tra reaction của tài khoản hiện tại trên tin nhắn này
-    const existing = await ReactionModel.findByMessageAndAccount(message.message_id, accountId);
+    const existing = await ReactionModel.findByMessageAndAccount(
+      message.message_id,
+      accountId,
+    );
 
     let action = "added";
     let currentReaction = cleanReaction;
@@ -82,7 +99,9 @@ export const ReactionService = {
     }
 
     // 7. Lấy toàn bộ danh sách reactions mới nhất của tin nhắn (từ tất cả các tài khoản)
-    const updatedReactions = await ReactionModel.findByMessageId(message.message_id);
+    const updatedReactions = await ReactionModel.findByMessageId(
+      message.message_id,
+    );
     const summary = ReactionModel.buildSummary(updatedReactions);
 
     return {
@@ -102,9 +121,14 @@ export const ReactionService = {
    * Hủy biểu cảm của tài khoản trên tin nhắn
    */
   removeReaction: async (user, messageId) => {
-    const accountId = String(user?.accountId || user?.account_id || user?.id || "");
+    const accountId = String(
+      user?.accountId || user?.account_id || user?.id || "",
+    );
     if (!accountId) {
-      throw { status: 401, message: "Không xác định được thông tin người dùng!" };
+      throw {
+        status: 401,
+        message: "Không xác định được thông tin người dùng!",
+      };
     }
 
     if (!messageId) {
@@ -116,11 +140,19 @@ export const ReactionService = {
       throw { status: 404, message: "Không tìm thấy tin nhắn!" };
     }
 
-    const conversation = await ConversationService.getAccessible(user, message.conversation_id);
+    const conversation = await ConversationService.getAccessible(
+      user,
+      message.conversation_id,
+    );
 
-    await ReactionModel.deleteByMessageAndAccount(message.message_id, accountId);
+    await ReactionModel.deleteByMessageAndAccount(
+      message.message_id,
+      accountId,
+    );
 
-    const updatedReactions = await ReactionModel.findByMessageId(message.message_id);
+    const updatedReactions = await ReactionModel.findByMessageId(
+      message.message_id,
+    );
     const summary = ReactionModel.buildSummary(updatedReactions);
 
     return {
@@ -149,13 +181,19 @@ export const ReactionService = {
       throw { status: 404, message: "Không tìm thấy tin nhắn!" };
     }
 
-    const conversation = await ConversationService.getAccessible(user, message.conversation_id);
-    const rawReactions = await ReactionModel.findByMessageId(message.message_id);
+    const conversation = await ConversationService.getAccessible(
+      user,
+      message.conversation_id,
+    );
+    const rawReactions = await ReactionModel.findByMessageId(
+      message.message_id,
+    );
 
     // Bổ sung thông tin tên / avatar người thả biểu cảm theo đúng các trường yêu cầu
     const enhancedReactions = await Promise.all(
       rawReactions.map(async (r) => {
-        const isCustomer = String(r.account_id) === String(conversation.customer_id);
+        const isCustomer =
+          String(r.account_id) === String(conversation.customer_id);
         const fallbackName = isCustomer
           ? conversation.customer_name || "Khách hàng"
           : "Người dùng";
@@ -163,7 +201,10 @@ export const ReactionService = {
         let reactorAvatar = null;
 
         try {
-          const profile = await CustomerModel.findByAccountId(r.account_id, fallbackName);
+          const profile = await CustomerModel.findByAccountId(
+            r.account_id,
+            fallbackName,
+          );
           if (profile?.full_name) reactorName = profile.full_name;
           if (profile?.avatar_url) reactorAvatar = profile.avatar_url;
         } catch {}
@@ -175,7 +216,7 @@ export const ReactionService = {
           user_avatar: reactorAvatar,
           is_customer: isCustomer,
         };
-      })
+      }),
     );
 
     const summary = ReactionModel.buildSummary(rawReactions);

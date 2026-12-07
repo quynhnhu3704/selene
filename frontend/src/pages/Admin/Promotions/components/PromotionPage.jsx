@@ -1,13 +1,21 @@
 import { ACTIVITY_STATUSES, getActivityStatus } from "../activityStatus";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../../utils/connectionError";
 import EmptyState from "../../../../components/common/EmptyState";
 import AdminSelect from "../../components/AdminSelect";
 import { DateInput } from "../../../../components/common/DatePicker";
 import AdminSaveButton from "../../components/AdminSaveButton";
 // frontend/src/pages/Admin/Promotions/components/PromotionPage.jsx
 import { useEffect, useState, useMemo, useRef } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { toast } from "react-toastify";
 import Loading from "../../../../components/common/Loading";
@@ -18,11 +26,7 @@ import {
   updateAdminPromotion,
 } from "../../../../services/promotion.service";
 import { getProducts } from "../../../../services/product.service";
-import {
-  PRODUCT_PROMOTION_STATUSES,
-  fmtVND,
-  formatDate,
-} from "../mockData";
+import { PRODUCT_PROMOTION_STATUSES, fmtVND, formatDate } from "../mockData";
 
 const formatDateForInput = (dateVal) => {
   if (!dateVal) return "";
@@ -190,7 +194,10 @@ export default function PromotionPage({ create = false }) {
 
       if (promoData) {
         const realId =
-          promoData.promotion_id || promoData.id || promoData.code || promotionId;
+          promoData.promotion_id ||
+          promoData.id ||
+          promoData.code ||
+          promotionId;
         setActualPromoId(realId);
 
         const items = Array.isArray(promoData.promotion_items)
@@ -440,7 +447,10 @@ export default function PromotionPage({ create = false }) {
       navigate(back);
     } catch (err) {
       toast.error(
-        getAdminErrorMessage(err, "Đã xảy ra lỗi khi lưu chương trình khuyến mãi!"),
+        getAdminErrorMessage(
+          err,
+          "Đã xảy ra lỗi khi lưu chương trình khuyến mãi!",
+        ),
       );
     } finally {
       setSaving(false);
@@ -461,8 +471,12 @@ export default function PromotionPage({ create = false }) {
 
   // Auto-generate condition description sentence
   const conditionDescription = useMemo(() => {
-    const { discount_type, discount_value, max_discount_amount, min_order_value } =
-      form;
+    const {
+      discount_type,
+      discount_value,
+      max_discount_amount,
+      min_order_value,
+    } = form;
 
     const hasDiscount = discount_value !== "" && Number(discount_value) > 0;
     const hasMinOrder = min_order_value !== "" && Number(min_order_value) > 0;
@@ -519,7 +533,6 @@ export default function PromotionPage({ create = false }) {
         <title>{`${title} | Selene`}</title>
       </Helmet>
 
-
       {/* ── PAGE HEADER ── */}
       <div className="adm-form-head adm-page-head">
         <div className="adm-page-title">{title}</div>
@@ -530,7 +543,11 @@ export default function PromotionPage({ create = false }) {
           >
             <i className="bi bi-arrow-left me-1" /> Quay lại
           </Link>
-          <AdminSaveButton onClick={handleSubmit} disabled={loading || Boolean(error)} saving={saving}>
+          <AdminSaveButton
+            onClick={handleSubmit}
+            disabled={loading || Boolean(error)}
+            saving={saving}
+          >
             {create ? "Thêm khuyến mãi" : "Lưu thay đổi"}
           </AdminSaveButton>
         </div>
@@ -544,7 +561,10 @@ export default function PromotionPage({ create = false }) {
           <Loading text="Đang tải khuyến mãi..." />
         </div>
       ) : error && connectionError ? (
-        <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
+        <ConnectionErrorState
+          message={error}
+          onRetry={() => setRevision((value) => value + 1)}
+        />
       ) : error ? (
         <div className="bg-white rounded-3 p-4 border text-center py-5">
           <div className="text-danger fs-1 mb-2">
@@ -596,11 +616,14 @@ export default function PromotionPage({ create = false }) {
                       disabled={saving}
                     >
                       {ACTIVITY_STATUSES.map(({ key, label }) => (
-                        <option key={key} value={key}>{label}</option>
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
                       ))}
                     </AdminSelect>
                     <div className="adm-sub text-danger mt-2">
-                      (*) Thời gian và lượt sử dụng quyết định tình trạng áp dụng.
+                      (*) Thời gian và lượt sử dụng quyết định tình trạng áp
+                      dụng.
                     </div>
                   </div>
 
@@ -641,9 +664,7 @@ export default function PromotionPage({ create = false }) {
               {/* KHỐI 2: CHIẾT KHẤU & ĐIỀU KIỆN */}
               <div className="edit-section">
                 <div className="edit-section-title">
-                  <span>
-                    Mức giảm & Điều kiện áp dụng
-                  </span>
+                  <span>Mức giảm & Điều kiện áp dụng</span>
                 </div>
 
                 <div className="row g-3 gx-4">
@@ -658,7 +679,9 @@ export default function PromotionPage({ create = false }) {
                       disabled={saving}
                     >
                       <option value="percentage">Phần trăm (%)</option>
-                      <option value="fixed_amount">Số tiền cố định (VNĐ)</option>
+                      <option value="fixed_amount">
+                        Số tiền cố định (VNĐ)
+                      </option>
                     </AdminSelect>
                   </div>
 
@@ -695,15 +718,16 @@ export default function PromotionPage({ create = false }) {
                               : formatNumberVND(form.discount_value)
                           }
                           onChange={(e) =>
-                            handleCurrencyChange("discount_value", e.target.value)
+                            handleCurrencyChange(
+                              "discount_value",
+                              e.target.value,
+                            )
                           }
                           required
                           disabled={saving}
                         />
                       )}
-                      <span
-                        className="input-group-text text-muted"
-                      >
+                      <span className="input-group-text text-muted">
                         {form.discount_type === "percentage" ? "%" : "đ"}
                       </span>
                     </div>
@@ -735,17 +759,14 @@ export default function PromotionPage({ create = false }) {
                           )
                         }
                       />
-                      <span
-                        className="input-group-text text-muted"
-                      >
-                        đ
-                      </span>
+                      <span className="input-group-text text-muted">đ</span>
                     </div>
                   </div>
 
                   <div className="col-12 col-md-6">
                     <label className="form-label">
-                      Đơn hàng tối thiểu (VNĐ) <span className="text-danger">*</span>
+                      Đơn hàng tối thiểu (VNĐ){" "}
+                      <span className="text-danger">*</span>
                     </label>
                     <div className="input-group">
                       <input
@@ -758,16 +779,15 @@ export default function PromotionPage({ create = false }) {
                             : formatNumberVND(form.min_order_value)
                         }
                         onChange={(e) =>
-                          handleCurrencyChange("min_order_value", e.target.value)
+                          handleCurrencyChange(
+                            "min_order_value",
+                            e.target.value,
+                          )
                         }
                         required
                         disabled={saving}
                       />
-                      <span
-                        className="input-group-text text-muted"
-                      >
-                        đ
-                      </span>
+                      <span className="input-group-text text-muted">đ</span>
                     </div>
                   </div>
 
@@ -827,9 +847,7 @@ export default function PromotionPage({ create = false }) {
               {/* KHỐI 3: THỜI GIAN & LƯỢT DÙNG */}
               <div className="edit-section">
                 <div className="edit-section-title">
-                  <span>
-                    Thời gian hiệu lực & Lượt phát hành
-                  </span>
+                  <span>Thời gian hiệu lực & Lượt phát hành</span>
                 </div>
 
                 <div className="row g-3 gx-4">
@@ -841,7 +859,9 @@ export default function PromotionPage({ create = false }) {
                       className="form-control"
                       value={form.start_date}
                       placeholderText="Chọn ngày bắt đầu"
-                      onChange={(e) => handleChange("start_date", e.target.value)}
+                      onChange={(e) =>
+                        handleChange("start_date", e.target.value)
+                      }
                       required
                       disabled={saving}
                     />
@@ -863,7 +883,8 @@ export default function PromotionPage({ create = false }) {
 
                   <div className="col-12 col-md-6">
                     <label className="form-label">
-                      Tổng số lượng phát hành <span className="text-danger">*</span>
+                      Tổng số lượng phát hành{" "}
+                      <span className="text-danger">*</span>
                     </label>
                     <input
                       type="number"
@@ -906,11 +927,12 @@ export default function PromotionPage({ create = false }) {
                   <div className="d-flex align-items-center gap-2">
                     <span>Sản phẩm áp dụng</span>
                   </div>
-                  {form.scope_type === "specific" && selectedProducts.length > 0 && (
-                    <span className="adm-status adm-status-wide rounded-pill bg-secondary-subtle text-secondary">
-                      Đã chọn {selectedProducts.length} sản phẩm
-                    </span>
-                  )}
+                  {form.scope_type === "specific" &&
+                    selectedProducts.length > 0 && (
+                      <span className="adm-status adm-status-wide rounded-pill bg-secondary-subtle text-secondary">
+                        Đã chọn {selectedProducts.length} sản phẩm
+                      </span>
+                    )}
                 </div>
 
                 {/* Chọn phạm vi */}
@@ -958,10 +980,14 @@ export default function PromotionPage({ create = false }) {
                       className="position-relative mb-3"
                       ref={productSearchRef}
                       onKeyDown={(event) => {
-                        if (event.key === "Escape") setIsProductSearchOpen(false);
+                        if (event.key === "Escape")
+                          setIsProductSearchOpen(false);
                       }}
                     >
-                      <div className="adm-toolbar-search" style={{ maxWidth: "none", width: "100%" }}>
+                      <div
+                        className="adm-toolbar-search"
+                        style={{ maxWidth: "none", width: "100%" }}
+                      >
                         <i className="bi bi-search" />
                         <input
                           type="text"
@@ -977,63 +1003,93 @@ export default function PromotionPage({ create = false }) {
                           }}
                         />
                         {isSearching && (
-                          <span className="position-absolute top-50 end-0 translate-middle-y me-3" role="status" aria-label="Đang tìm sản phẩm">
+                          <span
+                            className="position-absolute top-50 end-0 translate-middle-y me-3"
+                            role="status"
+                            aria-label="Đang tìm sản phẩm"
+                          >
                             <span className="spinner-border spinner-border-sm text-dark" />
                           </span>
                         )}
                       </div>
 
-                      {isProductSearchOpen && searchConnectionError && <ConnectionErrorState message="Không thể tải danh sách sản phẩm!" onRetry={() => setSearchRevision((value) => value + 1)} />}
-                      {/* Dropdown kết quả tìm kiếm */}
-                      {isProductSearchOpen && productSearchQuery.trim() && searchResults.length > 0 && (
-                        <div className="promo-prod-search-dropdown">
-                          {searchResults.map((prod) => {
-                            const isAdded = selectedProducts.some(
-                              (p) => p.product_id === prod.product_id,
-                            );
-                            const imgUrl = getFirstImageUrl(prod);
-                            const originalPrice = Number(prod.original_price ?? prod.price ?? 0);
-                            const currentPrice = Number(prod.discount_price ?? prod.price ?? originalPrice);
-
-                            return (
-                              <div
-                                key={prod.product_id}
-                                className="promo-prod-item"
-                              >
-                                <ProductImage
-                                  src={imgUrl}
-                                  alt=""
-                                  className="promo-prod-image"
-                                />
-                                <div className="promo-prod-info">
-                                  <div className="promo-prod-category">
-                                    {prod.category_name || "Chưa phân loại"}
-                                  </div>
-                                  <div className="promo-prod-name">{prod.product_name}</div>
-                                  <div className="promo-prod-prices">
-                                    <span className="promo-prod-price">{fmtVND(currentPrice)}</span>
-                                    {originalPrice > currentPrice && (
-                                      <del className="promo-prod-original">{fmtVND(originalPrice)}</del>
-                                    )}
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  className={`promo-prod-add${isAdded ? " is-added" : ""}`}
-                                  aria-label={`${isAdded ? "Đã thêm" : "Thêm"} ${prod.product_name}`}
-                                  title={isAdded ? "Đã thêm" : "Thêm sản phẩm"}
-                                  aria-disabled={isAdded}
-                                  onClick={() => {
-                                    if (!isAdded) handleAddProduct(prod);
-                                  }}
-                                >
-                                  <i className={`bi ${isAdded ? "bi-check-lg" : "bi-plus-lg"}`} aria-hidden="true" />
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
+                      {isProductSearchOpen && searchConnectionError && (
+                        <ConnectionErrorState
+                          message="Không thể tải danh sách sản phẩm!"
+                          onRetry={() =>
+                            setSearchRevision((value) => value + 1)
+                          }
+                        />
                       )}
+                      {/* Dropdown kết quả tìm kiếm */}
+                      {isProductSearchOpen &&
+                        productSearchQuery.trim() &&
+                        searchResults.length > 0 && (
+                          <div className="promo-prod-search-dropdown">
+                            {searchResults.map((prod) => {
+                              const isAdded = selectedProducts.some(
+                                (p) => p.product_id === prod.product_id,
+                              );
+                              const imgUrl = getFirstImageUrl(prod);
+                              const originalPrice = Number(
+                                prod.original_price ?? prod.price ?? 0,
+                              );
+                              const currentPrice = Number(
+                                prod.discount_price ??
+                                  prod.price ??
+                                  originalPrice,
+                              );
+
+                              return (
+                                <div
+                                  key={prod.product_id}
+                                  className="promo-prod-item"
+                                >
+                                  <ProductImage
+                                    src={imgUrl}
+                                    alt=""
+                                    className="promo-prod-image"
+                                  />
+                                  <div className="promo-prod-info">
+                                    <div className="promo-prod-category">
+                                      {prod.category_name || "Chưa phân loại"}
+                                    </div>
+                                    <div className="promo-prod-name">
+                                      {prod.product_name}
+                                    </div>
+                                    <div className="promo-prod-prices">
+                                      <span className="promo-prod-price">
+                                        {fmtVND(currentPrice)}
+                                      </span>
+                                      {originalPrice > currentPrice && (
+                                        <del className="promo-prod-original">
+                                          {fmtVND(originalPrice)}
+                                        </del>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className={`promo-prod-add${isAdded ? " is-added" : ""}`}
+                                    aria-label={`${isAdded ? "Đã thêm" : "Thêm"} ${prod.product_name}`}
+                                    title={
+                                      isAdded ? "Đã thêm" : "Thêm sản phẩm"
+                                    }
+                                    aria-disabled={isAdded}
+                                    onClick={() => {
+                                      if (!isAdded) handleAddProduct(prod);
+                                    }}
+                                  >
+                                    <i
+                                      className={`bi ${isAdded ? "bi-check-lg" : "bi-plus-lg"}`}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                     </div>
 
                     {/* Danh sách sản phẩm đã chọn */}
@@ -1045,7 +1101,8 @@ export default function PromotionPage({ create = false }) {
                       <div>
                         <div className="d-flex justify-content-between align-items-center mb-2">
                           <span className="small text-muted">
-                            Danh sách {selectedProducts.length} sản phẩm áp dụng:
+                            Danh sách {selectedProducts.length} sản phẩm áp
+                            dụng:
                           </span>
                         </div>
 
@@ -1056,20 +1113,40 @@ export default function PromotionPage({ create = false }) {
                           <table className="table adm-table adm-product-selection-table mb-0">
                             <thead>
                               <tr>
-                                <th style={{ width: "6%" }} className="text-center" />
+                                <th
+                                  style={{ width: "6%" }}
+                                  className="text-center"
+                                />
                                 <th style={{ width: "44%" }}>Sản phẩm</th>
-                                <th style={{ width: "22%" }} className="text-end">Giá gốc</th>
-                                <th style={{ width: "20%" }} className="text-end">Giá sau giảm</th>
-                                <th style={{ width: "8%" }} className="text-center" />
+                                <th
+                                  style={{ width: "22%" }}
+                                  className="text-end"
+                                >
+                                  Giá gốc
+                                </th>
+                                <th
+                                  style={{ width: "20%" }}
+                                  className="text-end"
+                                >
+                                  Giá sau giảm
+                                </th>
+                                <th
+                                  style={{ width: "8%" }}
+                                  className="text-center"
+                                />
                               </tr>
                             </thead>
                             <tbody>
                               {selectedProducts.map((p, idx) => {
-                                const origPrice = p.price || p.original_price || 0;
-                                const discounted = calculateDiscountedPrice(origPrice);
+                                const origPrice =
+                                  p.price || p.original_price || 0;
+                                const discounted =
+                                  calculateDiscountedPrice(origPrice);
                                 return (
                                   <tr key={p.product_id || idx}>
-                                    <td className="text-center text-muted">{idx + 1}</td>
+                                    <td className="text-center text-muted">
+                                      {idx + 1}
+                                    </td>
                                     <td>
                                       <div className="d-flex align-items-center gap-2">
                                         <ProductImage
@@ -1083,7 +1160,15 @@ export default function PromotionPage({ create = false }) {
                                       </div>
                                     </td>
                                     <td className="text-end text-nowrap">
-                                      <span className="text-muted fw-medium" style={{ textDecoration: discounted < origPrice ? "line-through" : "none" }}>
+                                      <span
+                                        className="text-muted fw-medium"
+                                        style={{
+                                          textDecoration:
+                                            discounted < origPrice
+                                              ? "line-through"
+                                              : "none",
+                                        }}
+                                      >
                                         {fmtVND(origPrice)}
                                       </span>
                                     </td>
@@ -1097,7 +1182,9 @@ export default function PromotionPage({ create = false }) {
                                         type="button"
                                         className="adm-action-btn lock"
                                         title="Xóa khỏi chương trình"
-                                        onClick={() => handleRemoveProduct(p.product_id)}
+                                        onClick={() =>
+                                          handleRemoveProduct(p.product_id)
+                                        }
                                       >
                                         <i className="bi bi-trash" />
                                       </button>
@@ -1116,9 +1203,7 @@ export default function PromotionPage({ create = false }) {
             </div>
 
             {/* ══════ CỘT PHẢI: XEM TRƯỚC KHUYẾN MÃI (STICKY) ══════ */}
-            <div
-              className="col-12 col-xl-4 adm-preview-column"
-            >
+            <div className="col-12 col-xl-4 adm-preview-column">
               {/* PREVIEW CARD */}
               <div className="edit-section">
                 <div className="edit-section-title justify-content-between flex-wrap">
@@ -1131,9 +1216,7 @@ export default function PromotionPage({ create = false }) {
                 </div>
 
                 {/* VOUCHER CARD SIMULATION */}
-                <div
-                  className="adm-promotion-preview"
-                >
+                <div className="adm-promotion-preview">
                   <div className="d-flex justify-content-between align-items-start gap-2">
                     <div style={{ minWidth: 0 }}>
                       <div
@@ -1142,18 +1225,14 @@ export default function PromotionPage({ create = false }) {
                       >
                         {form.name || "Tên chương trình khuyến mãi..."}
                       </div>
-                      <div
-                        className="adm-promotion-preview-value fw-bold my-1"
-                      >
+                      <div className="adm-promotion-preview-value fw-bold my-1">
                         {previewBadge}
                       </div>
                     </div>
                     <i className="bi bi-ticket-perforated fs-2 text-secondary opacity-75 flex-shrink-0" />
                   </div>
 
-                  <div
-                    className="small text-muted mt-2"
-                  >
+                  <div className="small text-muted mt-2">
                     {form.description || conditionDescription ? (
                       <div className="fw-semibold text-dark mb-1">
                         <i className="bi bi-info-circle text-secondary me-1" />
@@ -1189,18 +1268,14 @@ export default function PromotionPage({ create = false }) {
                       </div>
                     )}
                     {Number(form.total_quantity) > 0 && (
-                      <div
-                        className="text-muted mt-1"
-                      >
+                      <div className="text-muted mt-1">
                         Tổng phát hành: {form.total_quantity} mã
                       </div>
                     )}
                   </div>
 
                   <div className="d-flex justify-content-between align-items-center gap-2 mt-3 pt-2 border-top">
-                    <span
-                      className="adm-name text-uppercase px-2 py-1 bg-white border rounded"
-                    >
+                    <span className="adm-name text-uppercase px-2 py-1 bg-white border rounded">
                       {form.code || "PROMOTIONCODE"}
                     </span>
                     <span

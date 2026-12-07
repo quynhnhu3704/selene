@@ -52,7 +52,11 @@ const notifyOrderConfirmation = async (order, items) => {
   }
 };
 
-const notifyOrderCancellation = async (order, items, cancelledBy = "customer") => {
+const notifyOrderCancellation = async (
+  order,
+  items,
+  cancelledBy = "customer",
+) => {
   if (!order?.account_id) return;
 
   try {
@@ -600,19 +604,22 @@ export const getAllOrdersForAdmin = async (query = {}, exportAll = false) => {
     const customers = new Map();
     if (!exportAll) {
       await Promise.all(
-        [...new Set(pageOrders.map((order) => order.account_id).filter(Boolean))]
-          .map(async (accountId) => {
-            const profile = await requestProductDetails(
-              { account_id: accountId },
-              "rpc_customer_profile_queue",
-            );
-            if (profile?.account_id === accountId) {
-              customers.set(accountId, {
-                avatar_url: profile.avatar_url || null,
-                email: profile.email || null,
-              });
-            }
-          }),
+        [
+          ...new Set(
+            pageOrders.map((order) => order.account_id).filter(Boolean),
+          ),
+        ].map(async (accountId) => {
+          const profile = await requestProductDetails(
+            { account_id: accountId },
+            "rpc_customer_profile_queue",
+          );
+          if (profile?.account_id === accountId) {
+            customers.set(accountId, {
+              avatar_url: profile.avatar_url || null,
+              email: profile.email || null,
+            });
+          }
+        }),
       );
     }
     return {
@@ -968,36 +975,59 @@ export const cancelOrder = async (accountId, orderId) => {
     const order = await OrderModel.findByIdAndAccountId(orderId, accountId);
 
     if (!order) {
-      throw Object.assign(new Error("Không tìm thấy đơn hàng!"), { status: 404 });
+      throw Object.assign(new Error("Không tìm thấy đơn hàng!"), {
+        status: 404,
+      });
     }
 
     const paymentMethod = String(order.payment_method || "").toLowerCase();
 
     if (paymentMethod === "bank" || paymentMethod === "sepay") {
-      throw Object.assign(new Error(
-        "Đơn hàng thanh toán qua Ngân hàng hoặc SePay không được phép hủy!",
-      ), { status: 400 });
+      throw Object.assign(
+        new Error(
+          "Đơn hàng thanh toán qua Ngân hàng hoặc SePay không được phép hủy!",
+        ),
+        { status: 400 },
+      );
     }
 
     if (paymentMethod !== "cod") {
-      throw Object.assign(new Error("Phương thức thanh toán này không hỗ trợ hủy đơn hàng!"), { status: 400 });
+      throw Object.assign(
+        new Error("Phương thức thanh toán này không hỗ trợ hủy đơn hàng!"),
+        { status: 400 },
+      );
     }
 
     const status = String(order.status || "").toLowerCase();
 
     if (status !== "pending") {
-      throw Object.assign(new Error(
-        "Đơn hàng chỉ có thể hủy khi ở trạng thái Chờ xác nhận (pending)!",
-      ), { status: 409 });
+      throw Object.assign(
+        new Error(
+          "Đơn hàng chỉ có thể hủy khi ở trạng thái Chờ xác nhận (pending)!",
+        ),
+        { status: 409 },
+      );
     }
 
-    const updatedOrder = await OrderModel.cancelOrder(orderId, accountId, order.updated_at);
+    const updatedOrder = await OrderModel.cancelOrder(
+      orderId,
+      accountId,
+      order.updated_at,
+    );
     if (!updatedOrder) {
       const latest = await OrderModel.findByIdAndAccountId(orderId, accountId);
-      if (!latest) throw Object.assign(new Error("Không tìm thấy đơn hàng!"), { status: 404 });
-      throw Object.assign(new Error(latest.status !== "pending"
-        ? "Đơn hàng chỉ có thể hủy khi ở trạng thái Chờ xác nhận (pending)!"
-        : "Đơn hàng đã thay đổi. Vui lòng tải lại trước khi hủy!"), { status: 409 });
+      if (!latest)
+        throw Object.assign(new Error("Không tìm thấy đơn hàng!"), {
+          status: 404,
+        });
+      throw Object.assign(
+        new Error(
+          latest.status !== "pending"
+            ? "Đơn hàng chỉ có thể hủy khi ở trạng thái Chờ xác nhận (pending)!"
+            : "Đơn hàng đã thay đổi. Vui lòng tải lại trước khi hủy!",
+        ),
+        { status: 409 },
+      );
     }
 
     // Trả lại tồn kho cho các sản phẩm trong đơn hàng
@@ -1010,7 +1040,11 @@ export const cancelOrder = async (accountId, orderId) => {
       try {
         await restoreStock(restoreItems);
       } catch (stockErr) {
-        console.error("Lỗi khi gửi sự kiện hoàn tồn kho:", { orderId, items: restoreItems, message: stockErr.message });
+        console.error("Lỗi khi gửi sự kiện hoàn tồn kho:", {
+          orderId,
+          items: restoreItems,
+          message: stockErr.message,
+        });
       }
     }
 
@@ -1020,7 +1054,10 @@ export const cancelOrder = async (accountId, orderId) => {
   } catch (error) {
     console.error("Lỗi tại cancelOrder Service:", error.message);
     if ([400, 404, 409].includes(error.status)) throw error;
-    throw Object.assign(new Error("Không thể hủy đơn hàng. Vui lòng thử lại."), { status: 500 });
+    throw Object.assign(
+      new Error("Không thể hủy đơn hàng. Vui lòng thử lại."),
+      { status: 500 },
+    );
   }
 };
 

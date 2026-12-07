@@ -1,5 +1,8 @@
 import ConnectionErrorState from "./ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../utils/connectionError";
 import AdminSaveButton from "./AdminSaveButton";
 // frontend/src/pages/Admin/components/ProfilePage.jsx
 import { useEffect, useState } from "react";
@@ -146,7 +149,14 @@ export default function ProfilePage({
         <Helmet>
           <title>{`${title} | Selene`}</title>
         </Helmet>
-        {connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : <div className="alert alert-danger">{error}</div>}
+        {connectionError ? (
+          <ConnectionErrorState
+            message={error}
+            onRetry={() => setRevision((value) => value + 1)}
+          />
+        ) : (
+          <div className="alert alert-danger">{error}</div>
+        )}
         <Link to={back}>Quay lại danh sách</Link>
       </>
     );
@@ -163,7 +173,11 @@ export default function ProfilePage({
             Quay lại
           </Link>
           {!readOnly && (
-            <AdminSaveButton type="submit" form="admin-profile-form" saving={saving}>
+            <AdminSaveButton
+              type="submit"
+              form="admin-profile-form"
+              saving={saving}
+            >
               {create ? "Thêm mới" : "Lưu thay đổi"}
             </AdminSaveButton>
           )}

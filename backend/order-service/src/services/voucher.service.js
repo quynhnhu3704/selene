@@ -6,35 +6,64 @@ const generateId = () => {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 };
 
-const voucherError = (message, status = 400) => Object.assign(new Error(message), { status });
+const voucherError = (message, status = 400) =>
+  Object.assign(new Error(message), { status });
 const normalizeVoucher = (input, existing = {}) => {
   const merged = { ...existing, ...input };
   const data = {};
   for (const field of ["code", "name"]) {
-    if (typeof merged[field] !== "string" || !merged[field].trim()) throw voucherError(`${field} không được để trống!`);
+    if (typeof merged[field] !== "string" || !merged[field].trim())
+      throw voucherError(`${field} không được để trống!`);
     data[field] = merged[field].trim();
   }
   data.code = data.code.toUpperCase().replace(/\s+/g, "");
   data.description = merged.description ?? null;
-  if (data.description !== null && typeof data.description !== "string") throw voucherError("Mô tả không hợp lệ!");
+  if (data.description !== null && typeof data.description !== "string")
+    throw voucherError("Mô tả không hợp lệ!");
   data.discount_type = merged.discount_type;
-  if (!["percentage", "fixed_amount", "free_shipping"].includes(data.discount_type)) throw voucherError("Loại giảm giá không hợp lệ!");
-  for (const field of ["discount_value", "min_order_value", "max_discount_amount", "total_quantity", "per_user_limit"]) {
+  if (
+    !["percentage", "fixed_amount", "free_shipping"].includes(
+      data.discount_type,
+    )
+  )
+    throw voucherError("Loại giảm giá không hợp lệ!");
+  for (const field of [
+    "discount_value",
+    "min_order_value",
+    "max_discount_amount",
+    "total_quantity",
+    "per_user_limit",
+  ]) {
     const raw = merged[field] ?? (field === "per_user_limit" ? 1 : 0);
     const value = Number(raw);
-    if (!["string", "number"].includes(typeof raw) || raw === "" || !Number.isFinite(value) || value < 0) throw voucherError(`${field} không hợp lệ!`);
-    if (["total_quantity", "per_user_limit"].includes(field) && !Number.isSafeInteger(value)) throw voucherError(`${field} phải là số nguyên!`);
+    if (
+      !["string", "number"].includes(typeof raw) ||
+      raw === "" ||
+      !Number.isFinite(value) ||
+      value < 0
+    )
+      throw voucherError(`${field} không hợp lệ!`);
+    if (
+      ["total_quantity", "per_user_limit"].includes(field) &&
+      !Number.isSafeInteger(value)
+    )
+      throw voucherError(`${field} phải là số nguyên!`);
     data[field] = value;
   }
-  if (data.discount_type !== "free_shipping" && data.discount_value <= 0) throw voucherError("Giá trị giảm giá phải lớn hơn 0!");
-  if (data.discount_type === "percentage" && data.discount_value > 100) throw voucherError("Giảm giá không được vượt quá 100%!");
+  if (data.discount_type !== "free_shipping" && data.discount_value <= 0)
+    throw voucherError("Giá trị giảm giá phải lớn hơn 0!");
+  if (data.discount_type === "percentage" && data.discount_value > 100)
+    throw voucherError("Giảm giá không được vượt quá 100%!");
   for (const field of ["start_date", "end_date"]) {
-    if (!merged[field] || !Number.isFinite(new Date(merged[field]).getTime())) throw voucherError("Ngày áp dụng không hợp lệ!");
+    if (!merged[field] || !Number.isFinite(new Date(merged[field]).getTime()))
+      throw voucherError("Ngày áp dụng không hợp lệ!");
     data[field] = new Date(merged[field]).toISOString();
   }
-  if (data.end_date <= data.start_date) throw voucherError("Ngày kết thúc phải sau ngày bắt đầu!");
+  if (data.end_date <= data.start_date)
+    throw voucherError("Ngày kết thúc phải sau ngày bắt đầu!");
   data.status = merged.status ?? "active";
-  if (!["active", "inactive", "expired", "out_of_stock"].includes(data.status)) throw voucherError("Trạng thái voucher không hợp lệ!");
+  if (!["active", "inactive", "expired", "out_of_stock"].includes(data.status))
+    throw voucherError("Trạng thái voucher không hợp lệ!");
   return data;
 };
 
@@ -188,7 +217,8 @@ export const VoucherService = {
     if (!voucher) throw voucherError("Không tìm thấy voucher", 404);
     const normalized = normalizeVoucher(updateData, voucher);
     const duplicate = await VoucherModel.findByCode(normalized.code);
-    if (duplicate && duplicate.voucher_id !== voucher.voucher_id) throw voucherError("Mã voucher đã tồn tại!", 409);
+    if (duplicate && duplicate.voucher_id !== voucher.voucher_id)
+      throw voucherError("Mã voucher đã tồn tại!", 409);
     return await VoucherModel.update(id, normalized);
   },
 

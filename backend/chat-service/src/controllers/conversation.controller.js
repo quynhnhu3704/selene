@@ -33,29 +33,42 @@ export const getConversationDetails = async (req, res, next) => {
     const { before, limit } = req.query;
     const user = req.user;
 
-    const result = await ConversationService.getConversationDetails(user, conversationId, {
-      before,
-      limit: limit ? Number(limit) : 10,
-    });
+    const result = await ConversationService.getConversationDetails(
+      user,
+      conversationId,
+      {
+        before,
+        limit: limit ? Number(limit) : 10,
+      },
+    );
 
     return res.status(200).json({
       success: true,
       message: "Lấy thông tin cuộc trò chuyện và tin nhắn thành công!",
       data: {
         conversation_id: result.conversation.conversation_id, // ID cuộc hội thoại
-        customer_id: result.conversation.customer_id,         // ID khách hàng
-        customer_name: result.customer?.full_name || result.conversation.customer_name,
-        assigned_staff_id: result.assigned_staff_id || result.conversation.assigned_staff_id || null,
+        customer_id: result.conversation.customer_id, // ID khách hàng
+        customer_name:
+          result.customer?.full_name || result.conversation.customer_name,
+        assigned_staff_id:
+          result.assigned_staff_id ||
+          result.conversation.assigned_staff_id ||
+          null,
         status: result.conversation.status,
         customer: {
-          account_id: result.customer?.account_id || result.conversation.customer_id,
+          account_id:
+            result.customer?.account_id || result.conversation.customer_id,
           profile_id: result.customer?.profile_id || null,
-          full_name: result.customer?.full_name || result.conversation.customer_name || "Khách hàng",
+          full_name:
+            result.customer?.full_name ||
+            result.conversation.customer_name ||
+            "Khách hàng",
           email: result.customer?.email || "Chưa có email",
-          phone_number: result.customer?.phone_number || "Chưa có số điện thoại",
+          phone_number:
+            result.customer?.phone_number || "Chưa có số điện thoại",
           avatar_url: result.customer?.avatar_url || null,
         },
-        orders: result.orders,     // 3 đơn hàng gần đây nhất (trong 2 tháng)
+        orders: result.orders, // 3 đơn hàng gần đây nhất (trong 2 tháng)
         messages: result.messages, // Danh sách 10 tin nhắn mới nhất
         pagination: result.pagination,
       },
@@ -72,10 +85,14 @@ export const getCustomerMessages = async (req, res, next) => {
     const { before, limit } = req.query;
     const user = req.user;
 
-    const result = await ConversationService.getCustomerMessages(user, customerId, {
-      before,
-      limit: limit ? Number(limit) : 10,
-    });
+    const result = await ConversationService.getCustomerMessages(
+      user,
+      customerId,
+      {
+        before,
+        limit: limit ? Number(limit) : 10,
+      },
+    );
 
     return res.status(200).json({
       success: true,
@@ -83,15 +100,20 @@ export const getCustomerMessages = async (req, res, next) => {
       data: {
         conversation_id: result.conversation.conversation_id,
         customer_id: result.customer?.account_id || customerId,
-        customer_name: result.customer?.full_name || result.conversation.customer_name,
+        customer_name:
+          result.customer?.full_name || result.conversation.customer_name,
         assigned_staff_id: result.assigned_staff_id || null,
         status: result.conversation.status,
         customer: {
           account_id: result.customer?.account_id || customerId,
           profile_id: result.customer?.profile_id || null,
-          full_name: result.customer?.full_name || result.conversation.customer_name || "Khách hàng",
+          full_name:
+            result.customer?.full_name ||
+            result.conversation.customer_name ||
+            "Khách hàng",
           email: result.customer?.email || "Chưa có email",
-          phone_number: result.customer?.phone_number || "Chưa có số điện thoại",
+          phone_number:
+            result.customer?.phone_number || "Chưa có số điện thoại",
           avatar_url: result.customer?.avatar_url || null,
         },
         orders: result.orders,
@@ -107,7 +129,8 @@ export const getCustomerMessages = async (req, res, next) => {
 // Khách hàng tự lấy danh sách tin nhắn của chính mình (10 tin mới nhất, kéo lên lấy tiếp)
 export const getMyMessages = async (req, res, next) => {
   try {
-    const customerId = req.user?.accountId || req.user?.account_id || req.user?.id;
+    const customerId =
+      req.user?.accountId || req.user?.account_id || req.user?.id;
     if (!customerId) {
       return res.status(401).json({
         success: false,
@@ -117,10 +140,14 @@ export const getMyMessages = async (req, res, next) => {
     const { before, limit } = req.query;
     const user = req.user;
 
-    const result = await ConversationService.getCustomerMessages(user, String(customerId), {
-      before,
-      limit: limit ? Number(limit) : 10,
-    });
+    const result = await ConversationService.getCustomerMessages(
+      user,
+      String(customerId),
+      {
+        before,
+        limit: limit ? Number(limit) : 10,
+      },
+    );
 
     return res.status(200).json({
       success: true,
@@ -128,7 +155,8 @@ export const getMyMessages = async (req, res, next) => {
       data: {
         conversation_id: result.conversation.conversation_id,
         customer_id: customerId,
-        customer_name: result.customer?.full_name || result.conversation.customer_name,
+        customer_name:
+          result.customer?.full_name || result.conversation.customer_name,
         status: result.conversation.status,
         messages: result.messages,
         pagination: result.pagination,
@@ -175,11 +203,14 @@ export const sendTextMessage = async (req, res, next) => {
       try {
         io.to(`conversation:${result.conversation.conversation_id}`).emit(
           "message:new",
-          result.message
+          result.message,
         );
         notifyConversation(io, result.conversation);
       } catch (socketErr) {
-        console.warn("[sendTextMessage] Socket emission warning:", socketErr.message);
+        console.warn(
+          "[sendTextMessage] Socket emission warning:",
+          socketErr.message,
+        );
       }
     }
 
@@ -204,7 +235,12 @@ export const sendTextMessage = async (req, res, next) => {
 export const sendAttachmentMessage = async (req, res, next) => {
   try {
     const user = req.user;
-    const files = req.files && req.files.length > 0 ? req.files : (req.file ? [req.file] : []);
+    const files =
+      req.files && req.files.length > 0
+        ? req.files
+        : req.file
+          ? [req.file]
+          : [];
 
     const conversationId =
       req.params.conversationId ||
@@ -216,9 +252,10 @@ export const sendAttachmentMessage = async (req, res, next) => {
     let parsedAttachments = [];
     if (req.body.attachments) {
       try {
-        parsedAttachments = typeof req.body.attachments === "string"
-          ? JSON.parse(req.body.attachments)
-          : req.body.attachments;
+        parsedAttachments =
+          typeof req.body.attachments === "string"
+            ? JSON.parse(req.body.attachments)
+            : req.body.attachments;
       } catch {}
     }
 
@@ -256,7 +293,10 @@ export const sendAttachmentMessage = async (req, res, next) => {
     const io = req.app.get("io");
 
     // Nếu người dùng chọn gửi từng file thành một tin nhắn độc lập
-    if (sendMode === "separate" && (files.length > 1 || parsedAttachments.length > 1)) {
+    if (
+      sendMode === "separate" &&
+      (files.length > 1 || parsedAttachments.length > 1)
+    ) {
       const result = await MessageService.sendMultipleMediaMessages(user, {
         conversation_id: conversationId,
         customer_id: customer_id || customerId,
@@ -272,12 +312,15 @@ export const sendAttachmentMessage = async (req, res, next) => {
           result.messages.forEach((msg) => {
             io.to(`conversation:${result.conversation.conversation_id}`).emit(
               "message:new",
-              msg
+              msg,
             );
           });
           notifyConversation(io, result.conversation);
         } catch (socketErr) {
-          console.warn("[sendAttachmentMessage] Socket emission warning:", socketErr.message);
+          console.warn(
+            "[sendAttachmentMessage] Socket emission warning:",
+            socketErr.message,
+          );
         }
       }
 
@@ -319,11 +362,14 @@ export const sendAttachmentMessage = async (req, res, next) => {
       try {
         io.to(`conversation:${result.conversation.conversation_id}`).emit(
           "message:new",
-          result.message
+          result.message,
         );
         notifyConversation(io, result.conversation);
       } catch (socketErr) {
-        console.warn("[sendAttachmentMessage] Socket emission warning:", socketErr.message);
+        console.warn(
+          "[sendAttachmentMessage] Socket emission warning:",
+          socketErr.message,
+        );
       }
     }
 
@@ -354,10 +400,14 @@ export const assignConversation = async (req, res, next) => {
     const { staff_name, staffName, content } = req.body;
     const user = req.user;
 
-    const result = await ConversationService.assignConversation(user, conversationId, {
-      staff_name: staff_name || staffName,
-      content,
-    });
+    const result = await ConversationService.assignConversation(
+      user,
+      conversationId,
+      {
+        staff_name: staff_name || staffName,
+        content,
+      },
+    );
 
     // Phát sự kiện realtime qua Socket.IO
     const io = req.app.get("io");
@@ -366,12 +416,15 @@ export const assignConversation = async (req, res, next) => {
         if (result.message) {
           io.to(`conversation:${result.conversation.conversation_id}`).emit(
             "message:new",
-            result.message
+            result.message,
           );
         }
         notifyConversation(io, result.conversation);
       } catch (socketErr) {
-        console.warn("[assignConversation] Socket emission warning:", socketErr.message);
+        console.warn(
+          "[assignConversation] Socket emission warning:",
+          socketErr.message,
+        );
       }
     }
 
@@ -403,7 +456,10 @@ export const closeConversation = async (req, res, next) => {
       req.query?.conversationId;
     const user = req.user;
 
-    const updated = await ConversationService.closeConversation(user, conversationId);
+    const updated = await ConversationService.closeConversation(
+      user,
+      conversationId,
+    );
 
     const io = req.app.get("io");
     if (io) {
@@ -418,7 +474,10 @@ export const closeConversation = async (req, res, next) => {
           });
         notifyConversation(io, updated);
       } catch (socketErr) {
-        console.warn("[closeConversation] Socket emission warning:", socketErr.message);
+        console.warn(
+          "[closeConversation] Socket emission warning:",
+          socketErr.message,
+        );
       }
     }
 
@@ -436,7 +495,12 @@ export const closeConversation = async (req, res, next) => {
 export const replyMessage = async (req, res, next) => {
   try {
     const user = req.user;
-    const files = req.files && req.files.length > 0 ? req.files : (req.file ? [req.file] : []);
+    const files =
+      req.files && req.files.length > 0
+        ? req.files
+        : req.file
+          ? [req.file]
+          : [];
 
     const messageId =
       req.params.messageId ||
@@ -454,9 +518,10 @@ export const replyMessage = async (req, res, next) => {
     let parsedAttachments = [];
     if (req.body.attachments) {
       try {
-        parsedAttachments = typeof req.body.attachments === "string"
-          ? JSON.parse(req.body.attachments)
-          : req.body.attachments;
+        parsedAttachments =
+          typeof req.body.attachments === "string"
+            ? JSON.parse(req.body.attachments)
+            : req.body.attachments;
       } catch {}
     }
 
@@ -507,15 +572,18 @@ export const replyMessage = async (req, res, next) => {
       try {
         io.to(`conversation:${result.conversation.conversation_id}`).emit(
           "message:new",
-          result.message
+          result.message,
         );
         io.to(`conversation:${result.conversation.conversation_id}`).emit(
           "message:reply",
-          result.message
+          result.message,
         );
         notifyConversation(io, result.conversation);
       } catch (socketErr) {
-        console.warn("[replyMessage] Socket emission warning:", socketErr.message);
+        console.warn(
+          "[replyMessage] Socket emission warning:",
+          socketErr.message,
+        );
       }
     }
 
@@ -544,11 +612,17 @@ export const syncGuestMessages = async (req, res, next) => {
     if (io) {
       try {
         for (const msg of result.messages) {
-          io.to(`conversation:${result.conversation.conversation_id}`).emit("message:new", msg);
+          io.to(`conversation:${result.conversation.conversation_id}`).emit(
+            "message:new",
+            msg,
+          );
         }
         notifyConversation(io, result.conversation);
       } catch (socketErr) {
-        console.warn("[syncGuestMessages] Socket emission warning:", socketErr.message);
+        console.warn(
+          "[syncGuestMessages] Socket emission warning:",
+          socketErr.message,
+        );
       }
     }
 
@@ -561,6 +635,3 @@ export const syncGuestMessages = async (req, res, next) => {
     next(error);
   }
 };
-
-
-

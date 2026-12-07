@@ -4,7 +4,10 @@ import {
   renderReactionIcon,
   getReactionLabel,
 } from "./ReactionIcons";
-import { getMessageReactions, removeReaction } from "../../services/chat.service";
+import {
+  getMessageReactions,
+  removeReaction,
+} from "../../services/chat.service";
 
 /**
  * 1. ReactionPicker: Thanh chọn biểu cảm nổi trên tin nhắn (như trong ảnh mẫu)
@@ -291,7 +294,11 @@ export function ReactionDetailModal({
                     {renderReactionIcon(tab.emoji, 16)}
                   </span>
                 )}
-                <span>{tab.id === "all" ? `Tất cả (${data.summary?.total || 0})` : tab.count}</span>
+                <span>
+                  {tab.id === "all"
+                    ? `Tất cả (${data.summary?.total || 0})`
+                    : tab.count}
+                </span>
               </button>
             ))}
           </div>
@@ -338,7 +345,9 @@ export function ReactionDetailModal({
                       <div className="support-reaction-info">
                         <div className="support-reaction-name">
                           <strong>{item.user_name || "Người dùng"}</strong>
-                          {isMe && <span className="ms-1 text-muted">(Bạn)</span>}
+                          {isMe && (
+                            <span className="ms-1 text-muted">(Bạn)</span>
+                          )}
                         </div>
                         <div className="support-reaction-role">
                           {item.is_customer ? "Khách hàng" : "Nhân viên hỗ trợ"}

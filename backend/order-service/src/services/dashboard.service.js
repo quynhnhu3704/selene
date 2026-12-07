@@ -120,9 +120,10 @@ export const buildDashboardStatistics = (orders, range) => {
         ["pending", "unpaid"].includes(order.status) ||
         order.payment_status === "unpaid",
     ).length,
-    bestProduct: [...insightProducts.values()].sort(
-      (a, b) => b.units - a.units || b.revenue - a.revenue,
-    )[0] || null,
+    bestProduct:
+      [...insightProducts.values()].sort(
+        (a, b) => b.units - a.units || b.revenue - a.revenue,
+      )[0] || null,
     peakHour: insightHours.sort((a, b) => b.orders - a.orders)[0],
   };
   const timeline = Array.from({ length: range.days }, (_, index) => ({
@@ -236,25 +237,30 @@ export const getDashboardStatistics = async (query) => {
     new Date(range.end).toISOString(),
   );
   const statistics = buildDashboardStatistics(orders, range);
-  const recentIds = new Set(statistics.recentOrders.map((order) => order.order_id));
+  const recentIds = new Set(
+    statistics.recentOrders.map((order) => order.order_id),
+  );
   const recentOrders = orders.filter((order) => recentIds.has(order.order_id));
   const customers = new Map();
   await Promise.all(
-    [...new Set(recentOrders.map((order) => order.account_id).filter(Boolean))]
-      .map(async (accountId) => {
-        const profile = await requestProductDetails(
-          { account_id: accountId },
-          "rpc_customer_profile_queue",
-        );
-        if (profile?.account_id === accountId) {
-          customers.set(accountId, {
-            avatar_url: profile.avatar_url || null,
-            email: profile.email || null,
-          });
-        }
-      }),
+    [
+      ...new Set(recentOrders.map((order) => order.account_id).filter(Boolean)),
+    ].map(async (accountId) => {
+      const profile = await requestProductDetails(
+        { account_id: accountId },
+        "rpc_customer_profile_queue",
+      );
+      if (profile?.account_id === accountId) {
+        customers.set(accountId, {
+          avatar_url: profile.avatar_url || null,
+          email: profile.email || null,
+        });
+      }
+    }),
   );
-  const accounts = new Map(recentOrders.map((order) => [order.order_id, order.account_id]));
+  const accounts = new Map(
+    recentOrders.map((order) => [order.order_id, order.account_id]),
+  );
   statistics.recentOrders = statistics.recentOrders.map((order) => ({
     ...order,
     customer: customers.get(accounts.get(order.order_id)) || null,

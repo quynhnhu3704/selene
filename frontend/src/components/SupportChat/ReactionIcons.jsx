@@ -18,7 +18,13 @@ export function LikeIcon({ size = 20, className = "" }) {
           <stop offset="100%" stopColor="#D97706" />
         </linearGradient>
         <filter id="likeShadow" x="-10%" y="-10%" width="130%" height="130%">
-          <feDropShadow dx="0" dy="1" stdDeviation="0.8" floodColor="#92400E" floodOpacity="0.25" />
+          <feDropShadow
+            dx="0"
+            dy="1"
+            stdDeviation="0.8"
+            floodColor="#92400E"
+            floodOpacity="0.25"
+          />
         </filter>
       </defs>
       {/* Hand & Thumb */}
@@ -71,7 +77,13 @@ export function LoveIcon({ size = 20, className = "" }) {
           <stop offset="100%" stopColor="#D90429" />
         </linearGradient>
         <filter id="loveShadow" x="-10%" y="-10%" width="130%" height="130%">
-          <feDropShadow dx="0" dy="1.5" stdDeviation="1" floodColor="#7f1d1d" floodOpacity="0.3" />
+          <feDropShadow
+            dx="0"
+            dy="1.5"
+            stdDeviation="1"
+            floodColor="#7f1d1d"
+            floodOpacity="0.3"
+          />
         </filter>
       </defs>
       {/* Heart */}
@@ -113,11 +125,23 @@ export function HahaIcon({ size = 20, className = "" }) {
           <stop offset="100%" stopColor="#D97706" />
         </linearGradient>
         <filter id="hahaShadow" x="-10%" y="-10%" width="130%" height="130%">
-          <feDropShadow dx="0" dy="1" stdDeviation="0.8" floodColor="#78350f" floodOpacity="0.25" />
+          <feDropShadow
+            dx="0"
+            dy="1"
+            stdDeviation="0.8"
+            floodColor="#78350f"
+            floodOpacity="0.25"
+          />
         </filter>
       </defs>
       {/* Yellow face */}
-      <circle cx="18" cy="18" r="16" fill="url(#hahaGrad)" filter="url(#hahaShadow)" />
+      <circle
+        cx="18"
+        cy="18"
+        r="16"
+        fill="url(#hahaGrad)"
+        filter="url(#hahaShadow)"
+      />
       {/* Squinted laughing eyes (><) */}
       <path
         d="M8.5 13.5L14 16L8.5 18.5"
@@ -170,11 +194,23 @@ export function WowIcon({ size = 20, className = "" }) {
           <stop offset="100%" stopColor="#D97706" />
         </linearGradient>
         <filter id="wowShadow" x="-10%" y="-10%" width="130%" height="130%">
-          <feDropShadow dx="0" dy="1" stdDeviation="0.8" floodColor="#78350f" floodOpacity="0.25" />
+          <feDropShadow
+            dx="0"
+            dy="1"
+            stdDeviation="0.8"
+            floodColor="#78350f"
+            floodOpacity="0.25"
+          />
         </filter>
       </defs>
       {/* Yellow face */}
-      <circle cx="18" cy="18" r="16" fill="url(#wowGrad)" filter="url(#wowShadow)" />
+      <circle
+        cx="18"
+        cy="18"
+        r="16"
+        fill="url(#wowGrad)"
+        filter="url(#wowShadow)"
+      />
       {/* Raised surprised eyebrows */}
       <path
         d="M9 8.5C11 7 14 7.2 15.5 8.8"
@@ -227,11 +263,23 @@ export function SadIcon({ size = 20, className = "" }) {
           <stop offset="100%" stopColor="#0284C7" />
         </linearGradient>
         <filter id="sadShadow" x="-10%" y="-10%" width="130%" height="130%">
-          <feDropShadow dx="0" dy="1" stdDeviation="0.8" floodColor="#78350f" floodOpacity="0.25" />
+          <feDropShadow
+            dx="0"
+            dy="1"
+            stdDeviation="0.8"
+            floodColor="#78350f"
+            floodOpacity="0.25"
+          />
         </filter>
       </defs>
       {/* Yellow face */}
-      <circle cx="18" cy="18" r="16" fill="url(#sadGrad)" filter="url(#sadShadow)" />
+      <circle
+        cx="18"
+        cy="18"
+        r="16"
+        fill="url(#sadGrad)"
+        filter="url(#sadShadow)"
+      />
       {/* Streams of blue tears flowing straight down both sides (như trong ảnh mẫu) */}
       <path
         d="M10 16.5C10 16.5 10 33 11.5 33.5C13 33 13.5 16.5 13.5 16.5H10Z"
@@ -296,11 +344,23 @@ export function AngryIcon({ size = 20, className = "" }) {
           <stop offset="100%" stopColor="#B91C1C" />
         </linearGradient>
         <filter id="angryShadow" x="-10%" y="-10%" width="130%" height="130%">
-          <feDropShadow dx="0" dy="1" stdDeviation="0.8" floodColor="#7f1d1d" floodOpacity="0.3" />
+          <feDropShadow
+            dx="0"
+            dy="1"
+            stdDeviation="0.8"
+            floodColor="#7f1d1d"
+            floodOpacity="0.3"
+          />
         </filter>
       </defs>
       {/* Red-orange face */}
-      <circle cx="18" cy="18" r="16" fill="url(#angryGrad)" filter="url(#angryShadow)" />
+      <circle
+        cx="18"
+        cy="18"
+        r="16"
+        fill="url(#angryGrad)"
+        filter="url(#angryShadow)"
+      />
       {/* 4-pointed white star / anger sparkle on upper forehead (như trong ảnh mẫu) */}
       <path
         d="M27 6.5L27.8 8.2L29.5 9L27.8 9.8L27 11.5L26.2 9.8L24.5 9L26.2 8.2L27 6.5Z"
@@ -353,7 +413,7 @@ export const REACTION_TYPES = [
 export function renderReactionIcon(emoji, size = 18, className = "") {
   if (!emoji) return null;
   const item = REACTION_TYPES.find(
-    (r) => r.emoji === emoji || r.id === emoji || r.altEmojis?.includes(emoji)
+    (r) => r.emoji === emoji || r.id === emoji || r.altEmojis?.includes(emoji),
   );
   if (item) {
     const Component = item.Icon;
@@ -368,7 +428,7 @@ export function renderReactionIcon(emoji, size = 18, className = "") {
  */
 export function getReactionLabel(emoji) {
   const item = REACTION_TYPES.find(
-    (r) => r.emoji === emoji || r.id === emoji || r.altEmojis?.includes(emoji)
+    (r) => r.emoji === emoji || r.id === emoji || r.altEmojis?.includes(emoji),
   );
   return item ? item.label : "Biểu cảm";
 }

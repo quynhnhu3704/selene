@@ -1,7 +1,10 @@
 import { ACTIVITY_STATUSES } from "./activityStatus";
 import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  getAdminErrorMessage,
+} from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Promotions/ProductPromotions.jsx
 import { useState, useMemo, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
@@ -24,10 +27,7 @@ import {
 } from "../../../services/promotion.service";
 
 const ITEMS_PER_PAGE = 8;
-const STATUS_TABS = [
-  { key: "", label: "Tất cả" },
-  ...ACTIVITY_STATUSES,
-];
+const STATUS_TABS = [{ key: "", label: "Tất cả" }, ...ACTIVITY_STATUSES];
 const STATUS_LABELS = {
   active: "Hoạt động",
   inactive: "Đã khóa",
@@ -65,7 +65,8 @@ export default function ProductPromotions() {
   const [connectionError, setConnectionError] = useState("");
   const [completedRequest, setCompletedRequest] = useState(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const { q, status, phase, sort, page, updateFilters } = usePromotionListParams();
+  const { q, status, phase, sort, page, updateFilters } =
+    usePromotionListParams();
   const [debouncedQ, setDebouncedQ] = useState(q);
   const request = useMemo(
     () => ({ page, status, phase, sort, q: debouncedQ.trim(), refreshVersion }),
@@ -118,7 +119,10 @@ export default function ProductPromotions() {
         });
         if (ignore) return;
 
-        const lastPage = Math.max(1, res?.pagination?.totalPages ?? request.page);
+        const lastPage = Math.max(
+          1,
+          res?.pagination?.totalPages ?? request.page,
+        );
         if (request.page > lastPage) {
           updateFilters({ page: lastPage });
           return;
@@ -145,16 +149,24 @@ export default function ProductPromotions() {
             totalPages: Math.max(1, Math.ceil(list.length / ITEMS_PER_PAGE)),
           });
         }
-
       } catch (err) {
         if (ignore) return;
         setPromotions([]);
-        setPagination({ currentPage: request.page, limit: ITEMS_PER_PAGE, totalItems: 0, totalPages: 0 });
+        setPagination({
+          currentPage: request.page,
+          limit: ITEMS_PER_PAGE,
+          totalItems: 0,
+          totalPages: 0,
+        });
         if (isConnectionError(err)) {
-          setConnectionError(getAdminErrorMessage(err, "Không thể tải danh sách khuyến mãi."));
+          setConnectionError(
+            getAdminErrorMessage(err, "Không thể tải danh sách khuyến mãi."),
+          );
         } else {
           setConnectionError("");
-          toast.error(getAdminErrorMessage(err, "Không thể tải danh sách khuyến mãi."));
+          toast.error(
+            getAdminErrorMessage(err, "Không thể tải danh sách khuyến mãi."),
+          );
         }
       } finally {
         if (!ignore) setCompletedRequest(request);
@@ -198,7 +210,10 @@ export default function ProductPromotions() {
     } catch (err) {
       console.error(err);
       toast.error(
-        getAdminErrorMessage(err, "Không thể thay đổi trạng thái khuyến mãi. Vui lòng thử lại!"),
+        getAdminErrorMessage(
+          err,
+          "Không thể thay đổi trạng thái khuyến mãi. Vui lòng thử lại!",
+        ),
       );
     } finally {
       setUpdatingPromotionId("");
@@ -288,7 +303,11 @@ export default function ProductPromotions() {
         >
           <i className="bi bi-arrow-counterclockwise me-1" /> Đặt lại
         </button>
-        <div className="adm-tabs" role="group" aria-label="Lọc trạng thái khuyến mãi">
+        <div
+          className="adm-tabs"
+          role="group"
+          aria-label="Lọc trạng thái khuyến mãi"
+        >
           {STATUS_TABS.map((tab) => (
             <button
               key={tab.key}
@@ -312,19 +331,26 @@ export default function ProductPromotions() {
             <tr>
               <th className="text-center" style={{ width: "4%" }} />
               <th style={{ width: "22%" }}>Khuyến mãi</th>
-              <th style={{ width: "25%" }}>
-                Chương trình
-              </th>
-              <th className="text-center adm-promotion-full-color" style={{ width: "9%" }}>
+              <th style={{ width: "25%" }}>Chương trình</th>
+              <th
+                className="text-center adm-promotion-full-color"
+                style={{ width: "9%" }}
+              >
                 SP áp dụng
               </th>
-              <th className="text-center adm-promotion-full-color" style={{ width: "9%" }}>
+              <th
+                className="text-center adm-promotion-full-color"
+                style={{ width: "9%" }}
+              >
                 Lượt dùng
               </th>
               <th className="text-center" style={{ width: "13%" }}>
                 Trạng thái
               </th>
-              <th className="text-center adm-promotion-full-color" style={{ width: "10%" }}>
+              <th
+                className="text-center adm-promotion-full-color"
+                style={{ width: "10%" }}
+              >
                 Thời gian
               </th>
               <th className="text-center" style={{ width: "8%" }} />
@@ -338,12 +364,15 @@ export default function ProductPromotions() {
                 </td>
               </tr>
             ) : connectionError ? (
-                <tr>
-                  <td colSpan={8} className="py-5">
-                    <ConnectionErrorState message={connectionError} onRetry={() => setRefreshVersion((value) => value + 1)} />
-                  </td>
-                </tr>
-              ) : !promotions.length ? (
+              <tr>
+                <td colSpan={8} className="py-5">
+                  <ConnectionErrorState
+                    message={connectionError}
+                    onRetry={() => setRefreshVersion((value) => value + 1)}
+                  />
+                </td>
+              </tr>
+            ) : !promotions.length ? (
               <tr>
                 <td colSpan={8} className="page-empty py-5">
                   <EmptyState text="Không có khuyến mãi nào để hiển thị" />
@@ -351,7 +380,9 @@ export default function ProductPromotions() {
               </tr>
             ) : (
               promotions.map((item, index) => {
-                const state = getProductPromotionStatus(item.display_status || item.status);
+                const state = getProductPromotionStatus(
+                  item.display_status || item.status,
+                );
                 const promoCode = item.promotion_id || item.code || item.id;
                 const isPaused =
                   item.status === "inactive" || item.status === "paused";
@@ -386,9 +417,7 @@ export default function ProductPromotions() {
                         {item.name || promoCode}
                       </span>
                       {(item.description || item.scope) && (
-                        <div
-                          className="adm-sub text-break mt-1"
-                        >
+                        <div className="adm-sub text-break mt-1">
                           {item.description || item.scope}
                         </div>
                       )}
@@ -406,29 +435,22 @@ export default function ProductPromotions() {
                       <span className="fw-semibold">{usedQty}</span>{" "}
                       <span>/ {totalQty}</span>
                       {Number(item.quantity_limit) === 0 && (
-                        <div
-                          className="adm-sub"
-                        >
-                          Không giới hạn
-                        </div>
+                        <div className="adm-sub">Không giới hạn</div>
                       )}
                     </td>
                     <td className="text-center text-nowrap">
                       <span
                         className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
                       >
-                        {STATUS_LABELS[item.display_status || item.status] || state.label}
+                        {STATUS_LABELS[item.display_status || item.status] ||
+                          state.label}
                       </span>
                     </td>
-                    <td
-                      className="text-center text-nowrap adm-promotion-full-color"
-                    >
+                    <td className="text-center text-nowrap adm-promotion-full-color">
                       <div className="fw-normal">
                         {formatDate(item.start_date)}
                       </div>
-                      <div>
-                        đến {formatDate(item.end_date)}
-                      </div>
+                      <div>đến {formatDate(item.end_date)}</div>
                     </td>
                     <td className="text-center">
                       <div className="d-flex gap-2 justify-content-center">
