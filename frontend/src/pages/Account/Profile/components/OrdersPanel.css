@@ -1,3 +1,13 @@
+.customer-orders-status-filter {
+  width: 240px;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.customer-orders-shop-link {
+  transform: translateY(32px);
+}
+
 .customer-orders-table {
   overflow-x: auto;
 }

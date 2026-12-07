@@ -1,10 +1,11 @@
 import EmptyState from "../../../../components/common/EmptyState";
 // frontend\src\pages\Account\Profile\components\OrdersPanel.jsx
 import Loading from "../../../../components/common/Loading";
+import Pagination from "../../../../components/common/Pagination";
 import { useEffect, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { toast } from "react-toastify";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { cancelOrder, getOrders } from "../../../../services/order.service";
 import "./OrdersPanel.css";
 
@@ -15,8 +16,18 @@ import {
   paymentMethodLabel,
 } from "./orderDisplay";
 import OrderDetails from "./OrderDetails";
+import AdminSelect from "../../../Admin/components/AdminSelect";
+import { ORDER_STATUSES } from "../../../Admin/Orders/constants";
+
+const ORDERS_PER_PAGE = 6;
 
 export default function OrdersPanel() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const statusFilter = ORDER_STATUSES.some(
+    (item) => item.key === searchParams.get("status"),
+  ) ? searchParams.get("status") : "";
+  const pageParam = Number(searchParams.get("page"));
+  const requestedPage = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -25,6 +36,35 @@ export default function OrdersPanel() {
   const [cancellingId, setCancellingId] = useState(null);
   const cancelLock = useRef(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const filteredOrders = orders.filter((order) => {
+    const status = String(order.status || "").toLowerCase();
+    return !statusFilter ||
+      (status === "cancel" ? "cancelled" : status) === statusFilter;
+  });
+  const totalPages = Math.ceil(filteredOrders.length / ORDERS_PER_PAGE);
+  const page = Math.min(requestedPage, Math.max(1, totalPages));
+  const pageOffset = (page - 1) * ORDERS_PER_PAGE;
+  const displayedOrders = filteredOrders.slice(pageOffset, pageOffset + ORDERS_PER_PAGE);
+
+  const changeStatus = (event) => {
+    const value = event.target.value;
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("page");
+      if (value) next.set("status", value);
+      else next.delete("status");
+      return next;
+    });
+  };
+
+  const changePage = (nextPage) => {
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (nextPage === 1) next.delete("page");
+      else next.set("page", String(nextPage));
+      return next;
+    });
+  };
 
   const refreshOrders = () => {
     setLoading(true);
@@ -136,6 +176,20 @@ export default function OrdersPanel() {
     <>
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
         <h5 className="page-panel-title mb-0">ĐƠN HÀNG CỦA BẠN</h5>
+        <AdminSelect
+          className="customer-orders-status-filter"
+          icon="bi-funnel"
+          aria-label="Lọc trạng thái đơn hàng"
+          value={statusFilter}
+          onChange={changeStatus}
+        >
+          <option value="">Tất cả trạng thái</option>
+          {ORDER_STATUSES.map((item) => (
+            <option key={item.key} value={item.key}>
+              {item.label}
+            </option>
+          ))}
+        </AdminSelect>
       </div>
 
       {loading ? (
@@ -156,15 +210,14 @@ export default function OrdersPanel() {
             Thử lại
           </button>
         </div>
-      ) : orders.length === 0 ? (
+      ) : filteredOrders.length === 0 ? (
         <div className="page-empty">
           <EmptyState text="Không có đơn hàng nào để hiển thị" />
-          <Link
-            to="/san-pham"
-            className="btn btn-dark mt-3 px-4 form-btn fw-semibold"
-          >
-            Mua sắm ngay
-          </Link>
+          {orders.length === 0 && <div className="d-flex justify-content-end mt-4 customer-orders-shop-link">
+            <Link to="/san-pham" className="pl-home-view-all form-link-sm">
+              Mua sắm ngay <i className="bi bi-arrow-right" aria-hidden="true" />
+            </Link>
+          </div>}
         </div>
       ) : (
         <div className="adm-table-wrap table-responsive customer-orders-table">
@@ -193,7 +246,7 @@ export default function OrdersPanel() {
               </tr>
             </thead>
             <tbody>
-              {orders.map((order, index) => {
+              {displayedOrders.map((order, index) => {
                 const status = getStatusMeta(order.status);
                 const itemCount = (order.order_items || []).reduce(
                   (total, item) => total + Number(item.quantity || 0),
@@ -202,7 +255,7 @@ export default function OrdersPanel() {
 
                 return (
                   <tr key={order.order_id}>
-                    <td className="text-center text-muted">{index + 1}</td>
+                    <td className="text-center text-muted">{pageOffset + index + 1}</td>
                     <td>
                       <button
                         type="button"
@@ -307,6 +360,16 @@ export default function OrdersPanel() {
             </tbody>
           </table>
         </div>
+      )}
+      {!loading && !error && (
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={filteredOrders.length}
+          displayedCount={displayedOrders.length}
+          label="đơn hàng"
+          onPageChange={changePage}
+        />
       )}
       {selectedOrder && (
         <OrderDetails
