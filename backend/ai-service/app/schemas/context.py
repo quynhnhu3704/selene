@@ -1,6 +1,7 @@
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from app.schemas.styling import Outfit, StylingPlan, StylingState
 
 
 class RetrievedItem(BaseModel):
@@ -44,6 +45,11 @@ class PipelineContext(BaseModel):
     """Shared state passed across pipeline workers."""
 
     original_message: str
+    anchor_product_id: str | None = None
+    styling_state: StylingState | None = None
+    styling_plan: StylingPlan | None = None
+    outfits: list[Outfit] = Field(default_factory=list)
+    styling_notice: str = ''
     images: list[dict[str, str]] = Field(default_factory=list)
     rewritten_query: str = ""
     rewritten_queries: list[str] = Field(default_factory=list)

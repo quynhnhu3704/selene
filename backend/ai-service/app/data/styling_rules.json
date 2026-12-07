@@ -1,0 +1,302 @@
+[
+  {
+    "rule_id": "top-skirt",
+    "enabled": true,
+    "condition": "pair",
+    "weight": 0.2,
+    "reason_template": "Áo và chân váy bổ sung đúng vai trò để tạo bộ phối.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "anchor_types": [
+      "ao"
+    ],
+    "complement_types": [
+      "chan_vay"
+    ]
+  },
+  {
+    "rule_id": "top-trousers",
+    "enabled": true,
+    "condition": "pair",
+    "weight": 0.2,
+    "reason_template": "Áo phối quần tạo bộ trang phục gọn, dễ sử dụng.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "anchor_types": [
+      "ao"
+    ],
+    "complement_types": [
+      "quan_dai",
+      "quan_short"
+    ]
+  },
+  {
+    "rule_id": "outer-base",
+    "enabled": true,
+    "condition": "pair",
+    "weight": 0.2,
+    "reason_template": "Lớp khoác bổ sung cho trang phục nền.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "anchor_types": [
+      "ao_khoac"
+    ],
+    "complement_types": [
+      "ao",
+      "dam",
+      "set_bo"
+    ]
+  },
+  {
+    "rule_id": "neutral",
+    "enabled": true,
+    "condition": "neutral",
+    "weight": 0.2,
+    "reason_template": "Các màu trung tính tạo tổng thể tiết chế.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "accent",
+    "enabled": true,
+    "condition": "accent",
+    "weight": 0.16,
+    "reason_template": "Một màu nhấn đi cùng màu trung tính giữ điểm nhấn rõ ràng.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "analogous",
+    "enabled": true,
+    "condition": "analogous",
+    "weight": 0.12,
+    "reason_template": "Các sắc cùng họ màu tạo sự liền mạch.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "contrast",
+    "enabled": true,
+    "condition": "contrast",
+    "weight": 0.12,
+    "reason_template": "Đen và trắng tạo tương phản rõ, dễ kiểm soát.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "accents-limit",
+    "enabled": true,
+    "condition": "too_many_accents",
+    "weight": -0.25,
+    "reason_template": "Nhiều màu nổi cùng lúc cần tiết chế để tránh rối.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "pattern",
+    "enabled": true,
+    "condition": "pattern_balance",
+    "weight": 0.12,
+    "reason_template": "Món trơn cân bằng món có họa tiết.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "fit",
+    "enabled": true,
+    "condition": "fit_balance",
+    "weight": 0.2,
+    "reason_template": "Phom gọn cân bằng món suông hoặc xòe.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "midi",
+    "enabled": true,
+    "condition": "midi_waist",
+    "weight": 0.12,
+    "reason_template": "Áo phom gọn tạo điểm nhấn eo khi phối chân váy midi.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "outer-length",
+    "enabled": true,
+    "condition": "outer_length",
+    "weight": 0.1,
+    "reason_template": "Lớp khoác ngắn tạo tỷ lệ rõ với trang phục dài.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "hot",
+    "enabled": true,
+    "condition": "hot",
+    "weight": 0.12,
+    "reason_template": "Chất liệu được mô tả phù hợp cách phối nhẹ cho trời nóng.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "rain",
+    "enabled": true,
+    "condition": "rain",
+    "weight": 0.1,
+    "reason_template": "Độ dài gọn hơn thuận tiện khi di chuyển trong mưa.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "cold",
+    "enabled": true,
+    "condition": "cold",
+    "weight": 0.15,
+    "reason_template": "Thêm lớp khoác giúp linh hoạt khi trời lạnh.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "transition",
+    "enabled": true,
+    "condition": "transition",
+    "weight": 0.12,
+    "reason_template": "Lớp khoác có thể tháo giúp thích nghi thời tiết giao mùa.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1"
+  },
+  {
+    "rule_id": "occasion-cong_so",
+    "enabled": true,
+    "condition": "occasion",
+    "weight": 0.25,
+    "reason_template": "Đặc điểm phong cách có dữ liệu phù hợp dịp công sở.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "occasion": [
+      "cong_so"
+    ],
+    "style": [
+      "cong_so"
+    ]
+  },
+  {
+    "rule_id": "occasion-di_choi",
+    "enabled": true,
+    "condition": "occasion",
+    "weight": 0.25,
+    "reason_template": "Đặc điểm phong cách có dữ liệu phù hợp dịp đi chơi/cà phê.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "occasion": [
+      "di_choi"
+    ],
+    "style": [
+      "nang_dong"
+    ]
+  },
+  {
+    "rule_id": "occasion-du_tiec",
+    "enabled": true,
+    "condition": "occasion",
+    "weight": 0.25,
+    "reason_template": "Đặc điểm phong cách có dữ liệu phù hợp dịp dự tiệc.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "occasion": [
+      "du_tiec"
+    ],
+    "style": [
+      "du_tiec"
+    ]
+  },
+  {
+    "rule_id": "occasion-du_lich",
+    "enabled": true,
+    "condition": "occasion",
+    "weight": 0.25,
+    "reason_template": "Đặc điểm phong cách có dữ liệu phù hợp dịp du lịch.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "occasion": [
+      "du_lich"
+    ],
+    "style": [
+      "di_bien"
+    ]
+  },
+  {
+    "rule_id": "occasion-hang_ngay",
+    "enabled": true,
+    "condition": "occasion",
+    "weight": 0.25,
+    "reason_template": "Đặc điểm phong cách có dữ liệu phù hợp dịp hằng ngày.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "occasion": [
+      "hang_ngay"
+    ],
+    "style": [
+      "nang_dong"
+    ]
+  },
+  {
+    "rule_id": "style-cong_so",
+    "enabled": true,
+    "condition": "style",
+    "weight": 0.15,
+    "reason_template": "Phong cách sản phẩm phù hợp gu bạn yêu cầu.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "style": [
+      "cong_so"
+    ]
+  },
+  {
+    "rule_id": "style-nang_dong",
+    "enabled": true,
+    "condition": "style",
+    "weight": 0.15,
+    "reason_template": "Phong cách sản phẩm phù hợp gu bạn yêu cầu.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "style": [
+      "nang_dong"
+    ]
+  },
+  {
+    "rule_id": "style-nu_tinh",
+    "enabled": true,
+    "condition": "style",
+    "weight": 0.15,
+    "reason_template": "Phong cách sản phẩm phù hợp gu bạn yêu cầu.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "style": [
+      "nu_tinh"
+    ]
+  },
+  {
+    "rule_id": "style-du_tiec",
+    "enabled": true,
+    "condition": "style",
+    "weight": 0.15,
+    "reason_template": "Phong cách sản phẩm phù hợp gu bạn yêu cầu.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "style": [
+      "du_tiec"
+    ]
+  },
+  {
+    "rule_id": "style-di_bien",
+    "enabled": true,
+    "condition": "style",
+    "weight": 0.15,
+    "reason_template": "Phong cách sản phẩm phù hợp gu bạn yêu cầu.",
+    "source": "SELENE: quy tắc biên tập nền; hướng dẫn thẩm mỹ, không phải kết luận nghiên cứu",
+    "version": "1",
+    "style": [
+      "di_bien"
+    ]
+  }
+]
