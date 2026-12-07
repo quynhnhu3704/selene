@@ -39,6 +39,7 @@ export const MessageService = {
       content,
       reply_to_message_id = null,
       sender_type = "user",
+      styling_metadata = null,
       files = null,
       file = null,
       attachments = [],
@@ -219,6 +220,7 @@ export const MessageService = {
     // 6. TẠO TIN NHẮN MỚI LOẠI TEXT TRONG BẢNG messages
     const messageId = crypto.randomUUID();
     const createdMessage = await MessageModel.create({
+      stylingMetadata: styling_metadata,
       messageId,
       conversationId: conversation.conversation_id,
       senderId: sender_type === "ai" || sender_type === "system" ? null : senderId,
@@ -301,6 +303,7 @@ export const MessageService = {
               : "staff",
       message_type: "text",
       content: createdMessage.content,
+      ...(createdMessage.outfits ? { outfits: createdMessage.outfits, products: createdMessage.products, styling_state: createdMessage.styling_state, quick_replies: createdMessage.quick_replies } : {}),
       attachments: [],
       reply_to_message_id: createdMessage.reply_to_message_id || null,
       reply_to: replyToData,
@@ -1144,6 +1147,7 @@ export const MessageService = {
         senderId: senderIdForRow,
         senderType,
         messageType: finalMessageType,
+        stylingMetadata: msg.styling_metadata,
         content: cleanContent,
         attachments: finalAttachments,
         fileUrl: firstAtt?.file_url || null,
@@ -1169,6 +1173,7 @@ export const MessageService = {
         sender_role: senderType === "ai" ? "ai" : "customer",
         message_type: createdMessage.message_type || finalMessageType,
         content: createdMessage.content,
+        ...(createdMessage.outfits ? { outfits: createdMessage.outfits, products: createdMessage.products, styling_state: createdMessage.styling_state, quick_replies: createdMessage.quick_replies } : {}),
         attachments: savedAtts,
         file_url: mainAtt?.file_url || null,
         file_name: mainAtt?.file_name || null,

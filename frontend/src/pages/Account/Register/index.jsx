@@ -116,19 +116,28 @@ export default function Register() {
   };
 
   const handleGoogleLogin = () => {
+    const isLocalhost = ["localhost", "127.0.0.1"].includes(
+      window.location.hostname,
+    );
+    const apiBase = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+    const redirectUri =
+      import.meta.env.VITE_GOOGLE_REDIRECT_URL ||
+      (isLocalhost || !apiBase
+        ? "http://localhost:8000/api/auth/google/callback"
+        : `${apiBase.endsWith("/api") ? apiBase : `${apiBase}/api`}/auth/google/callback`);
+
     // 1. Định nghĩa các tham số cần thiết cho Google OAuth
     const params = new URLSearchParams({
       client_id:
+        import.meta.env.VITE_GOOGLE_CLIENT_ID ||
         "368790655962-ac64i65olr3sb7k8mv5pbb18ak0ai2g4.apps.googleusercontent.com",
-      redirect_uri: "http://localhost:8000/api/auth/google/callback",
+      redirect_uri: redirectUri,
       response_type: "code",
       scope: "openid email profile",
     });
 
     // 2. Chuyển hướng trình duyệt sang trang login của Google kèm theo các tham số đã build
     window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
-
-    console.log("Google login");
   };
 
   const validateForm = () => {

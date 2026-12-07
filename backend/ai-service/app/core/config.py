@@ -1,4 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field
 
 
 class Settings(BaseSettings):
@@ -41,6 +42,10 @@ class Settings(BaseSettings):
     rewrite_llm_model: str = ""  # empty = fallback to llm_model
     rewrite_query_count: int = 3  # recommended 3 or 5
     rrf_k: int = 60
+    styling_rules_path: str = ''
+    styling_trends_path: str = ''
+    styling_max_outfits: int = Field(default=3, ge=1, le=3)
+    styling_beam_width: int = Field(default=24, ge=1, le=48)
 
     # Conversation Summary & Idle Timeout
     summary_llm_provider: str = ""  # empty = fallback to llm_provider
@@ -62,6 +67,7 @@ class Settings(BaseSettings):
     product_service_url: str = "http://127.0.0.1:8002"
     product_supabase_url: str = ""
     product_supabase_key: str = ""
+    product_supabase_service_role_key: str = ''
     user_supabase_url: str = ""
     user_supabase_key: str = ""
     auth_supabase_url: str = ""

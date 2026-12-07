@@ -310,6 +310,15 @@ class RetrievalWorker(BaseWorker):
         return {pid: data for pid, data in pairs if data}
 
     async def run(self, context: PipelineContext) -> PipelineContext:
+        if context.conversation_intent == 'styling':
+            from app.services.styling_retrieval import retrieve_styling
+            try:
+                return await asyncio.wait_for(retrieve_styling(self, context), timeout=23)
+            except asyncio.TimeoutError:
+                context.outfits = []
+                context.retrieved_items = []
+                context.styling_notice = 'Việc kiểm tra sản phẩm đang chậm; bạn thử lại giúp mình nhé.'
+                return context
         queries = context.rewritten_queries or (
             [context.rewritten_query] if context.rewritten_query else [context.original_message]
         )

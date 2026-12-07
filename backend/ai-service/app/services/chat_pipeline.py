@@ -41,10 +41,14 @@ class ChatPipeline:
             for img in request.images
         ]
         if not message_text and images:
-            message_text = "Khách hàng gửi hình ảnh trang phục và muốn tìm sản phẩm tương tự hoặc tư vấn về mẫu này."
+            return ChatResponseData(reply='Bạn muốn tìm mẫu tương tự hay phối đồ với trang phục trong ảnh?',
+                rewritten_query='', products=[], source='image-intent',
+                quick_replies=['Tìm mẫu tương tự', 'Phối đồ với trang phục trong ảnh'])
 
         context = PipelineContext(
             original_message=message_text,
+            anchor_product_id=request.anchor_product_id,
+            styling_state=request.styling_state,
             images=images,
             history=[
                 {"role": item.role, "text": item.text.strip()}
@@ -114,6 +118,8 @@ class ChatPipeline:
                 logger.warning("Skip building user preferences: %r", exc)
 
         context = await self.rewrite_worker.run(context)
+        if context.conversation_intent != 'styling':
+            context.styling_state = None
         should_retrieve = (
             not context.handoff_to_staff
             and context.conversation_intent not in ("compare", "chitchat", "order_handoff", "clarify")
@@ -144,6 +150,8 @@ class ChatPipeline:
             task.add_done_callback(_BACKGROUND_TASKS.discard)
 
         return ChatResponseData(
+            outfits=context.outfits,
+            styling_state=context.styling_state,
             reply=context.reply,
             rewritten_query=context.rewritten_query,
             rewritten_queries=context.rewritten_queries,
