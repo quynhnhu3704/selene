@@ -1,6 +1,6 @@
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Users/index.jsx
 import { useEffect, useState } from "react";
@@ -106,7 +106,7 @@ export default function AdminUsers() {
         if (isCurrentRequest) {
           setConnectionError(isConnectionError(err));
           setError(
-            getAdminErrorMessage(err, "Không thể tải danh sách khách hàng!"),
+            handleAdminError(err, "Không thể tải danh sách khách hàng!"),
           );
         }
       } finally {
@@ -142,7 +142,7 @@ export default function AdminUsers() {
       );
       toast.success(`Đã ${isLocking ? "khóa" : "mở khóa"} tài khoản ${name}`);
     } catch (err) {
-      toast.error(getAdminErrorMessage(err, "Không thể cập nhật trạng thái!"));
+      toast.error(handleAdminError(err, "Không thể cập nhật trạng thái!"));
     } finally {
       setUpdatingId("");
     }
@@ -168,8 +168,8 @@ export default function AdminUsers() {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success("Xuất Excel thành công!");
-    } catch {
-      toast.error("Không thể xuất Excel. Vui lòng thử lại!");
+    } catch (err) {
+      toast.error(handleAdminError(err, "Không thể xuất Excel. Vui lòng thử lại!"));
     } finally {
       setExporting(false);
     }

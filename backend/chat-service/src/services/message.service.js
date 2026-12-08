@@ -1228,7 +1228,7 @@ export const MessageService = {
         message: "Không xác định được thông tin người gửi!",
       };
     }
-    if (user?.role !== "customer") {
+    if (!["customer", "admin", "staff"].includes(user?.role)) {
       throw {
         status: 403,
         message: "Chỉ khách hàng mới có thể đồng bộ lịch sử trò chuyện!",

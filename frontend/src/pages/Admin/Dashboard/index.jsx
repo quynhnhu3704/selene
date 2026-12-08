@@ -2,7 +2,7 @@ import fallbackAvatar from "../../../assets/images/default-avatar.png";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../utils/connectionError";
 import { DateInput } from "../../../components/common/DatePicker";
 import EmptyState from "../../../components/common/EmptyState";
@@ -331,7 +331,7 @@ export default function Dashboard() {
       } catch (err) {
         if (isCurrentRequest) {
           setConnectionError(isConnectionError(err));
-          setError(getAdminErrorMessage(err, "Không thể tải thống kê."));
+          setError(handleAdminError(err, "Không thể tải thống kê."));
         }
       } finally {
         if (isCurrentRequest) setLoading(false);

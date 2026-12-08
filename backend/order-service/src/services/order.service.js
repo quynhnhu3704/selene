@@ -660,16 +660,6 @@ export const updateOrderForAdmin = async (orderId, data, role) => {
     throw new Error("Thông tin đơn hàng không hợp lệ!");
   }
   if (
-    role !== "admin" &&
-    Object.keys(data).some((key) => !["status", "updated_at"].includes(key))
-  ) {
-    const error = new Error(
-      "Nhân viên chỉ được chỉnh sửa trạng thái đơn hàng!",
-    );
-    error.status = 403;
-    throw error;
-  }
-  if (
     Object.keys(data).some(
       (key) => ![...fields, "updated_at", "order_items"].includes(key),
     )
@@ -787,7 +777,7 @@ export const updateOrderForAdmin = async (orderId, data, role) => {
       return { ...original, quantity, unit_price: price };
     });
   }
-  if (role === "admin") {
+  if (["admin", "staff"].includes(role)) {
     const discount =
       changes.total_discount_price ?? Number(order.total_discount_price || 0);
     const shipping = changes.shipping_fee ?? Number(order.shipping_fee || 0);

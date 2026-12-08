@@ -1,7 +1,7 @@
 import ConnectionErrorState from "../../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../../utils/connectionError";
 import AdminSaveButton from "../../components/AdminSaveButton";
 import AdminImageUpload from "../../components/AdminImageUpload";
@@ -70,7 +70,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
       .catch((err) => {
         if (isCurrentRequest) setConnectionError(isConnectionError(err));
         if (isCurrentRequest)
-          setError(getAdminErrorMessage(err, "Không thể tải danh mục!"));
+          setError(handleAdminError(err, "Không thể tải danh mục!"));
       })
       .finally(() => {
         if (isCurrentRequest) setLoading(false);
@@ -122,7 +122,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
       toast.success(res.message);
       navigate(back);
     } catch (err) {
-      toast.error(getAdminErrorMessage(err, "Không thể lưu danh mục!"));
+      toast.error(handleAdminError(err, "Không thể lưu danh mục!"));
     } finally {
       setSaving(false);
     }
@@ -144,7 +144,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
             <AdminSaveButton
               type="submit"
               form="category-form"
-              disabled={loading || Boolean(error)}
+              disabled={loading || error !== ""}
               saving={saving}
             >
               {create ? "Thêm mới" : "Lưu thay đổi"}
@@ -159,7 +159,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
         >
           <Loading text="Đang tải danh mục..." />
         </div>
-      ) : error ? (
+      ) : error === null ? null : error ? (
         connectionError ? (
           <ConnectionErrorState
             message={error}

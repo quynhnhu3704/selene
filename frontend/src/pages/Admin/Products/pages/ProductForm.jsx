@@ -1,6 +1,6 @@
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../../utils/connectionError";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
 import MoneyInput from "../../components/MoneyInput";
@@ -171,9 +171,9 @@ export default function ProductForm({ mode = "edit" }) {
         }
         console.error(err);
         toast.error(
-          isCreate
+          handleAdminError(err, isCreate
             ? "Không thể tải danh mục!"
-            : "Không thể tải thông tin sản phẩm!",
+            : "Không thể tải thông tin sản phẩm!"),
         );
         navigate("/admin/san-pham");
       } finally {
@@ -354,7 +354,7 @@ export default function ProductForm({ mode = "edit" }) {
     } catch (err) {
       console.error(err);
       toast.error(
-        getAdminErrorMessage(
+        handleAdminError(
           err,
           isCreate
             ? "Không thể thêm sản phẩm!"

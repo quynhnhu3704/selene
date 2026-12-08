@@ -2,7 +2,7 @@ import { ACTIVITY_STATUSES, getActivityStatus } from "../activityStatus";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../../utils/connectionError";
 import EmptyState from "../../../../components/common/EmptyState";
 import AdminSelect from "../../components/AdminSelect";
@@ -178,6 +178,11 @@ export default function PromotionPage({ create = false }) {
         }
       } catch (apiErr) {
         if (!isCurrentRequest) return;
+        if (apiErr.response?.status === 403) {
+          setError(handleAdminError(apiErr));
+          setLoading(false);
+          return;
+        }
         if (isConnectionError(apiErr)) {
           setConnectionError(true);
           setError("Không thể tải thông tin khuyến mãi!");
@@ -447,7 +452,7 @@ export default function PromotionPage({ create = false }) {
       navigate(back);
     } catch (err) {
       toast.error(
-        getAdminErrorMessage(
+        handleAdminError(
           err,
           "Đã xảy ra lỗi khi lưu chương trình khuyến mãi!",
         ),
@@ -545,7 +550,7 @@ export default function PromotionPage({ create = false }) {
           </Link>
           <AdminSaveButton
             onClick={handleSubmit}
-            disabled={loading || Boolean(error)}
+            disabled={loading || error !== ""}
             saving={saving}
           >
             {create ? "Thêm khuyến mãi" : "Lưu thay đổi"}
@@ -565,7 +570,7 @@ export default function PromotionPage({ create = false }) {
           message={error}
           onRetry={() => setRevision((value) => value + 1)}
         />
-      ) : error ? (
+      ) : error === null ? null : error ? (
         <div className="bg-white rounded-3 p-4 border text-center py-5">
           <div className="text-danger fs-1 mb-2">
             <i className="bi bi-exclamation-circle" />

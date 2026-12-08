@@ -1,5 +1,5 @@
 // Only advertise permissions that are enforced by implemented endpoints.
-const implemented = new Set([
+export const implemented = new Set([
   "user:view",
   "user:create",
   "user:update",

@@ -4,7 +4,7 @@ import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Promotions/OrderDiscounts.jsx
 import { useState, useMemo, useRef, useEffect } from "react";
@@ -128,12 +128,12 @@ export default function OrderDiscounts() {
         setDiscounts([]);
         if (isConnectionError(err)) {
           setConnectionError(
-            getAdminErrorMessage(err, "Không thể tải danh sách voucher."),
+            handleAdminError(err, "Không thể tải danh sách voucher."),
           );
         } else {
           setConnectionError("");
           toast.error(
-            getAdminErrorMessage(err, "Không thể tải danh sách voucher."),
+            handleAdminError(err, "Không thể tải danh sách voucher."),
           );
         }
       } finally {
@@ -193,7 +193,7 @@ export default function OrderDiscounts() {
       );
     } catch (err) {
       toast.error(
-        getAdminErrorMessage(err, "Không thể đổi trạng thái voucher."),
+        handleAdminError(err, "Không thể đổi trạng thái voucher."),
       );
     } finally {
       setUpdatingVoucherId("");

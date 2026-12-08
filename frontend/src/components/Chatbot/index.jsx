@@ -1326,7 +1326,7 @@ function Chatbot() {
     }
 
     if (
-      currentUserRole === "customer" &&
+      ["customer", "admin", "staff"].includes(currentUserRole) &&
       hasPendingHandoff &&
       guestMessages.length > 0 &&
       !syncingGuestRef.current

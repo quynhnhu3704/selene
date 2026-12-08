@@ -2,7 +2,7 @@ import { ACTIVITY_STATUSES, getActivityStatus } from "../activityStatus";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../../utils/connectionError";
 import AdminSelect from "../../components/AdminSelect";
 import { DateInput } from "../../../../components/common/DatePicker";
@@ -116,6 +116,11 @@ export default function VoucherPage({ create = false }) {
         }
       } catch (apiErr) {
         if (!isCurrentRequest) return;
+        if (apiErr.response?.status === 403) {
+          setError(handleAdminError(apiErr));
+          setLoading(false);
+          return;
+        }
         if (isConnectionError(apiErr)) {
           setConnectionError(true);
           setError("Không thể tải thông tin mã giảm giá!");
@@ -254,7 +259,7 @@ export default function VoucherPage({ create = false }) {
       navigate(back);
     } catch (err) {
       toast.error(
-        getAdminErrorMessage(err, "Đã xảy ra lỗi khi lưu mã giảm giá!"),
+        handleAdminError(err, "Đã xảy ra lỗi khi lưu mã giảm giá!"),
       );
     } finally {
       setSaving(false);
@@ -357,7 +362,7 @@ export default function VoucherPage({ create = false }) {
           </Link>
           <AdminSaveButton
             onClick={handleSubmit}
-            disabled={loading || Boolean(error)}
+            disabled={loading || error !== ""}
             saving={saving}
           >
             {create ? "Thêm mã giảm giá" : "Lưu thay đổi"}
@@ -377,7 +382,7 @@ export default function VoucherPage({ create = false }) {
           message={error}
           onRetry={() => setRevision((value) => value + 1)}
         />
-      ) : error ? (
+      ) : error === null ? null : error ? (
         <div className="bg-white rounded-3 p-4 border text-center py-5">
           <div className="text-danger fs-1 mb-2">
             <i className="bi bi-exclamation-circle" />

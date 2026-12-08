@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
+import Loading from "../common/Loading";
 
 export default function ChatPanel({
   conversation,
@@ -50,8 +51,7 @@ export default function ChatPanel({
     return (
       <div className="support-chat-panel">
         <div className="support-empty py-5">
-          <div className="spinner-border text-secondary mb-3" role="status" />
-          <h5>Đang tải tin nhắn...</h5>
+          <Loading text="Đang tải tin nhắn..." />
         </div>
       </div>
     );
@@ -101,6 +101,7 @@ export default function ChatPanel({
           isCustomer={isCustomer}
           showAvatars={!isCustomer}
           staffAvatar={user?.avatar_url}
+          customerAvatar={conversation?.customer?.avatar_url || conversation?.customer_avatar_url}
           customerName={customerName}
           hasMore={pagination?.has_more}
           loadingMore={loadingMore}

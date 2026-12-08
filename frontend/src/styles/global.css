@@ -9744,63 +9744,95 @@ body p.empty-state-text {
 .admin-support .support-toolbar {
   flex-shrink: 0;
 }
-.admin-support .support-chip {
-  border: 0;
-  border-radius: 14px;
-  padding: 11px 16px;
-  font-weight: 600;
+.admin-support .support-inbox-tabs {
+  margin: 12px 12px 0;
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
-.admin-support .support-chip-count {
-  font-size: inherit;
+.admin-support .support-inbox-tabs .adm-tab-btn {
+  flex: 1 0 auto;
+  font-size: 12.5px;
+}
+.admin-support .support-inbox-search {
+  flex: none;
+  max-width: none;
+  min-width: 0;
+  margin: 12px;
+}
+.admin-support .support-inbox-search-clear {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 10px;
+}
+.admin-support .support-chat-meta .adm-status {
+  flex-shrink: 0;
+}
+.admin-support .support-chat-identity {
+  min-width: 0;
+  flex: 1;
+}
+.admin-support .support-chat-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  min-width: 0;
+}
+.admin-support .support-chat-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.admin-support .support-chat-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+}
+.admin-support .support-chat-header {
+  gap: 16px;
+  flex-wrap: nowrap;
+}
+.admin-support .support-status {
+  flex-shrink: 0;
+}
+.admin-support .support-conv-name {
+  min-width: 0;
+}
+.admin-support .support-conv-time {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.admin-support .support-conversation:focus-visible,
+.admin-support .support-inbox-tabs .adm-tab-btn:focus-visible {
+  outline: 2px solid #871b1b;
+  outline-offset: -2px;
 }
 .admin-support .support-connection {
-  padding: 10px 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
 }
 .admin-support .support-workspace {
   flex: 1;
   min-height: 0;
   height: auto;
-  border-radius: 20px;
-  box-shadow: 0 3px 16px #871b1b08;
+  border-radius: 14px;
+  box-shadow: none;
 }
 .admin-support .support-conversations {
-  width: clamp(300px, 32%, 410px);
+  width: clamp(300px, 30%, 380px);
   min-height: 0;
   background: #fff;
-}
-.admin-support .support-filter-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
-  padding: 12px 8px;
-  overflow: visible;
-}
-.admin-support .support-filter-tab {
-  justify-content: center;
-  padding: 9px 3px;
-  gap: 4px;
-  font-size: 11px;
-}
-.admin-support .support-filter-tab > .bi {
-  display: none;
-}
-.admin-support .support-filter-tab.active {
-  background: #a33333;
-}
-.admin-support .support-search-box {
-  padding: 12px 14px;
-}
-.admin-support .support-search-input {
-  padding-block: 10px;
-}
-.admin-support .support-search-icon {
-  left: 24px;
 }
 .admin-support .support-conversation-scroll {
   padding: 4px 8px;
 }
 .admin-support .support-conversation {
-  padding: 16px 12px;
+  padding: 12px;
   gap: 12px;
   border-radius: 12px;
   align-items: flex-start;
@@ -9810,7 +9842,7 @@ body p.empty-state-text {
   overflow: hidden;
 }
 .admin-support .support-conversation.selected::before {
-  background: #a33333;
+  background: #871b1b;
   width: 4px;
 }
 .admin-support .support-avatar {
@@ -9831,7 +9863,7 @@ body p.empty-state-text {
   color: var(--bs-secondary);
 }
 .admin-support .support-conv-header {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   row-gap: 2px;
 }
 .admin-support .support-conv-name {
@@ -9844,12 +9876,12 @@ body p.empty-state-text {
   margin-block: 5px 8px;
 }
 .admin-support .support-chat-header {
-  padding: 16px 22px;
+  padding: 16px 20px;
   flex-shrink: 0;
 }
 .admin-support .support-chat-header strong {
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 700;
 }
 .admin-support .support-messages {
   background: #fff;
@@ -9863,13 +9895,13 @@ body p.empty-state-text {
 }
 .admin-support .support-bubble {
   max-width: min(80%, 560px);
-  background: #f5f3f3;
-  border-radius: 16px;
+  background: #f3f3f1;
+  border-radius: 12px;
   padding: 12px 14px;
 }
 .admin-support .support-message-row.own .support-bubble {
-  background: #a33333;
-  border-radius: 16px;
+  background: #871b1b;
+  border-radius: 12px;
 }
 .admin-support .support-bubble small {
   font-size: 11px;
@@ -9917,25 +9949,22 @@ body p.empty-state-text {
   padding: 7px 9px;
   gap: 8px;
   border: 1px solid #ebe7e7;
-  border-radius: 15px;
-  box-shadow: 0 2px 7px #00000010;
+  border-radius: 10px;
+  box-shadow: none;
 }
 .admin-support .support-composer textarea {
   border-color: #f2eeee;
   border-radius: 12px;
   min-height: 40px;
   max-height: 120px;
+  min-width: 0;
 }
 .admin-support .support-composer > button {
   width: 36px;
   height: 36px;
   flex-shrink: 0;
   padding: 6px;
-  border-radius: 10px;
-}
-.admin-support .support-composer > button[type="submit"] {
-  background: #a33333;
-  border-color: #a33333;
+  border-radius: 6px;
 }
 .admin-support .btn-outline-dark {
   --bs-btn-hover-bg: whitesmoke;
@@ -10024,10 +10053,10 @@ body p.empty-state-text {
     top: 80px;
   }
   .admin-support .support-messages {
-    padding: 16px 12px;
+    padding: 12px;
   }
 }
-@media (max-width: 767px) {
+@media (max-width: 900px) {
   .adm-content:has(> .admin-support) {
     display: block;
   }
@@ -10046,22 +10075,30 @@ body p.empty-state-text {
   .admin-support .support-main {
     height: 540px;
   }
-  .admin-support .support-chip {
-    padding: 8px 10px;
-  }
-  .admin-support .support-message-avatar {
+    .admin-support .support-message-avatar {
     width: 26px;
     height: 26px;
   }
-}
-.admin-support .support-filter-tab {
-  font-size: 12px;
+  .admin-support .support-chat-header {
+    flex-wrap: wrap;
+    padding: 14px;
+    gap: 12px;
+  }
+  .admin-support .support-chat-identity {
+    flex-basis: 100%;
+  }
+  .admin-support .support-chat-actions {
+    flex-wrap: wrap;
+  }
+  .admin-support .support-composer {
+    flex-wrap: wrap;
+  }
+  .admin-support .support-composer textarea {
+    flex: 1 1 140px;
+  }
 }
 .admin-support :is(.support-conv-name, .support-preview, .support-bubble) {
   font-size: 14px;
-}
-.admin-support .support-chip {
-  font-size: 13px;
 }
 .admin-support .support-status {
   font-size: 12px;
@@ -10080,7 +10117,7 @@ body p.empty-state-text {
   width: 36px;
   height: 36px;
   padding: 6px;
-  border-radius: 10px;
+  border-radius: 6px;
 }
 .admin-support .support-emoji-picker {
   position: absolute;
@@ -10102,7 +10139,7 @@ body p.empty-state-text {
   border-radius: 6px;
 }
 .admin-support .support-emoji-picker button:hover {
-  background: #f5f3f3;
+  background: #f3f3f1;
 }
 
 /* ==========================================================================

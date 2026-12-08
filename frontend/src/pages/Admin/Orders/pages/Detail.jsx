@@ -1,7 +1,8 @@
+import PermissionDenied from "../../components/PermissionDenied";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../../utils/connectionError";
 import MoneyInput from "../../components/MoneyInput";
 import AdminSaveButton from "../../components/AdminSaveButton";
@@ -45,10 +46,9 @@ export default function OrderDetail({ readOnly = false }) {
       ? requestedReturn
       : base;
   const user = getUser();
-  const isOwner = user?.role === "admin";
+  const isOwner = ["admin", "staff"].includes(user?.role);
   const canEdit =
-    ["admin", "staff"].includes(user?.role) &&
-    user?.permissions?.includes("order:update");
+    ["admin", "staff"].includes(user?.role);
   const editInformation = !readOnly && isOwner && canEdit;
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -82,7 +82,7 @@ export default function OrderDetail({ readOnly = false }) {
         if (isCurrentRequest) setConnectionError(isConnectionError(err));
         if (isCurrentRequest)
           setError(
-            getAdminErrorMessage(err, "Không thể tải chi tiết đơn hàng!"),
+            handleAdminError(err, "Không thể tải chi tiết đơn hàng!"),
           );
       })
       .finally(() => {
@@ -133,7 +133,7 @@ export default function OrderDetail({ readOnly = false }) {
       toast.success(result.message || "Cập nhật đơn hàng thành công!");
       navigate(back);
     } catch (err) {
-      toast.error(getAdminErrorMessage(err, "Không thể cập nhật đơn hàng!"));
+      toast.error(handleAdminError(err, "Không thể cập nhật đơn hàng!"));
     } finally {
       setSaving(false);
     }
@@ -163,15 +163,14 @@ export default function OrderDetail({ readOnly = false }) {
         />
       </>
     );
-  if (error || !order || (!readOnly && !canEdit))
+  if (!readOnly && !canEdit) return <PermissionDenied />;
+  if (error || !order)
     return (
       <>
         <Helmet>
           <title>{`${title} | Selene`}</title>
         </Helmet>
-        <div className="alert alert-danger">
-          {error || "Bạn không có quyền chỉnh sửa đơn hàng!"}
-        </div>
+        {error && <div className="alert alert-danger">{error}</div>}
         <Link to={back}>Quay lại danh sách</Link>
       </>
     );

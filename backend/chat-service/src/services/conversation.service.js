@@ -28,6 +28,18 @@ const messagePageLimit = (limit) => {
   return value;
 };
 
+async function addSenderAvatars(messages, customerInfo) {
+  const ids = [...new Set(messages.filter((m) => m.sender_type !== "ai" && m.sender_id).map((m) => String(m.sender_id)))];
+  const profiles = new Map(await Promise.all(ids.map(async (id) => [
+    id,
+    id === String(customerInfo?.account_id) ? customerInfo : await CustomerModel.findByAccountId(id),
+  ])));
+  return messages.map((message) => ({
+    ...message,
+    sender_avatar_url: message.sender_type === "ai" ? null : profiles.get(String(message.sender_id))?.avatar_url || null,
+  }));
+}
+
 export const ConversationService = {
   // Lấy danh sách các cuộc trò chuyện
   getConversations: async (user, { status, search, order }) => {
@@ -42,7 +54,11 @@ export const ConversationService = {
       ]);
 
     return {
-      conversations,
+      conversations: await (async () => {
+        const ids = [...new Set(conversations.map((c) => c.customer_id).filter(Boolean))];
+        const avatars = new Map(await Promise.all(ids.map(async (id) => [id, (await CustomerModel.findByAccountId(id)).avatar_url])));
+        return conversations.map((conversation) => ({ ...conversation, customer_avatar_url: avatars.get(conversation.customer_id) || null }));
+      })(),
       summary: {
         waitingCount,
         processingCount,
@@ -127,7 +143,7 @@ export const ConversationService = {
       assigned_staff_id: assignedStaffId,
       customer: customerInfo,
       orders,
-      messages: formattedMessages,
+      messages: await addSenderAvatars(formattedMessages, customerInfo),
       pagination: {
         limit: fetchLimit,
         has_more: messagesResult.has_more,
@@ -225,7 +241,7 @@ export const ConversationService = {
       assigned_staff_id: assignedStaffId,
       customer: customerInfo,
       orders,
-      messages: formattedMessages,
+      messages: await addSenderAvatars(formattedMessages, customerInfo),
       pagination: {
         limit: fetchLimit,
         has_more: messagesResult.has_more,

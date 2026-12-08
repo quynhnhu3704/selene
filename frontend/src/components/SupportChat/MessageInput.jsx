@@ -118,13 +118,13 @@ export default function MessageInput({
       {replyingTo && (
         <div className="support-reply-banner">
           <div className="support-reply-banner-body">
-            <div className="support-reply-banner-title">
+            <div className="support-reply-banner-title gap-2">
               <svg
                 width="13"
                 height="13"
                 viewBox="0 0 24 24"
                 fill="#0084ff"
-                className="me-1.5"
+                className="flex-shrink-0"
                 style={{ display: "inline-block", verticalAlign: "-2px" }}
               >
                 <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
@@ -266,7 +266,11 @@ export default function MessageInput({
         />
         <button
           type="button"
-          className="support-composer-btn"
+          className={
+            isCustomer
+              ? "support-composer-btn"
+              : "form-btn btn btn-retry btn-outline-dark mb-0"
+          }
           onClick={() => fileInputRef.current?.click()}
           disabled={disabled || sending}
           title="Đính kèm hình ảnh, video hoặc tệp tin (hỗ trợ chọn nhiều tệp)"
@@ -337,7 +341,9 @@ export default function MessageInput({
         />
 
         <button
-          className="btn btn-dark"
+          className={
+            isCustomer ? "btn btn-dark" : "form-btn btn btn-dark mb-0"
+          }
           type="submit"
           disabled={
             disabled || sending || (!content.trim() && files.length === 0)

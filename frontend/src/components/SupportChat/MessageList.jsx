@@ -1,3 +1,5 @@
+import Avatar from "./Avatar";
+import botAvatar from "../../assets/images/default-chatbot.png";
 import EmptyState from "../common/EmptyState";
 import Loading from "../common/Loading";
 import { useEffect, useRef, useState } from "react";
@@ -165,6 +167,7 @@ export default function MessageList({
   onRemoveReaction,
   showAvatars = false,
   staffAvatar,
+  customerAvatar,
 }) {
   const [activePickerMessageId, setActivePickerMessageId] = useState(null);
   const [detailModalMessageId, setDetailModalMessageId] = useState(null);
@@ -378,7 +381,7 @@ export default function MessageList({
             {/* Nếu là tin nhắn của chính mình: nút hành động xuất hiện bên trái */}
             {showAvatars && !own && (
               <span className="support-message-avatar" aria-hidden="true">
-                <i className="bi bi-person-fill" />
+                <Avatar src={message.sender_avatar_url || customerAvatar} />
               </span>
             )}
             {own && actionButtons}
@@ -735,11 +738,9 @@ export default function MessageList({
             {!own && actionButtons}
             {showAvatars && own && (
               <span className="support-message-avatar" aria-hidden="true">
-                {staffAvatar ? (
-                  <AttachmentImage src={staffAvatar} name="Nhân viên" />
-                ) : (
-                  <i className="bi bi-person-fill" />
-                )}
+                <Avatar src={message.sender_type === "ai"
+                  ? botAvatar
+                  : message.sender_avatar_url || (String(message.sender_id) === String(accountId) ? staffAvatar : null)} />
               </span>
             )}
           </div>

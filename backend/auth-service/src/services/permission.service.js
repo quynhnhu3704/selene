@@ -11,9 +11,9 @@ const requirePermissionManager = async (accountId) => {
   if (
     !account ||
     account.status !== "active" ||
-    Number(account.role_id) !== 1
+    ![1, 2].includes(Number(account.role_id))
   ) {
-    throw { status: 403, message: "Chỉ chủ cửa hàng được quản lý phân quyền!" };
+    throw { status: 403, message: "Chỉ quản trị viên và nhân viên được quản lý phân quyền!" };
   }
 };
 

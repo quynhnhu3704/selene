@@ -61,8 +61,7 @@ export const createChatSocket = (server) => {
       Math.max(0, socket.user.exp * 1000 - Date.now()),
     );
     socket.on("disconnect", () => clearTimeout(timer));
-    if (socket.user.role === "customer")
-      socket.join(`customer:${socket.user.accountId}`);
+    socket.join(`customer:${socket.user.accountId}`);
     if (hasPermission(socket.user, "chat:view")) socket.join("support:staff");
     socket.on("conversation:join", async (id, ack) => {
       try {

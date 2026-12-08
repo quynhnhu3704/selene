@@ -44,11 +44,11 @@ import * as wishlistController from "../controllers/wishlist.controller.js";
 import * as searchHistoryController from "../controllers/searchHistory.controller.js";
 
 const router = express.Router();
-const requireOwner = (req, res, next) => {
-  if (Number(req.user?.role_id) !== 1)
+const requireManager = (req, res, next) => {
+  if (![1, 2].includes(Number(req.user?.role_id)))
     return res.status(403).json({
       status: 403,
-      message: "Chỉ chủ cửa hàng được quản lý quyền và vai trò!",
+      message: "Chỉ quản trị viên và nhân viên được quản lý quyền và vai trò!",
     });
   next();
 };
@@ -167,28 +167,28 @@ router.put(
 router.get(
   "/manage/permissions",
   verifyToken,
-  requireOwner,
+  requireManager,
   verifyPermission("permission:view"),
   handleGetAllPermissions,
 );
 router.post(
   "/manage/permission/add",
   verifyToken,
-  requireOwner,
+  requireManager,
   verifyPermission("permission:create"),
   handleCreatePermission,
 );
 router.put(
   "/manage/permission/update/:permissionId",
   verifyToken,
-  requireOwner,
+  requireManager,
   verifyPermission("permission:update"),
   handleUpdatePermission,
 );
 router.put(
   "/manage/permission/change-status/:permissionId",
   verifyToken,
-  requireOwner,
+  requireManager,
   verifyPermission("permission:update"),
   handleTogglePermissionStatus,
 );
@@ -197,7 +197,7 @@ router.put(
 router.put(
   "/manage/role/change-status/:roleId",
   verifyToken,
-  requireOwner,
+  requireManager,
   verifyPermission("role:update"),
   handleToggleRoleStatus,
 );

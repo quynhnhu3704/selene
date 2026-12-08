@@ -1,7 +1,7 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 // frontend\src\pages\Admin\Products\index.jsx
@@ -143,7 +143,7 @@ export default function AdminProducts() {
         console.error(err);
         setConnectionError(isConnectionError(err));
         setError(
-          getAdminErrorMessage(err, "Không thể tải danh sách sản phẩm!"),
+          handleAdminError(err, "Không thể tải danh sách sản phẩm!"),
         );
       } finally {
         if (isCurrentRequest) setLoading(false);
@@ -264,7 +264,7 @@ export default function AdminProducts() {
       console.error(err);
 
       toast.error(
-        getAdminErrorMessage(err, "Không thể cập nhật trạng thái sản phẩm!"),
+        handleAdminError(err, "Không thể cập nhật trạng thái sản phẩm!"),
       );
     } finally {
       setUpdatingProductId("");
@@ -298,7 +298,7 @@ export default function AdminProducts() {
     } catch (err) {
       console.error(err);
       toast.error(
-        getAdminErrorMessage(err, "Lỗi khi tải file hoặc xuất dữ liệu Excel!"),
+        handleAdminError(err, "Lỗi khi tải file hoặc xuất dữ liệu Excel!"),
       );
     } finally {
       setExporting(false);

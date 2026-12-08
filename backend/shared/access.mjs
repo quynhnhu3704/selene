@@ -1,3 +1,5 @@
+import { implemented } from "./permission-policy.mjs";
+
 // Never authorize from the permission snapshot in a previously issued JWT.
 export async function resolveAccountAccess(db, claims) {
   if (!claims.accountId)
@@ -17,7 +19,7 @@ export async function resolveAccountAccess(db, claims) {
     ...claims,
     role_id: data.role_id,
     role: { 1: "admin", 2: "staff", 3: "customer" }[data.role_id] || null,
-    permissions: [
+    permissions: [1, 2].includes(Number(data.role_id)) ? [...implemented] : [
       ...new Set(
         (data.roles.role_permissions || [])
           .filter((row) => row.permissions?.status === "active")

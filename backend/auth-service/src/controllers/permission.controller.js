@@ -61,7 +61,7 @@ export const handleGetPermissionsByAccountId = async (req, res) => {
 
     if (
       String(accountId) !== String(req.user.accountId) &&
-      Number(req.user.role_id) !== 1
+      ![1, 2].includes(Number(req.user.role_id))
     ) {
       return res.status(403).json({
         status: 403,

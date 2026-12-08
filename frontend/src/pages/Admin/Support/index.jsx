@@ -2,9 +2,11 @@ import EmptyState from "../../../components/common/EmptyState";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../utils/connectionError";
 import { useEffect, useState, useCallback, useRef } from "react";
+import Avatar from "../../../components/SupportChat/Avatar";
+import { getProfile } from "../../../services/user.service";
 import ChatPanel from "../../../components/SupportChat/ChatPanel";
 import {
   STATUS_FILTERS,
@@ -28,6 +30,12 @@ import { getUser } from "../../../utils/auth";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
 import { parseChatDate, formatChatTime } from "../../../utils/chatTime";
+
+const SUPPORT_BADGE_CLASSES = {
+  waiting: "text-warning bg-warning-subtle",
+  active: "text-success bg-success-subtle",
+  closed: "text-secondary bg-secondary-subtle",
+};
 
 // Helper định dạng thời gian thân thiện cho danh sách hội thoại
 function formatConversationTime(dateStr) {
@@ -61,16 +69,15 @@ function formatConversationTime(dateStr) {
   return `${date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })} ${timeString}`;
 }
 
-// Lấy chữ cái đầu làm avatar
-function getAvatarInitial(name) {
-  if (!name || typeof name !== "string") return "K";
-  const trimmed = name.trim();
-  const parts = trimmed.split(" ");
-  const lastPart = parts[parts.length - 1];
-  return lastPart.charAt(0).toUpperCase() || "K";
-}
-
 function SupportInbox() {
+  const [staffAvatar, setStaffAvatar] = useState(null);
+  useEffect(() => {
+    let active = true;
+    getProfile().then((res) => {
+      if (active) setStaffAvatar(res.data.profile?.avatar_url || null);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [conversations, setConversations] = useState([]);
   const [summary, setSummary] = useState({
     waitingCount: 0,
@@ -162,7 +169,7 @@ function SupportInbox() {
         console.error("Lỗi khi tải danh sách cuộc trò chuyện:", err);
         setConnectionError(isConnectionError(err));
         setError(
-          getAdminErrorMessage(err, "Không thể tải danh sách cuộc trò chuyện!"),
+          handleAdminError(err, "Không thể tải danh sách cuộc trò chuyện!"),
         );
       } finally {
         if (requestId === listRequestRef.current) {
@@ -231,7 +238,7 @@ function SupportInbox() {
       console.error("Lỗi khi tải chi tiết tin nhắn:", err);
       if (!isSilent) {
         setDetailError(
-          getAdminErrorMessage(
+          handleAdminError(
             err,
             "Không thể tải danh sách tin nhắn của cuộc trò chuyện.",
           ),
@@ -572,7 +579,7 @@ function SupportInbox() {
     } catch (err) {
       console.error("Lỗi khi nhận xử lý cuộc trò chuyện:", err);
       toast.error(
-        getAdminErrorMessage(
+        handleAdminError(
           err,
           "Không thể nhận xử lý cuộc trò chuyện. Vui lòng thử lại!",
         ),
@@ -661,7 +668,7 @@ function SupportInbox() {
     } catch (err) {
       console.error("Lỗi khi đóng hội thoại:", err);
       toast.error(
-        getAdminErrorMessage(
+        handleAdminError(
           err,
           "Không thể đóng cuộc trò chuyện. Vui lòng thử lại!",
         ),
@@ -760,7 +767,7 @@ function SupportInbox() {
       );
     } catch (err) {
       console.error("Lỗi khi gửi tin nhắn admin:", err);
-      toast.error(getAdminErrorMessage(err, "Không thể gửi tin nhắn!"));
+      toast.error(handleAdminError(err, "Không thể gửi tin nhắn!"));
       throw err;
     }
   };
@@ -854,7 +861,7 @@ function SupportInbox() {
         prev ? { ...prev, messages: prevMessages } : prev,
       );
       toast.error(
-        getAdminErrorMessage(err, "Không thể thả biểu cảm tin nhắn!"),
+        handleAdminError(err, "Không thể thả biểu cảm tin nhắn!"),
       );
     }
   };
@@ -916,7 +923,7 @@ function SupportInbox() {
       setDetailData((prev) =>
         prev ? { ...prev, messages: prevMessages } : prev,
       );
-      toast.error(getAdminErrorMessage(err, "Không thể gỡ biểu cảm!"));
+      toast.error(handleAdminError(err, "Không thể gỡ biểu cảm!"));
     }
   };
 
@@ -1123,7 +1130,7 @@ function SupportInbox() {
       }
     } catch (err) {
       console.error("Lỗi khi tự động tải tin nhắn cũ:", err);
-      toast.error("Không thể tải tin nhắn cũ. Vui lòng thử lại!");
+      toast.error(handleAdminError(err, "Không thể tải tin nhắn cũ. Vui lòng thử lại!"));
     } finally {
       jumpingRef.current = false;
       setLoadingMore(false);
@@ -1133,22 +1140,6 @@ function SupportInbox() {
     (summary.waitingCount || 0) +
     (summary.processingCount || 0) +
     (summary.closedCount || 0);
-
-  // Lấy số lượng theo tab filter
-  const getFilterBadgeCount = (key) => {
-    switch (key) {
-      case "all":
-        return totalCount;
-      case "waiting":
-        return summary.waitingCount || 0;
-      case "processing":
-        return summary.processingCount || 0;
-      case "closed":
-        return summary.closedCount || 0;
-      default:
-        return 0;
-    }
-  };
 
   const isWaitingTab = status === "waiting" || status === "pending";
 
@@ -1182,30 +1173,30 @@ function SupportInbox() {
       {/* Tiêu đề & Thống kê trạng thái */}
       <div className="support-toolbar d-flex align-items-center justify-content-between flex-wrap gap-3">
         <div>
-          <div className="support-summary-chips">
-            <span className="support-chip">
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <span className="adm-status adm-status-wide rounded-pill gap-2 text-secondary bg-secondary-subtle">
               <i className="bi bi-chat-dots text-muted" />
               Tổng cộng:{" "}
-              <strong className="support-chip-count">{totalCount}</strong>
+              <strong>{totalCount}</strong>
             </span>
-            <span className="support-chip waiting text-warning bg-warning-subtle">
+            <span className="adm-status adm-status-wide rounded-pill gap-2 text-warning bg-warning-subtle">
               <i className="bi bi-clock-history text-warning" />
               Chờ hỗ trợ:{" "}
-              <strong className="support-chip-count">
+              <strong>
                 {summary.waitingCount || 0}
               </strong>
             </span>
-            <span className="support-chip processing text-success bg-success-subtle">
+            <span className="adm-status adm-status-wide rounded-pill gap-2 text-success bg-success-subtle">
               <i className="bi bi-arrow-repeat text-success" />
               Đang xử lý:{" "}
-              <strong className="support-chip-count">
+              <strong>
                 {summary.processingCount || 0}
               </strong>
             </span>
-            <span className="support-chip closed text-secondary bg-secondary-subtle">
+            <span className="adm-status adm-status-wide rounded-pill gap-2 text-secondary bg-secondary-subtle">
               <i className="bi bi-check2-circle text-secondary" />
               Đã đóng:{" "}
-              <strong className="support-chip-count">
+              <strong>
                 {summary.closedCount || 0}
               </strong>
             </span>
@@ -1216,7 +1207,7 @@ function SupportInbox() {
         <div className="d-flex align-items-center gap-2">
           <button
             type="button"
-            className="form-btn btn btn-retry btn-outline-dark mb-0 d-flex align-items-center gap-1"
+            className="form-btn btn btn-retry btn-outline-dark mb-0 fw-semibold d-flex align-items-center gap-2"
             onClick={() => fetchList(status, debouncedSearch, false)}
             disabled={loading || refreshing}
             title="Tải lại danh sách"
@@ -1227,8 +1218,16 @@ function SupportInbox() {
             <span>{refreshing ? "Đang tải..." : "Làm mới"}</span>
           </button>
 
-          <span className={`support-connection ${connectionStatus}`}>
-            <span className="support-connection-dot" />
+          <span
+            className={`adm-status adm-status-wide rounded-pill gap-2 ${
+              connectionStatus === "online"
+                ? "text-success bg-success-subtle"
+                : connectionStatus === "connecting"
+                  ? "text-warning bg-warning-subtle"
+                  : "text-secondary bg-secondary-subtle"
+            }`}
+          >
+            <i className="bi bi-circle-fill" aria-hidden="true" />
             {connectionStatus === "online" && "Trực tuyến"}
             {connectionStatus === "connecting" && "Đang kết nối..."}
             {connectionStatus === "offline" && "Ngoại tuyến"}
@@ -1242,7 +1241,7 @@ function SupportInbox() {
         <aside className="support-conversations">
           {/* Tabs bộ lọc trạng thái */}
           <div
-            className="support-filter-tabs"
+            className="adm-tabs support-inbox-tabs"
             onWheel={(e) => {
               if (e.deltaY !== 0) {
                 e.currentTarget.scrollLeft += e.deltaY;
@@ -1253,25 +1252,22 @@ function SupportInbox() {
               <button
                 key={tab.key}
                 type="button"
-                className={`support-filter-tab${status === tab.key ? " active" : ""}`}
+                className={`adm-tab-btn${status === tab.key ? " active" : ""}`}
                 aria-pressed={status === tab.key}
                 onClick={() => setStatus(tab.key)}
               >
-                <i className={`bi ${tab.icon}`} />
                 <span>{tab.label}</span>
-                <span className="badge bg-secondary">
-                  {getFilterBadgeCount(tab.key)}
-                </span>
               </button>
             ))}
           </div>
 
           {/* Ô tìm kiếm hội thoại */}
-          <div className="support-search-box">
-            <i className="bi bi-search support-search-icon" />
+          <div className="adm-toolbar-search support-inbox-search">
+            <i className="bi bi-search" />
             <input
               type="text"
-              className="support-search-input"
+              className="form-control pe-4"
+              aria-label="Tìm theo tên khách, nội dung"
               placeholder="Tìm theo tên khách, nội dung..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -1279,18 +1275,18 @@ function SupportInbox() {
             {search && (
               <button
                 type="button"
-                className="support-search-clear"
+                className="btn-close support-inbox-search-clear"
+                aria-label="Xóa tìm kiếm"
                 onClick={() => setSearch("")}
                 title="Xóa tìm kiếm"
               >
-                ✕
               </button>
             )}
           </div>
 
           {/* Gợi ý thứ tự chờ tăng dần cho tab Chờ hỗ trợ */}
           {isWaitingTab && (
-            <div className="support-sort-hint">
+            <div className="d-flex align-items-center gap-2 px-3 pb-2 small text-muted">
               <i className="bi bi-clock-history" />
               <span>Sắp xếp: Thời gian tăng dần (cũ nhất trước)</span>
             </div>
@@ -1314,7 +1310,7 @@ function SupportInbox() {
                 </div>
                 <button
                   type="button"
-                  className="btn btn-sm btn-outline-dark"
+                  className="form-btn btn btn-retry btn-outline-dark mb-0 fw-semibold"
                   onClick={() => fetchList(status, debouncedSearch, false)}
                 >
                   <i className="bi bi-arrow-clockwise me-1" /> Thử lại
@@ -1354,7 +1350,7 @@ function SupportInbox() {
                 {search && (
                   <button
                     type="button"
-                    className="btn btn-sm btn-outline-secondary mt-2"
+                    className="form-btn btn btn-retry btn-outline-dark mb-0 mt-2"
                     onClick={() => setSearch("")}
                   >
                     Xóa tìm kiếm
@@ -1372,7 +1368,6 @@ function SupportInbox() {
                 const statusClass = getStatusClass(item.status);
                 const statusLabel = getStatusLabel(item.status);
                 const customerName = item.customer_name || "Khách hàng";
-                const avatarChar = getAvatarInitial(customerName);
                 const timeText = formatConversationTime(
                   item.last_message_at || item.created_at,
                 );
@@ -1386,7 +1381,7 @@ function SupportInbox() {
                   >
                     {/* Avatar */}
                     <div className={`support-avatar ${statusClass}`}>
-                      {avatarChar}
+                      <Avatar src={item.customer_avatar_url} alt={customerName} />
                     </div>
 
                     {/* Nội dung tóm tắt */}
@@ -1413,7 +1408,7 @@ function SupportInbox() {
                       </div>
 
                       <div className="support-conv-footer">
-                        <span className={`support-status ${statusClass}`}>
+                        <span className={`adm-status adm-status-wide rounded-pill ${SUPPORT_BADGE_CLASSES[statusClass]}`}>
                           {statusLabel}
                         </span>
 
@@ -1435,26 +1430,26 @@ function SupportInbox() {
           {selected ? (
             <>
               <div className="support-chat-header">
-                <div>
+                <div className="support-chat-identity">
                   <strong>
                     {currentDetail?.customer_name ||
                       currentDetail?.customer?.full_name ||
                       selected.customer_name ||
                       "Khách hàng"}
                   </strong>
-                  <div className="mt-1 d-flex align-items-center gap-2">
+                  <div className="support-chat-meta">
                     <span
-                      className={`support-status ${getStatusClass(currentStatus)}`}
+                      className={`adm-status adm-status-wide rounded-pill ${SUPPORT_BADGE_CLASSES[getStatusClass(currentStatus)]}`}
                     >
                       {getStatusLabel(currentStatus)}
                     </span>
-                    <small className="text-muted">
+                    <small className="support-chat-id text-muted" title={selected.conversation_id}>
                       Mã: {selected.conversation_id}
                     </small>
                   </div>
                 </div>
 
-                <div className="d-flex gap-2">
+                <div className="support-chat-actions">
                   {canShowCustomerInfo && (
                     <button
                       type="button"
@@ -1470,7 +1465,7 @@ function SupportInbox() {
                   {(isPending || isClosed) && (
                     <button
                       type="button"
-                      className="form-btn btn btn-outline-danger mb-0 fw-semibold d-inline-flex align-items-center gap-1"
+                      className="form-btn btn btn-dark mb-0 fw-semibold d-inline-flex align-items-center gap-2"
                       onClick={handleAssign}
                       disabled={assigning || closing}
                     >
@@ -1486,7 +1481,7 @@ function SupportInbox() {
                   {!isClosed && !isPending && (
                     <button
                       type="button"
-                      className="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1"
+                      className="form-btn btn btn-outline-danger mb-0 fw-semibold d-inline-flex align-items-center gap-2"
                       onClick={handleClose}
                       disabled={closing}
                       title="Kết thúc và đóng cuộc trò chuyện này"
@@ -1507,14 +1502,14 @@ function SupportInbox() {
 
               <ChatPanel
                 key={selected.conversation_id}
-                conversation={selected}
+                conversation={currentDetail || selected}
                 customerName={
                   currentDetail?.customer_name ||
                   currentDetail?.customer?.full_name ||
                   selected.customer_name ||
                   "Khách hàng"
                 }
-                user={currentUser}
+                user={{ ...currentUser, avatar_url: staffAvatar || currentUser.avatar_url }}
                 messages={currentDetail?.messages || []}
                 loading={detailLoading}
                 error={detailError}

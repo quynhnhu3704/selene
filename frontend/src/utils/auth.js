@@ -38,5 +38,5 @@ export const saveUser = (user) => {
 
 export const isAdmin = () => {
   const user = getUser();
-  return user?.role?.toLowerCase() === "admin";
+  return ["admin", "staff"].includes(user?.role?.toLowerCase());
 };

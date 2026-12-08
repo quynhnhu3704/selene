@@ -1,7 +1,8 @@
+import PermissionDenied from "../../components/PermissionDenied";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../../utils/connectionError";
 import MoneyInput from "../../components/MoneyInput";
 import Address from "../../../../components/common/Address";
@@ -51,8 +52,7 @@ export default function CreateOrder() {
   const [error, setError] = useState("");
   const user = getUser();
   const canCreate =
-    ["admin", "staff"].includes(user?.role) &&
-    user?.permissions?.includes("order:create");
+    ["admin", "staff"].includes(user?.role);
   useEffect(() => {
     if (!canCreate) return;
     let current = true;
@@ -80,7 +80,7 @@ export default function CreateOrder() {
               return;
             }
             toast.error(
-              "Không thể tải khách hàng. Kiểm tra quyền xem khách hàng.",
+              handleAdminError(err, "Không thể tải khách hàng!"),
             );
           }
         });
@@ -111,7 +111,7 @@ export default function CreateOrder() {
               setProductConnectionError(true);
               return;
             }
-            toast.error("Không thể tải sản phẩm!");
+            toast.error(handleAdminError(err, "Không thể tải sản phẩm!"));
           }
         });
     }, 250);
@@ -144,10 +144,10 @@ export default function CreateOrder() {
         // Keep the ID used to fetch this product with its snapshot.
         setProduct({ ...data, product_id: id });
       }
-    } catch {
+    } catch (err) {
       if (request === productRequest.current) {
         setSelectedProductId("");
-        toast.error("Không thể tải biến thể sản phẩm!");
+        toast.error(handleAdminError(err, "Không thể tải biến thể sản phẩm!"));
       }
     }
   };
@@ -193,19 +193,19 @@ export default function CreateOrder() {
       toast.success("Tạo đơn hàng thành công!");
       navigate(`/admin/don-hang/${encodeURIComponent(data.order_id)}`);
     } catch (err) {
-      setError(getAdminErrorMessage(err, "Không thể tạo đơn hàng!"));
+      setError(handleAdminError(err, "Không thể tạo đơn hàng!"));
     } finally {
       setSaving(false);
     }
   };
   if (!canCreate)
     return (
-      <div className="alert alert-danger">
+      <>
         <Helmet>
           <title>Thêm đơn hàng | Selene</title>
         </Helmet>
-        Bạn không có quyền thêm đơn hàng.
-      </div>
+        <PermissionDenied />
+      </>
     );
   return (
     <>

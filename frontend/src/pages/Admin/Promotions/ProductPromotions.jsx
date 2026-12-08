@@ -3,7 +3,7 @@ import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
   isConnectionError,
-  getAdminErrorMessage,
+  handleAdminError,
 } from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Promotions/ProductPromotions.jsx
 import { useState, useMemo, useRef, useEffect } from "react";
@@ -160,12 +160,12 @@ export default function ProductPromotions() {
         });
         if (isConnectionError(err)) {
           setConnectionError(
-            getAdminErrorMessage(err, "Không thể tải danh sách khuyến mãi."),
+            handleAdminError(err, "Không thể tải danh sách khuyến mãi."),
           );
         } else {
           setConnectionError("");
           toast.error(
-            getAdminErrorMessage(err, "Không thể tải danh sách khuyến mãi."),
+            handleAdminError(err, "Không thể tải danh sách khuyến mãi."),
           );
         }
       } finally {
@@ -210,7 +210,7 @@ export default function ProductPromotions() {
     } catch (err) {
       console.error(err);
       toast.error(
-        getAdminErrorMessage(
+        handleAdminError(
           err,
           "Không thể thay đổi trạng thái khuyến mãi. Vui lòng thử lại!",
         ),
