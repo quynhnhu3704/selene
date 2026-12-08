@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import re
+from typing import Any
 
 from app.clients.llm_client import LLMClient
 from app.core.config import settings
@@ -13,7 +14,16 @@ from app.workers.base import BaseWorker
 logger = logging.getLogger(__name__)
 
 
-_VALID_INTENTS = {"compare", "followup", "alternative", "new_search", "chitchat", "order_handoff", "clarify"}
+_VALID_INTENTS = {
+    "compare",
+    "followup",
+    "alternative",
+    "new_search",
+    "chitchat",
+    "order_handoff",
+    "order_confirm",
+    "clarify",
+}
 _SKU_PATTERN = re.compile(r"\b[A-Z]{1,3}\d{3,6}\b")
 _BOLD_PRODUCT_PATTERN = re.compile(r"\*\*([^*]{4,90})\*\*")
 _LIST_PRODUCT_PATTERN = re.compile(
@@ -25,7 +35,7 @@ _REPLY_PRODUCT_PREFIX_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _ORDINAL_PRODUCT_PATTERN = re.compile(
-    r"(?:mẫu|cái|bộ|sản\s*phẩm|chiếc)\s*(?:đầu\s*tiên|đầu\b|thứ\s*([1-5])|số\s*([1-5]))",
+    r"(?:mẫu|cái|bộ|sản\s*phẩm|chiếc)\s*(?:đầu\s*tiên|đầu\b|(?:thứ\s*|số\s*)?([1-9]\d*)(?:\b))",
     re.IGNORECASE,
 )
 
@@ -139,7 +149,7 @@ _FOLLOWUP_HINT_PATTERN = re.compile(
     r"|lên\s*đơn|chốt\s*(?:đơn|mẫu)|đặt\s*(?:hàng|mua)"
     r"|(?:cao\s*1m\d{1,2}|1m\d{1,2}\s*(?:nặng\s*)?\d+\s*kg|\d+\s*kg\s*(?:mặc|vừa|size))"
     r"|gợi\s*ý\s*(?:cách\s*)?phối\s*đồ|phối\s*(?:với|cùng)\s*(?:gì|đồ\s*gì)"
-    r"|(?:mẫu|cái|bộ)\s*(?:đầu\s*tiên|đầu\b|thứ\s*[1-5]|số\s*[1-5]))",
+    r"|(?:mẫu|cái|bộ)\s*(?:đầu\s*tiên|đầu\b|thứ\s*[1-9]\d*|số\s*[1-9]\d*))",
     re.IGNORECASE,
 )
 
@@ -157,7 +167,7 @@ _ACCESSORY_CLARIFICATION_PROMPT_PATTERN = re.compile(
 _EXPLICIT_ACTIVE_PRODUCT_REF_PATTERN = re.compile(
     r"(?:^\[Về\s+sản\s+phẩm:"
     r"|(?:mẫu|bộ|set|váy|đầm|áo|quần|sản\s*phẩm|chiếc|cái)\s*(?:này|đó|trên|vừa\s*rồi)"
-    r"|(?:mẫu|cái|bộ|sản\s*phẩm|chiếc)\s*(?:đầu\s*tiên|đầu\b|thứ\s*[1-5]|số\s*[1-5]))",
+    r"|(?:mẫu|cái|bộ|sản\s*phẩm|chiếc)\s*(?:đầu\s*tiên|đầu\b|thứ\s*[1-9]\d*|số\s*[1-9]\d*))",
     re.IGNORECASE,
 )
 
@@ -195,12 +205,63 @@ _COMPARE_HINT_PATTERN = re.compile(
 )
 
 _VAGUE_QUERY_PATTERN = re.compile(
-    r"(?:tư\s*vấn\s*(?:(?:cho|giúp)\s*(?:mình|em|tôi)\s*)?(?:bộ\s*)?(?:đồ|trang\s*phục)?(?:\s*(?:cho|giúp)\s*(?:mình|em|tôi))?"
-    r"|hôm\s*nay\s*mặc\s*gì"
-    r"|shop\s*có\s*(?:đồ|mẫu)\s*gì"
-    r"|gợi\s*ý\s*(?:(?:cho|giúp)\s*(?:mình|em|tôi)\s*)?(?:vài\s*mẫu|đồ)?(?:\s*(?:cho|giúp)\s*(?:mình|em|tôi))?)\s*$",
+    r"(?:tư\s*vấn\s*(?:(?:cho|giúp)\s*(?:mình|em|tôi)\s*)?(?:một\s*)?(?:bộ\s*)?(?:đồ|trang\s*phục|quần\s*áo)?"
+    r"(?:\s*(?:cho|giúp)\s*(?:mình|em|tôi))?(?:\s+(?:đẹp|nhé|nha|ạ|nhỉ|đi|với))*\s*$"
+    r"|(?:hôm\s*nay|tuần\s*này|cuối\s*tuần)\s*mặc\s*gì"
+    r"|mặc\s*gì\s*(?:đẹp|bây\s*giờ|nhỉ|hôm\s*nay|tuần\s*này|đi\b)"
+    r"|shop\s*có\s*(?:đồ|mẫu|quần\s*áo|trang\s*phục)\s*gì"
+    r"|gợi\s*ý\s*(?:(?:cho|giúp)\s*(?:mình|em|tôi)\s*)?(?:một\s*(?:vài\s*)?|vài\s*)?(?:mẫu|đồ|trang\s*phục|quần\s*áo)?"
+    r"(?:\s*(?:cho|giúp)\s*(?:mình|em|tôi))?(?:\s+(?:đẹp|nhé|nha|ạ|nhỉ|đi|với))*\s*$)",
     re.IGNORECASE,
 )
+
+_GENERIC_CLOTHES_SPAN_PATTERN = re.compile(
+    r"(?<!\w)quần\s+áo(?!\s+dài)(?!\w)",
+    re.IGNORECASE,
+)
+
+_GENERIC_GARMENT_PATTERN = re.compile(
+    r"(?<!\w)(?:trang\s*phục|quần\s*áo(?!\s+dài)|bộ\s*cánh|outfit"
+    r"|đồ\s*(?:đẹp|mới|mặc|đi\s+\w+|nữ|thời\s*trang|gì|nào|hợp)"
+    r"|(?:mua|tìm|chọn|xem)\s+(?:một\s+)?(?:bộ\s+)?đồ(?!\s*(?:lót|ngủ|bơi)\b)"
+    r"|mẫu\s*(?:đẹp|mới|nào|gì))(?!\w)",
+    re.IGNORECASE,
+)
+
+_SHOPPING_INTENT_PATTERN = re.compile(
+    r"(?:muốn\s*(?:mua|tìm|chọn|xem|mặc)|cần\s*(?:mua|tìm|chọn|tư\s*vấn)"
+    r"|tìm\s*(?:mua|giúp|cho)|tư\s*vấn|gợi\s*ý|chọn\s*(?:giúp|cho)"
+    r"|shop\s*có|bên\s*(?:shop|bạn)\s*có|mặc\s*gì"
+    r"|cho\s*(?:mình|em|tôi)\s*(?:xem|tìm|chọn)|\bmua\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_vague_category_query(cleaned: str, msg_cat_key: str, has_images: bool = False) -> bool:
+    """Return True when the customer asks for clothing/outfit advice without specifying a concrete category."""
+    if not cleaned or has_images or msg_cat_key:
+        return False
+    if _VAGUE_QUERY_PATTERN.search(cleaned):
+        return True
+    return bool(_SHOPPING_INTENT_PATTERN.search(cleaned) and _GENERIC_GARMENT_PATTERN.search(cleaned))
+
+
+def _is_in_initial_vague_discovery(history: list[dict[str, str]]) -> bool:
+    """Return True when the conversation opened with a vague request and no products have been advised yet."""
+    if not history:
+        return False
+    if _extract_recent_products_from_history(history, limit=1):
+        return False
+    recent_user_msgs = [
+        " ".join((item.get("text") or "").split())
+        for item in history[-6:]
+        if item.get("role") == "user" and (item.get("text") or "").strip()
+    ]
+    if not recent_user_msgs:
+        return False
+    first_user_msg = recent_user_msgs[0]
+    first_cat_key = extract_primary_category(first_user_msg)[0]
+    return _is_vague_category_query(first_user_msg, first_cat_key, has_images=False)
 
 _AFFIRMATIVE_REPLY_PATTERN = re.compile(
     r"^(?:có|vâng|dạ|ok|oke|okay|được|ừ|uh)(?:[\s,!.]*(?:gợi\s*ý|xem|mình\s*muốn\s*xem|giúp\s*mình|nhé|nha|ạ|đi|luôn))*[\s!.]*$",
@@ -283,15 +344,52 @@ _ORDER_HANDOFF_PATTERN = re.compile(
     r"lên\s*đơn|tạo\s*đơn(?:\s*hàng)?"
     r"|(?<!\w)chốt\s*(?:đơn|mẫu|cái|bộ|set|chiếc|sản\s*phẩm|size|màu|luôn|ngay|nhé|nha|ạ|đi|giúp|cho)"
     r"|(?:mình|em|tôi|cho\s*(?:mình|em|tôi))\s*chốt\b"
-    r"|đặt\s*(?:đơn|hàng|mua|luôn|ngay|(?:giúp|cho)\s*(?:mình|em|tôi)|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm)\s*(?:này|đó|trên|đầu|thứ\s*[1-5]|số\s*[1-5])|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+)"
+    r"|đặt\s*(?:đơn|hàng|mua|luôn|ngay|(?:giúp|cho)\s*(?:mình|em|tôi)|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm)\s*(?:này|đó|trên|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+)"
     r"|(?:cho\s*(?:mình|em|tôi)|mình|em|tôi)\s*đặt\s+(?:mẫu|cái|bộ|set|chiếc|em\s*này|\d+)"
-    r"|mua\s*(?:luôn|ngay|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm)\s*(?:này|đó|trên|đầu|thứ\s*[1-5]|số\s*[1-5]))"
-    r"|(?:mình|em|tôi|cho\s*(?:mình|em|tôi))\s*lấy\s*(?:(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm)\s*(?:này|đó|trên|đầu|thứ\s*[1-5]|số\s*[1-5])|em\s*này|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+|màu\s+\w+|luôn|ngay)"
+    r"|mua\s*(?:luôn|ngay|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm|mấy\s*mẫu|các\s*mẫu|những\s*mẫu|tất\s*cả|hết)\s*(?:này|đó|trên|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)?)"
+    r"|(?:mình|em|tôi|cho\s*(?:mình|em|tôi))\s*(?:muốn\s*)?lấy\s*(?:(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm|mấy\s*mẫu|các\s*mẫu|những\s*mẫu|tất\s*cả|hết)\s*(?:này|đó|trên|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)?|em\s*này|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+|màu\s+\w+|luôn|ngay|giúp|cho|nhé|nha|ạ|$)"
+    r"|(?<!\w)lấy\s+(?:cái|mẫu|bộ|set|chiếc|áo|váy|đầm|quần|em)\s*(?:này|đó|trên|kia|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)"
+    r"|(?<!\w)lấy\b[^.!?]{0,45}\b(?:cho\s*(?:mình|em|tôi)|giúp\s*(?:mình|em|tôi))"
     r"|(?:ship|giao\s*hàng|gửi\s*hàng)\s*(?:cho\s*(?:mình|em|tôi)|giúp\s*(?:mình|em|tôi)|luôn|ngay|(?:mẫu|bộ|cái|set)\s*(?:này|đó))"
     r"|(?:thanh\s*toán|chuyển\s*khoản)\s*(?:luôn|ngay|giúp\s*(?:mình|em|tôi)|nhé|nha|ạ)"
     r")",
     re.IGNORECASE,
 )
+
+_SHORT_BUY_INTENT_WITH_HISTORY_PATTERN = re.compile(
+    r"^(?:shop\s*ơi[\s,!]*)?(?:mình|em|tôi|cho\s*(?:mình|em|tôi))?\s*(?:muốn\s*)?(?:mua|lấy|đặt)(?:\s*(?:luôn|ngay|hết|tất\s*cả|mấy\s*mẫu\s*(?:này|trên)|các\s*mẫu\s*(?:này|trên)|mẫu\s*(?:này|trên)|nhé|nha|ạ|đi|với|giúp\s*(?:mình|em|tôi)))*[\s!.,?]*$",
+    re.IGNORECASE,
+)
+
+_ORDER_CONFIRM_PROMPT_MARKER_RE = re.compile(
+    r"(?:chuẩn\s*bị\s*lên\s*đơn|cập\s*nhật\s*lại\s*danh\s*sách|bấm\s*xác\s*nhận\s*bên\s*dưới|bỏ\s*bớt\s*/\s*thêm\s*sản\s*phẩm|muốn\s*đặt\s*\d+\s*sản\s*phẩm)",
+    re.IGNORECASE,
+)
+_ORDER_REMOVE_PROMPT_MARKER_RE = re.compile(
+    r"(?:muốn\s*bỏ\s*sản\s*phẩm\s*số\s*mấy|nhắn\s*tên\s*hoặc\s*số\s*thứ\s*tự\s*mẫu\s*muốn\s*bỏ)",
+    re.IGNORECASE,
+)
+_ORDER_CONFIRM_YES_RE = re.compile(
+    r"^(?:vâng|dạ|ok|oke|okay|đồng\s*ý|xác\s*nhận|đúng\s*rồi|chốt|ừ|uh)"
+    r"(?:[\s,!.]*(?:tôi|mình|em)?\s*(?:muốn\s*)?(?:đặt|chốt|lấy|mua|lên\s*đơn)"
+    r"(?:\s+\d+\s*sản\s*phẩm(?:\s*trên)?)?"
+    r"|[\s,!.]*(?:luôn|ngay|đi|nhé|nha|ạ|giúp\s*(?:mình|em|tôi)))*[\s!.,?]*$",
+    re.IGNORECASE,
+)
+_ORDER_REMOVE_ITEM_RE = re.compile(
+    r"(?:bỏ(?:\s*bớt)?|xóa|hủy|không\s*lấy|ko\s*lấy|bớt\b)",
+    re.IGNORECASE,
+)
+_ORDER_KEEP_ONLY_RE = re.compile(
+    r"(?:chỉ\s*(?:lấy|mua|đặt|giữ)|giữ\s*lại\s*mỗi)",
+    re.IGNORECASE,
+)
+_ORDER_ADD_ITEM_RE = re.compile(
+    r"(?:lấy\s*thêm|mua\s*thêm|đặt\s*thêm|cộng\s*thêm|\bthêm\b)",
+    re.IGNORECASE,
+)
+_HEIGHT_CM_RE = re.compile(r"(?:1\s*m\s*(\d{1,2})|(\d{3})\s*cm)", re.IGNORECASE)
+_WEIGHT_KG_RE = re.compile(r"(\d{2,3}(?:[.,]\d)?)\s*kg", re.IGNORECASE)
 
 
 _EXPLICIT_SEARCH_INTENT_PATTERN = re.compile(
@@ -487,13 +585,17 @@ def _detect_clarify_or_info_request(cleaned: str, has_images: bool = False) -> s
     return ""
 
 
-def _is_order_handoff_message(cleaned: str) -> bool:
+def _is_order_handoff_message(cleaned: str, history: list[dict[str, str]] | None = None) -> bool:
     """Return True when the customer expresses clear order-closing / checkout intent."""
     if not cleaned:
         return False
     if _ORDER_HANDOFF_EXCLUDE_PATTERN.search(cleaned):
         return False
-    return bool(_ORDER_HANDOFF_PATTERN.search(cleaned))
+    if _ORDER_HANDOFF_PATTERN.search(cleaned):
+        return True
+    if history and _SHORT_BUY_INTENT_WITH_HISTORY_PATTERN.match(cleaned):
+        return bool(_extract_recent_products_from_history(history, limit=1))
+    return False
 
 
 def _is_chitchat_message(cleaned: str, has_images: bool = False) -> bool:
@@ -529,7 +631,9 @@ def extract_all_categories(text: str) -> list[tuple[str, str]]:
     """Extract distinct non-overlapping canonical (category_key, category_label) pairs in appearance order."""
     if not text:
         return []
-    occupied: list[tuple[int, int]] = []
+    occupied: list[tuple[int, int]] = [
+        m.span() for m in _GENERIC_CLOTHES_SPAN_PATTERN.finditer(text)
+    ]
     matches: list[tuple[int, str, str]] = []
     seen_keys: set[str] = set()
 
@@ -553,6 +657,64 @@ def extract_primary_category(text: str) -> tuple[str, str]:
     return cats[0] if cats else ("", "")
 
 
+_ANCHOR_SUFFIX_RE = re.compile(
+    r"^\s*(?:[\wÀ-ỹà-ỹ]+\s+){0,4}(?:này|đó|trong\s*(?:ảnh|hình)|như\s*(?:ảnh|hình)|của\s*(?:mình|em|tôi))",
+    re.IGNORECASE,
+)
+_REQUEST_PREFIX_RE = re.compile(
+    r"(?:tìm|mua|xem|tư\s*vấn|gợi\s*ý|chọn|mẫu|kiểu|phối\s*(?:thêm|cùng|với)|kết\s*hợp\s*(?:cùng|với)|mặc\s*(?:cùng|với)|hợp\s*(?:với|cùng))\s*(?:[\wÀ-ỹà-ỹ]+\s+){0,2}$",
+    re.IGNORECASE,
+)
+_REQUEST_SUFFIX_RE = re.compile(
+    r"^\s*(?:[\wÀ-ỹà-ỹ]+\s+){0,2}(?:nào|gì|phù\s*hợp|hợp|đẹp)",
+    re.IGNORECASE,
+)
+
+
+def extract_requested_category(text: str) -> tuple[str, str]:
+    """Return the garment category the customer wants to buy/find (handling pairing sentences like 'chân váy này hợp với áo nào')."""
+    cats = extract_all_categories(text)
+    if not cats:
+        return "", ""
+    if len(cats) == 1:
+        return cats[0]
+
+    scored: list[tuple[int, int, str, str]] = []
+    occupied: list[tuple[int, int]] = [
+        m.span() for m in _GENERIC_CLOTHES_SPAN_PATTERN.finditer(text)
+    ]
+    seen_keys: set[str] = set()
+    for pattern, key, label in _CATEGORY_CANONICAL_RULES:
+        for m in pattern.finditer(text):
+            start, end = m.span()
+            if any(not (end <= s or start >= e) for s, e in occupied):
+                continue
+            occupied.append((start, end))
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            before = text[max(0, start - 35) : start]
+            after = text[end : min(len(text), end + 35)]
+            score = 0
+            if _REQUEST_PREFIX_RE.search(before):
+                score += 2
+            if _REQUEST_SUFFIX_RE.search(after):
+                score += 2
+            if _ANCHOR_SUFFIX_RE.search(after):
+                score -= 3
+            scored.append((score, -start, key, label))
+
+    if not scored:
+        return cats[0]
+    scored.sort(reverse=True)
+    if scored[0][0] > 0:
+        return scored[0][2], scored[0][3]
+    non_anchor = [item for item in scored if item[0] >= 0]
+    if non_anchor:
+        return non_anchor[0][2], non_anchor[0][3]
+    return cats[0]
+
+
 def _extract_explicit_traits(text: str) -> dict[str, list[str]]:
     lowered = (text or "").casefold()
     lengths = [label for pattern, label in _LENGTH_RULES if re.search(pattern, lowered)]
@@ -565,7 +727,7 @@ def _extract_explicit_traits(text: str) -> dict[str, list[str]]:
     return traits
 
 
-def _dedupe_preserve_order(items: list[str], limit: int) -> list[str]:
+def _dedupe_preserve_order(items: list[str], limit: int | None = None) -> list[str]:
     deduped: list[str] = []
     seen: set[str] = set()
     for item in items:
@@ -574,27 +736,83 @@ def _dedupe_preserve_order(items: list[str], limit: int) -> list[str]:
         if normalized and key not in seen:
             seen.add(key)
             deduped.append(normalized)
-        if len(deduped) >= limit:
+        if limit is not None and len(deduped) >= limit:
             break
     return deduped
 
 
-def _extract_products_from_text(text: str) -> list[str]:
+_CUSTOMER_OWNED_CONTEXT_RE = re.compile(
+    r"(?:có\s*sẵn\s*của\s*bạn|của\s*bạn\s*là|trong\s*(?:ảnh|hình)\s*(?:của\s*bạn\s*)?là|bạn\s*gửi\s*là)\s*$",
+    re.IGNORECASE,
+)
+_CUSTOMER_OWNED_LABEL_RE = re.compile(
+    r"(?:của\s*bạn|trong\s*(?:ảnh|hình)|có\s*sẵn|khách\s*gửi)",
+    re.IGNORECASE,
+)
+_POSITIVE_INTEREST_PATTERN = re.compile(
+    r"(?:(?:bộ|set|mẫu|cái|chiếc|áo|váy|đầm|quần)\s*(?:này|đó|trên|kia)\s*(?:đẹp|xinh|ưng|thích|ổn|hợp|được|ok|tuyệt)"
+    r"|(?:mình|em|tôi)\s*(?:thích|ưng|chọn|kết)\s*(?:bộ|set|mẫu|cái|chiếc|áo|váy|đầm|quần)\s*(?:này|đó|trên|kia)"
+    r"|^(?:đẹp\s*(?:nè|quá|lắm|nha|nhỉ)|xinh\s*(?:nè|quá|lắm|nha)|ưng\s*(?:quá|lắm|rồi|mẫu\s*này|bộ\s*này|set\s*này))[\s!.,]*$)",
+    re.IGNORECASE,
+)
+_RETROSPECTIVE_CATEGORY_REF_RE = re.compile(
+    r"(?<!\w)(set\s*bộ|set\s*đồ|set|bộ|áo\s*khoác|chân\s*váy|áo\s*dài|quần|đầm|váy|áo)\s+(?:trên\s*kia|trên|kia|đó|trước|lúc\s*nãy|vừa\s*rồi)",
+    re.IGNORECASE,
+)
+_NEGATIVE_INTEREST_PATTERN = re.compile(
+    r"(?:không\s*(?:thích|ưng|hợp|lấy|mua|đặt)|ko\s*(?:thích|ưng|hợp|lấy|mua|đặt)"
+    r"|chưa\s*(?:ưng|thích|hợp)|bỏ(?:\s*bớt)?|xóa|hủy)",
+    re.IGNORECASE,
+)
+_SINGLE_PRODUCT_INTEREST_FOLLOWUP_RE = re.compile(
+    r"(?:(?:mẫu|cái|bộ|set|chiếc|áo|váy|đầm|quần|em)\s*(?:này|đó)"
+    r"|tư\s*vấn\s*(?:kỹ|chi\s*tiết)|chọn\s*size|mặc\s*size|vừa\s*size|\bsize\b"
+    r"|\d+\s*kg|1\s*m\s*\d{1,2}|\d{3}\s*cm|phụ\s*kiện|phối\s*(?:đồ|cùng|với)|còn\s*(?:màu|size|hàng))",
+    re.IGNORECASE,
+)
+_DEICTIC_THIS_PRODUCT_RE = re.compile(
+    r"(?<!\w)(cái|mẫu|bộ|set\s*bộ|set\s*đồ|set|chiếc|chân\s*váy|áo\s*khoác|áo\s*dài|áo|váy|đầm|quần)\s*này\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_ALL_SHOWN_ORDER_RE = re.compile(
+    r"(?:(?:lấy|mua|đặt|chốt)\s*(?:hết|tất\s*cả|cả\s*(?:mấy|các|những|\d+)\s*(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm))|(?:tất\s*cả|hết)\s*(?:mấy|các|những)?\s*(?:mẫu|cái|bộ|set|sản\s*phẩm)\s*(?:này|trên|đó))",
+    re.IGNORECASE,
+)
+
+
+def _is_shop_product_bold_candidate(cleaned: str, before_context: str) -> bool:
+    """Return True if a **bold** span looks like a real Selene store product, not a customer's own garment."""
+    if len(cleaned) < 4 or _is_non_product_label(cleaned):
+        return False
+    if _CUSTOMER_OWNED_CONTEXT_RE.search(before_context) or _CUSTOMER_OWNED_LABEL_RE.search(cleaned):
+        return False
+    # Real Selene store products have either a SKU code or predominantly uppercase letters
+    if _SKU_PATTERN.search(cleaned):
+        return True
+    letters = [ch for ch in cleaned if ch.isalpha()]
+    if not letters:
+        return False
+    upper_ratio = sum(1 for ch in letters if ch.isupper()) / len(letters)
+    return upper_ratio >= 0.6
+
+
+def _extract_products_from_text(text: str, limit: int | None = None) -> list[str]:
     found: list[str] = []
     if not text:
         return found
-    for match in _BOLD_PRODUCT_PATTERN.findall(text):
-        cleaned = " ".join(match.split()).strip(" :.-")
-        if len(cleaned) >= 4 and not _is_non_product_label(cleaned):
+    for match in _BOLD_PRODUCT_PATTERN.finditer(text):
+        cleaned = " ".join(match.group(1).split()).strip(" :.-")
+        before = text[max(0, match.start() - 40) : match.start()]
+        if _is_shop_product_bold_candidate(cleaned, before):
             found.append(cleaned)
     for match in _LIST_PRODUCT_PATTERN.findall(text):
         cleaned = " ".join(match.split()).strip(" :.-")
-        if len(cleaned) >= 4 and not _is_non_product_label(cleaned):
+        if len(cleaned) >= 4 and not _is_non_product_label(cleaned) and not _CUSTOMER_OWNED_LABEL_RE.search(cleaned):
             found.append(cleaned)
     if not found:
         for sku in _SKU_PATTERN.findall(text):
             found.append(sku)
-    return _dedupe_preserve_order(found, 15)
+    return _dedupe_preserve_order(found, limit)
 
 
 def _extract_last_sentence(text: str) -> str:
@@ -782,6 +1000,21 @@ def _extract_usage_labels(text: str) -> list[str]:
     return labels
 
 
+def _extract_user_usage_context(cleaned: str, history: list[dict[str, str]]) -> str:
+    """Extract usage context / occasion strictly from customer messages (current + recent history)."""
+    current_labels = _extract_usage_labels(cleaned)
+    if current_labels:
+        return ", ".join(current_labels)
+
+    for item in reversed(history[-8:]):
+        if item.get("role") != "user":
+            continue
+        labels = _extract_usage_labels(item.get("text") or "")
+        if labels:
+            return ", ".join(labels)
+    return ""
+
+
 def _extract_usage_context(cleaned: str, history: list[dict[str, str]]) -> str:
     """Extract usage context / occasion from current message first, then recent history."""
     current_labels = _extract_usage_labels(cleaned)
@@ -870,6 +1103,334 @@ def _extract_customer_outfit_description(cleaned: str, history: list[dict[str, s
     return ""
 
 
+def _extract_user_measurements(
+    cleaned: str,
+    history: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Extract height_cm and weight_kg from current message or recent user history."""
+    height_cm: int | None = None
+    weight_kg: float | None = None
+
+    texts = [cleaned] + [
+        item.get("text") or ""
+        for item in reversed(history[-12:])
+        if item.get("role") == "user"
+    ]
+    for text in texts:
+        if not text:
+            continue
+        if height_cm is None:
+            hm = _HEIGHT_CM_RE.search(text)
+            if hm:
+                if hm.group(1):
+                    tail = hm.group(1)
+                    height_cm = 100 + (int(tail) * 10 if len(tail) == 1 else int(tail))
+                elif hm.group(2):
+                    height_cm = int(hm.group(2))
+        if weight_kg is None:
+            wm = _WEIGHT_KG_RE.search(text)
+            if wm:
+                try:
+                    weight_kg = float(wm.group(1).replace(",", "."))
+                except ValueError:
+                    pass
+        if height_cm is not None and weight_kg is not None:
+            break
+    return {"height_cm": height_cm, "weight_kg": weight_kg}
+
+
+def _last_assistant_is_order_confirm(history: list[dict[str, str]]) -> str:
+    """Return the last assistant message text if it was an order-confirmation prompt, else ''."""
+    for item in reversed(history[-2:]):
+        if item.get("role") in ("assistant", "bot", "model"):
+            text = (item.get("text") or "").strip()
+            if text and _ORDER_CONFIRM_PROMPT_MARKER_RE.search(text):
+                return text
+            return ""
+    return ""
+
+
+def _is_order_confirm_followup(cleaned: str, history: list[dict[str, str]]) -> bool:
+    """Return True if the user is replying to an active order-confirmation prompt."""
+    prev_prompt = _last_assistant_is_order_confirm(history)
+    if not cleaned or not prev_prompt:
+        return False
+    if (
+        _ORDER_CONFIRM_YES_RE.match(cleaned)
+        or _ORDER_REMOVE_ITEM_RE.search(cleaned)
+        or _ORDER_KEEP_ONLY_RE.search(cleaned)
+        or _ORDER_ADD_ITEM_RE.search(cleaned)
+        or _HAS_MEASUREMENT_VALUE_PATTERN.search(cleaned)
+    ):
+        return True
+    if _ORDER_REMOVE_PROMPT_MARKER_RE.search(prev_prompt):
+        prev_products = _extract_products_from_text(prev_prompt)
+        if _match_products_by_ref(cleaned, prev_products):
+            return True
+    return False
+
+
+def _match_products_by_ref(cleaned: str, products: list[str]) -> list[str]:
+    """Match one or more products from `products` referenced by ordinal, name, SKU, or category."""
+    if not cleaned or not products:
+        return []
+    matched: list[str] = []
+    for ord_match in _ORDINAL_PRODUCT_PATTERN.finditer(cleaned):
+        idx_str = ord_match.group(1)
+        idx = int(idx_str) - 1 if idx_str else 0
+        if 0 <= idx < len(products):
+            matched.append(products[idx])
+
+    if not matched and not _HAS_MEASUREMENT_VALUE_PATTERN.search(cleaned):
+        for num_match in re.finditer(
+            r"(?<!\w)(?:số\s*)?([1-9]\d*)(?!\w|\s*(?:kg|cm|m\d|k\b|tr|triệu|đ|vnđ))",
+            cleaned,
+            re.IGNORECASE,
+        ):
+            idx = int(num_match.group(1)) - 1
+            if 0 <= idx < len(products):
+                matched.append(products[idx])
+
+    cleaned_cf = cleaned.casefold()
+    for prod in products:
+        if prod.casefold() in cleaned_cf:
+            matched.append(prod)
+            continue
+        skus = _SKU_PATTERN.findall(prod)
+        if any(sku.casefold() in cleaned_cf for sku in skus):
+            matched.append(prod)
+
+    if not matched:
+        ref_cat = extract_primary_category(cleaned)[0]
+        if not ref_cat and re.search(r"(?<!\w)(?:set|bộ)(?!\w)", cleaned, re.IGNORECASE):
+            ref_cat = "set_bo"
+        if ref_cat:
+            matched.extend(p for p in products if extract_primary_category(p)[0] == ref_cat)
+
+    return _dedupe_preserve_order(matched, len(products))
+
+
+def _resolve_order_confirm_edit(
+    cleaned: str,
+    history: list[dict[str, str]],
+    current_products: list[str],
+    prev_prompt: str = "",
+) -> tuple[str, list[str]]:
+    """Resolve user response to an order_confirm prompt.
+
+    Returns (action, updated_products) where action is one of:
+    - 'confirm': user confirmed the order -> proceed to staff handoff
+    - 'update': updated/unchanged product list -> stay in order_confirm
+    - 'ask_remove': user wants to remove an item but didn't specify which
+    - 'ask_add': user wants to add another product but didn't specify what kind/item
+    - 'browse_add': user specified what new product they want to search/browse to add
+    """
+    if _ORDER_CONFIRM_YES_RE.match(cleaned):
+        return "confirm", current_products
+
+    if _ORDER_KEEP_ONLY_RE.search(cleaned):
+        kept = _match_products_by_ref(cleaned, current_products)
+        if kept:
+            return "update", kept
+        return "ask_remove", current_products
+
+    if _ORDER_REMOVE_ITEM_RE.search(cleaned):
+        to_remove = _match_products_by_ref(cleaned, current_products)
+        if to_remove:
+            remove_cf = {p.casefold() for p in to_remove}
+            remaining = [p for p in current_products if p.casefold() not in remove_cf]
+            return "update", remaining
+        return "ask_remove", current_products
+
+    if _ORDER_ADD_ITEM_RE.search(cleaned):
+        all_known: list[str] = []
+        for item in history:
+            if item.get("role") in ("assistant", "bot", "model"):
+                all_known = _dedupe_preserve_order(
+                    [*all_known, *_extract_products_from_text(item.get("text") or "")]
+                )
+        current_cf = {p.casefold() for p in current_products}
+        candidates = [p for p in all_known if p.casefold() not in current_cf]
+        # Only auto-add from history if user explicitly referenced an item by name or SKU
+        cleaned_cf = cleaned.casefold()
+        explicit_to_add = [
+            prod
+            for prod in candidates
+            if prod.casefold() in cleaned_cf
+            or any(sku.casefold() in cleaned_cf for sku in _SKU_PATTERN.findall(prod))
+        ]
+        if explicit_to_add:
+            return "update", _dedupe_preserve_order([*current_products, *explicit_to_add])
+        if not extract_primary_category(cleaned)[0] and not _SKU_PATTERN.search(cleaned):
+            return "ask_add", current_products
+        return "browse_add", current_products
+
+    if prev_prompt and _ORDER_REMOVE_PROMPT_MARKER_RE.search(prev_prompt):
+        to_remove = _match_products_by_ref(cleaned, current_products)
+        if to_remove:
+            remove_cf = {p.casefold() for p in to_remove}
+            remaining = [p for p in current_products if p.casefold() not in remove_cf]
+            return "update", remaining
+        if not _HAS_MEASUREMENT_VALUE_PATTERN.search(cleaned) and not extract_primary_category(cleaned)[0]:
+            return "ask_remove", current_products
+
+    if _HAS_MEASUREMENT_VALUE_PATTERN.search(cleaned):
+        return "update", current_products
+
+    return "browse_add", current_products
+
+
+def _extract_explicit_products_in_message(
+    text: str,
+    last_assistant_products: list[str],
+    known_products: list[str],
+) -> list[str]:
+    """Extract products explicitly referenced by [Về sản phẩm: ...], ordinal, exact name, or SKU."""
+    matched: list[str] = []
+    if not text:
+        return matched
+
+    prefix_match = _REPLY_PRODUCT_PREFIX_PATTERN.search(text)
+    if prefix_match:
+        target = " ".join(prefix_match.group(1).split()).strip()
+        if target and not _is_non_product_label(target):
+            matched.append(target)
+
+    if last_assistant_products:
+        for ord_match in _ORDINAL_PRODUCT_PATTERN.finditer(text):
+            idx_str = ord_match.group(1)
+            idx = int(idx_str) - 1 if idx_str else 0
+            if 0 <= idx < len(last_assistant_products):
+                matched.append(last_assistant_products[idx])
+
+    text_cf = text.casefold()
+    for prod in known_products:
+        prod_cf = prod.casefold()
+        if prod_cf in text_cf:
+            matched.append(prod)
+            continue
+        skus = _SKU_PATTERN.findall(prod)
+        if any(sku.casefold() in text_cf for sku in skus):
+            matched.append(prod)
+
+    return _dedupe_preserve_order(matched)
+
+
+def _collect_interested_products_from_history(
+    cleaned: str,
+    history: list[dict[str, str]],
+    limit: int | None = None,
+) -> list[str]:
+    """Scan full conversation history to collect ONLY products the customer explicitly showed interest in."""
+    all_known_products: list[str] = []
+    for item in history:
+        if item.get("role") in ("assistant", "bot", "model"):
+            prods = _extract_products_from_text(item.get("text") or "")
+            if prods:
+                all_known_products = _dedupe_preserve_order([*all_known_products, *prods])
+
+    interested: list[str] = []
+    known_products: list[str] = []
+    last_assistant_products: list[str] = []
+
+    for item in history:
+        role = item.get("role", "")
+        text = " ".join((item.get("text") or "").split())
+        if not text:
+            continue
+        if role in ("assistant", "bot", "model"):
+            prods = _extract_products_from_text(text)
+            if prods:
+                last_assistant_products = prods
+                known_products = _dedupe_preserve_order([*known_products, *prods])
+                if _ORDER_CONFIRM_PROMPT_MARKER_RE.search(text):
+                    # Sync with the reconciled order_confirm list (respects prior user removals/edits)
+                    interested = list(prods)
+        else:
+            explicit = _extract_explicit_products_in_message(
+                text, last_assistant_products, all_known_products
+            )
+            if _NEGATIVE_INTEREST_PATTERN.search(text):
+                to_remove = list(explicit)
+                if not to_remove and len(last_assistant_products) == 1:
+                    to_remove = [last_assistant_products[0]]
+                if to_remove:
+                    remove_cf = {p.casefold() for p in to_remove}
+                    interested = [p for p in interested if p.casefold() not in remove_cf]
+                continue
+
+            if explicit:
+                interested.extend(explicit)
+            elif last_assistant_products:
+                if _POSITIVE_INTEREST_PATTERN.search(text):
+                    if len(last_assistant_products) == 1:
+                        interested.append(last_assistant_products[0])
+                    else:
+                        user_cat = extract_primary_category(text)[0]
+                        if user_cat:
+                            matched_prods = [
+                                p
+                                for p in last_assistant_products
+                                if extract_primary_category(p)[0] == user_cat
+                            ]
+                            if len(matched_prods) == 1:
+                                interested.append(matched_prods[0])
+                elif len(last_assistant_products) == 1 and _SINGLE_PRODUCT_INTEREST_FOLLOWUP_RE.search(text):
+                    msg_cat = extract_primary_category(text)[0]
+                    prod_cat = extract_primary_category(last_assistant_products[0])[0]
+                    if not msg_cat or not prod_cat or msg_cat == prod_cat:
+                        interested.append(last_assistant_products[0])
+
+    # Also check products explicitly referenced in the current order message
+    if cleaned:
+        current_explicit = _extract_explicit_products_in_message(
+            cleaned, last_assistant_products, all_known_products
+        )
+        if _ORDER_KEEP_ONLY_RE.search(cleaned) and current_explicit:
+            return _dedupe_preserve_order(current_explicit, limit)
+
+        interested.extend(current_explicit)
+
+        if _EXPLICIT_ALL_SHOWN_ORDER_RE.search(cleaned) and last_assistant_products:
+            interested.extend(last_assistant_products)
+
+        for ref_match in _RETROSPECTIVE_CATEGORY_REF_RE.finditer(cleaned):
+            ref_token = ref_match.group(1)
+            ref_cat = "set_bo" if ref_token.casefold() in ("set", "bộ") else extract_primary_category(ref_token)[0]
+            if ref_cat:
+                already_has_cat = any(
+                    extract_primary_category(p)[0] == ref_cat for p in interested
+                )
+                if not already_has_cat:
+                    matching_known = [
+                        p for p in reversed(known_products) if extract_primary_category(p)[0] == ref_cat
+                    ]
+                    if len(matching_known) == 1:
+                        interested.append(matching_known[0])
+
+        if not current_explicit and last_assistant_products:
+            for deictic_match in _DEICTIC_THIS_PRODUCT_RE.finditer(cleaned):
+                if len(last_assistant_products) == 1:
+                    interested.append(last_assistant_products[0])
+                else:
+                    token = deictic_match.group(1)
+                    deictic_cat = (
+                        "set_bo"
+                        if token.casefold() in ("set", "bộ", "set bộ", "set đồ")
+                        else extract_primary_category(token)[0]
+                    )
+                    if deictic_cat:
+                        matched_prods = [
+                            p
+                            for p in last_assistant_products
+                            if extract_primary_category(p)[0] == deictic_cat
+                        ]
+                        if len(matched_prods) == 1:
+                            interested.append(matched_prods[0])
+
+    return _dedupe_preserve_order(interested, limit)
+
+
 def _resolve_followup_products(
     cleaned: str,
     history: list[dict[str, str]],
@@ -895,7 +1456,7 @@ def _resolve_followup_products(
 
     ord_match = _ORDINAL_PRODUCT_PATTERN.search(cleaned)
     if ord_match:
-        idx_str = ord_match.group(1) or ord_match.group(2)
+        idx_str = ord_match.group(1)
         idx = int(idx_str) - 1 if idx_str else 0
         if 0 <= idx < len(recent_products):
             return [recent_products[idx]]
@@ -929,6 +1490,7 @@ def _parse_rewrite_output(
                 intent = raw_intent if raw_intent in _VALID_INTENTS else "new_search"
                 is_vague = bool(parsed.get("is_vague", False))
                 raw_active = parsed.get("active_products")
+                active_limit = None if intent == "order_handoff" else 4
                 active_products = (
                     _dedupe_preserve_order(
                         [
@@ -936,7 +1498,7 @@ def _parse_rewrite_output(
                             for x in raw_active
                             if str(x).strip() and not _is_non_product_label(str(x))
                         ],
-                        4,
+                        active_limit,
                     )
                     if isinstance(raw_active, list)
                     else []
@@ -1005,9 +1567,12 @@ class RewriteWorker(BaseWorker):
             return context
 
         query_count = max(1, min(settings.rewrite_query_count, 5))
-        heuristic_vague = bool(_VAGUE_QUERY_PATTERN.search(cleaned))
-        is_order_handoff = _is_order_handoff_message(cleaned)
-        msg_cat_key, msg_cat_label = extract_primary_category(cleaned)
+        is_order_handoff = _is_order_handoff_message(cleaned, context.history)
+        order_confirm_prev = _last_assistant_is_order_confirm(context.history)
+        msg_cat_key, msg_cat_label = extract_requested_category(cleaned)
+        heuristic_vague = _is_vague_category_query(
+            cleaned, msg_cat_key, has_images=bool(context.images)
+        )
         history_cat_key, history_cat_label = _extract_recent_category_from_history(context.history)
         is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned))
         clarify_topic = _detect_clarify_or_info_request(cleaned, has_images=bool(context.images))
@@ -1033,10 +1598,49 @@ class RewriteWorker(BaseWorker):
             and not is_alternative_hint
         )
         fallback_active = (
-            _resolve_followup_products(cleaned, context.history)
-            if is_followup_hint and not is_custom_outfit
-            else []
+            _collect_interested_products_from_history(cleaned, context.history)
+            if is_order_handoff
+            else (
+                _resolve_followup_products(cleaned, context.history)
+                if is_followup_hint and not is_custom_outfit
+                else []
+            )
         )
+
+        # 0a. Xử lý phản hồi ngay sau bước xác nhận đơn (xác nhận chốt / gửi số đo / bỏ bớt / thêm sản phẩm)
+        if order_confirm_prev and not context.images:
+            current_order_products = _extract_products_from_text(order_confirm_prev)
+            if not current_order_products:
+                current_order_products = _collect_interested_products_from_history(cleaned, context.history)
+            action, updated_products = _resolve_order_confirm_edit(
+                cleaned, context.history, current_order_products, prev_prompt=order_confirm_prev
+            )
+            if action == "confirm":
+                context.handoff_to_staff = True
+                context.handoff_reason = "order_intent"
+                context.conversation_intent = "order_handoff"
+                context.active_product_names = updated_products
+                context.excluded_product_names = []
+                context.is_vague_query = False
+                context.rewritten_queries = []
+                context.rewritten_query = ""
+                return context
+            if action in ("update", "ask_remove", "ask_add"):
+                context.handoff_to_staff = False
+                context.handoff_reason = None
+                context.conversation_intent = "order_confirm"
+                if action == "ask_remove":
+                    context.clarify_topic = "order_remove"
+                elif action == "ask_add":
+                    context.clarify_topic = "order_add"
+                else:
+                    context.clarify_topic = ""
+                context.active_product_names = updated_products
+                context.excluded_product_names = []
+                context.is_vague_query = False
+                context.rewritten_queries = []
+                context.rewritten_query = ""
+                return context
 
         # Bỏ bước gọi LLM viết lại câu hỏi với tin nhắn chỉ có chữ (tiết kiệm 1 lượt gọi LLM).
         # Vẫn dùng LLM khi có ảnh vì cần hiểu ảnh để tạo truy vấn tìm kiếm.
@@ -1046,7 +1650,7 @@ class RewriteWorker(BaseWorker):
         if not use_llm_rewrite:
             context.category_exhausted = False
 
-            # 0. Khách có ý định chốt đơn / lên đơn -> chuyển sang nhân viên hỗ trợ
+            # 0. Khách có ý định chốt đơn / lên đơn -> nếu đã có sản phẩm trong lịch sử thì rà soát, tư vấn size & xin xác nhận trước khi chuyển nhân viên
             if is_order_handoff:
                 resolved_key = (
                     msg_cat_key
@@ -1058,22 +1662,28 @@ class RewriteWorker(BaseWorker):
                     or (extract_primary_category(fallback_active[0])[1] if fallback_active else "")
                     or history_cat_label
                 )
+                if fallback_active:
+                    context.handoff_to_staff = False
+                    context.handoff_reason = None
+                    context.conversation_intent = "order_confirm"
+                    context.active_category = resolved_key
+                    context.active_category_label = resolved_label
+                    context.active_product_names = fallback_active
+                    context.excluded_product_names = []
+                    context.is_vague_query = False
+                    context.rewritten_queries = []
+                    context.rewritten_query = ""
+                    return context
                 context.handoff_to_staff = True
                 context.handoff_reason = "order_intent"
-                context.conversation_intent = "followup" if fallback_active else "order_handoff"
+                context.conversation_intent = "order_handoff"
                 context.active_category = resolved_key
                 context.active_category_label = resolved_label
-                context.active_product_names = fallback_active
+                context.active_product_names = []
                 context.excluded_product_names = []
                 context.is_vague_query = False
-                context.rewritten_queries = (
-                    _dedupe_preserve_order([*fallback_active, cleaned], query_count)
-                    if fallback_active
-                    else []
-                )
-                context.rewritten_query = (
-                    context.rewritten_queries[0] if context.rewritten_queries else ""
-                )
+                context.rewritten_queries = []
+                context.rewritten_query = ""
                 return context
 
             # 1. Reply đồng ý theo đề xuất của bot ở lượt trước (vd: "Có, gợi ý giúp mình" sau khi bot hỏi gợi ý áo phối cùng)
@@ -1211,13 +1821,34 @@ class RewriteWorker(BaseWorker):
                 return context
 
             # 5. Tìm kiếm mới (có hoặc chưa có danh mục cụ thể)
+            in_initial_discovery = _is_in_initial_vague_discovery(context.history)
+            user_usage_ctx = _extract_user_usage_context(cleaned, context.history)
+            if in_initial_discovery and not context.images:
+                if msg_cat_key and not user_usage_ctx:
+                    context.conversation_intent = "clarify"
+                    context.clarify_topic = "occasion"
+                    context.active_category = msg_cat_key
+                    context.active_category_label = msg_cat_label
+                    context.active_product_names = []
+                    context.excluded_product_names = []
+                    context.is_vague_query = False
+                    context.rewritten_queries = []
+                    context.rewritten_query = ""
+                    return context
+                if not msg_cat_key and not history_cat_key:
+                    heuristic_vague = True
+
             context.conversation_intent = "new_search"
             context.active_category = msg_cat_key
             context.active_category_label = msg_cat_label
             context.active_product_names = []
             context.excluded_product_names = []
             context.is_vague_query = heuristic_vague
-            fallback_queries = [cleaned]
+            fallback_queries = (
+                [f"{msg_cat_label} {user_usage_ctx}", cleaned]
+                if msg_cat_key and user_usage_ctx and user_usage_ctx.casefold() not in cleaned.casefold()
+                else [cleaned]
+            )
             prefs = context.user_preferences
             if (
                 not msg_cat_key
@@ -1311,9 +1942,20 @@ class RewriteWorker(BaseWorker):
             queries = []
 
         if intent == "order_handoff" or is_order_handoff:
-            resolved_active = [
-                p for p in (active_products or fallback_active) if not _is_non_product_label(p)
+            history_interested = _collect_interested_products_from_history(cleaned, context.history)
+            cleaned_cf = cleaned.casefold()
+            explicit_llm_active = [
+                p
+                for p in (active_products or [])
+                if not _is_non_product_label(p)
+                and (
+                    p.casefold() in cleaned_cf
+                    or any(sku.casefold() in cleaned_cf for sku in _SKU_PATTERN.findall(p))
+                )
             ]
+            resolved_active = _dedupe_preserve_order(
+                [p for p in (*(history_interested or []), *explicit_llm_active) if not _is_non_product_label(p)]
+            )
             resolved_key = (
                 msg_cat_key
                 or (extract_primary_category(resolved_active[0])[0] if resolved_active else "")
@@ -1324,23 +1966,30 @@ class RewriteWorker(BaseWorker):
                 or (extract_primary_category(resolved_active[0])[1] if resolved_active else "")
                 or history_cat_label
             )
+            if resolved_active:
+                context.handoff_to_staff = False
+                context.handoff_reason = None
+                context.conversation_intent = "order_confirm"
+                context.active_category = resolved_key
+                context.active_category_label = resolved_label
+                context.is_vague_query = False
+                context.active_product_names = resolved_active
+                context.excluded_product_names = []
+                context.category_exhausted = False
+                context.rewritten_queries = []
+                context.rewritten_query = ""
+                return context
             context.handoff_to_staff = True
             context.handoff_reason = "order_intent"
-            context.conversation_intent = "followup" if resolved_active else "order_handoff"
+            context.conversation_intent = "order_handoff"
             context.active_category = resolved_key
             context.active_category_label = resolved_label
             context.is_vague_query = False
-            context.active_product_names = resolved_active
+            context.active_product_names = []
             context.excluded_product_names = []
             context.category_exhausted = False
-            context.rewritten_queries = (
-                _dedupe_preserve_order([*resolved_active, cleaned], query_count)
-                if resolved_active
-                else []
-            )
-            context.rewritten_query = (
-                context.rewritten_queries[0] if context.rewritten_queries else ""
-            )
+            context.rewritten_queries = []
+            context.rewritten_query = ""
             return context
 
         if clarify_topic and intent not in ("chitchat", "compare", "order_handoff"):
@@ -1377,7 +2026,8 @@ class RewriteWorker(BaseWorker):
         if not resolved_key and intent in ("alternative", "followup"):
             resolved_key = history_cat_key
             resolved_label = history_cat_label
-        if not resolved_key and queries:
+        effective_vague = (is_vague or heuristic_vague) and not resolved_key and not context.images
+        if not resolved_key and not effective_vague and queries:
             resolved_key, resolved_label = extract_primary_category(queries[0])
 
         excluded_products: list[str] = []
@@ -1396,6 +2046,21 @@ class RewriteWorker(BaseWorker):
             if resolved_label and not any(resolved_label.casefold() in q.casefold() for q in queries):
                 queries = _dedupe_preserve_order([f"{resolved_label} nữ thiết kế", *queries], query_count)
 
+        if intent == "new_search" and resolved_key and resolved_label:
+            allowed_keys = {"quan_dai", "quan_short"} if resolved_key == "quan_dai" else {resolved_key}
+            filtered_queries = [
+                q
+                for q in queries
+                if extract_primary_category(q)[0] in ("", *allowed_keys)
+            ]
+            if not any(extract_primary_category(q)[0] in allowed_keys for q in filtered_queries):
+                filtered_queries = [
+                    f"{resolved_label} nữ thiết kế thanh lịch",
+                    f"{resolved_label} nữ tôn dáng mẫu mới",
+                    *filtered_queries,
+                ]
+            queries = _dedupe_preserve_order(filtered_queries, query_count)
+
         if intent == "followup" and active_products:
             for prod in reversed(active_products):
                 if not any(prod.casefold() in q.casefold() for q in queries):
@@ -1404,7 +2069,7 @@ class RewriteWorker(BaseWorker):
         context.conversation_intent = intent
         context.active_category = resolved_key
         context.active_category_label = resolved_label
-        context.is_vague_query = is_vague or heuristic_vague
+        context.is_vague_query = effective_vague
         context.active_product_names = active_products if intent == "followup" else []
         context.excluded_product_names = excluded_products
         context.category_exhausted = False

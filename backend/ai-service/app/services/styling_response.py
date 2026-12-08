@@ -2,9 +2,31 @@
 import asyncio
 import json
 from app.schemas.styling import StylingState
-from app.services.styling_planner import parse_json
+from app.services.styling_planner import LABELS, STYLE_LABELS, parse_json
 from app.services.styling_rules import load_knowledge
 from app.core.config import settings
+from app.workers.response_worker import _upcoming_season_hint
+
+
+_LENGTH_LABELS = {'ngan': 'dáng ngắn', 'midi': 'dáng midi', 'dai': 'dáng dài'}
+_FIT_LABELS = {'om': 'phom ôm', 'suong': 'phom suông', 'xoe': 'dáng xòe'}
+
+
+def _brief_customer_anchor_summary(anchor) -> str:
+    garment = anchor.garment
+    kind = LABELS.get(garment.garment_type, 'trang phục')
+    parts = [kind]
+    if garment.colors:
+        parts.append(f"tông {', '.join(garment.colors[:2]).lower()}")
+    if garment.length:
+        parts.append(_LENGTH_LABELS.get(garment.length, garment.length.lower()))
+    if garment.fit:
+        parts.append(_FIT_LABELS.get(garment.fit, garment.fit.lower()))
+    summary = ' '.join(parts)
+    return (
+        f'Nhìn qua ảnh, Selene thấy bạn có **{summary}** rất dễ phối.\n'
+        'Nếu màu sắc hay chất liệu ngoài đời có khác chút, bạn cứ nhắn thêm để mình tư vấn sát hơn nhé!'
+    )
 
 
 async def respond_styling(context, llm):
@@ -14,10 +36,10 @@ async def respond_styling(context, llm):
         context.reply = plan.question
         context.quick_replies = ['Dưới 500k', 'Dưới 700k', 'Dưới 1 triệu'] if 'bao nhiêu' in plan.question else []
     elif not context.outfits:
-        context.reply = context.styling_notice or 'Mình chưa tìm được món phối phù hợp đã xác minh trong kho.'
+        context.reply = context.styling_notice or 'Selene chưa tìm thấy món phối thật ưng ý trong kho hiện tại. Bạn thử đổi tông màu hoặc mức ngân sách để Selene tìm thêm nhé!'
         context.quick_replies = ['Ưu tiên màu trung tính', 'Giảm ngân sách']
         if not plan.slots and plan.anchor and plan.anchor.source == 'customer' and plan.anchor.garment.garment_type in ('dam','set_bo','quan_ao_dai'):
-            context.reply = 'Trang phục bạn có đã đủ vai trò chính của một bộ; không cần ghép thêm áo hoặc quần/váy chính. Bạn có muốn phối thêm áo khoác không?'
+            context.reply = 'Trang phục của bạn mặc riêng đã rất hoàn chỉnh và nổi bật rồi đó! Bạn có muốn Selene gợi ý thêm một chiếc áo khoác phối ngoài không?'
             context.quick_replies = ['Phối thêm áo khoác', 'Không cần đâu']
     else:
         rules, _ = load_knowledge(settings.styling_rules_path, settings.styling_trends_path)
@@ -43,8 +65,28 @@ async def respond_styling(context, llm):
                         context.source = 'styling-gemini-grounded'
             except Exception:
                 pass
-        customer_note = ' Món trong ảnh là trang phục của bạn, không tính vào giá của shop.' if plan.anchor and plan.anchor.source == 'customer' else ''
-        context.reply = f'Selene gợi ý {len(context.outfits)} bộ phối từ các món vừa kiểm tra.{customer_note} Bạn có thể giữ món gốc và đổi món phối cùng. Tình trạng hàng được kiểm tra lại khi đặt mua.'
+        if plan.anchor and plan.anchor.source == 'customer':
+            anchor_intro = _brief_customer_anchor_summary(plan.anchor)
+            style_vibe = ', '.join(
+                STYLE_LABELS[s] for s in plan.styles if s in STYLE_LABELS
+            )
+            for outfit in context.outfits:
+                if not plan.occasion and 'Noel' not in outfit.reason and 'mùa' not in outfit.reason.casefold():
+                    vibe_prefix = f'Phối cùng nhau tạo vẻ {style_vibe}, ' if style_vibe else ''
+                    outfit.reason = f'{outfit.reason} {vibe_prefix}rất hợp diện vào {_upcoming_season_hint()}.'.strip()
+            if not plan.occasion:
+                suggestion_line = (
+                    f'Dưới đây là {len(context.outfits)} gợi ý phối hợp diện dịp {_upcoming_season_hint()} '
+                    '— nếu bạn mặc cho dịp khác cứ nhắn Selene chỉnh lại nhé!'
+                )
+            else:
+                suggestion_line = f'Dưới đây là {len(context.outfits)} gợi ý phối cùng thiết kế của shop để bạn tham khảo nhé!'
+            context.reply = f'{anchor_intro}\n\n{suggestion_line}'
+        else:
+            context.reply = (
+                f'Selene gợi ý {len(context.outfits)} bộ phối dành cho bạn.\n'
+                'Bạn có thể giữ lại món ưng ý và đổi món phối cùng bất cứ lúc nào nhé!'
+            )
         if plan.action == 'explain':
             context.reply = 'Mình giữ lại các món của bộ bạn chọn và đánh giá lại theo dịp mặc vừa nêu. ' + context.reply
         context.quick_replies = ['Xem bộ khác', 'Tông màu tối hơn', 'Phong cách trẻ trung hơn', 'Giảm ngân sách']

@@ -1060,7 +1060,7 @@ function Chatbot() {
     if (!isSilent) setIsLoadingMessages(true);
 
     try {
-      const res = await getMyMessages({ limit: 10 });
+      const res = await getMyMessages({ limit: 24 });
       const data = res?.data?.data;
       if (data) {
         if (data.status) setConversationStatus(data.status);
@@ -1751,7 +1751,7 @@ function Chatbot() {
       };
       const historyPayload = (messagesRef.current || messages)
         .filter((m) => !m.isError)
-        .slice(-10)
+        .slice(-24)
         .map((m) => ({
           role:
             m.sender_role === "customer" || m.role === "user"
@@ -2001,7 +2001,7 @@ function Chatbot() {
               String(m.message_id) !== String(tempId) &&
               (!savedUserMsgId || String(m.message_id) !== savedUserMsgId),
           )
-          .slice(-10)
+          .slice(-24)
           .map((m) => ({
             role:
               m.sender_type !== "ai" &&
@@ -2882,7 +2882,7 @@ function Chatbot() {
                           {group.outfit && <div className="bubble bot" style={{ marginBottom: 8, marginTop: groupIndex ? 12 : 0 }}>
                             <strong>Bộ {groupIndex + 1}: {group.outfit.title}</strong>
                             <p>{group.outfit.reason}</p>
-                            {group.outfit.anchor?.source === 'customer' && <p>Giữ trang phục của bạn; giá bên dưới chỉ tính món của shop.</p>}
+                            {group.outfit.anchor?.source === 'customer' && <p>Giá bên dưới chỉ tính món của shop.</p>}
                             <strong>Tổng: {Number(group.outfit.total_price).toLocaleString('vi-VN')} đ</strong>
                             {(group.outfit.warnings || []).map(w => <p key={w}>{w}</p>)}
                           </div>}
@@ -2890,11 +2890,19 @@ function Chatbot() {
                           const productKey = String(product.product_id || product.id || pIdx);
                           const cardPickerKey = `${msg.message_id}::product::${group.outfit?.outfit_id || ''}${productKey}`;
                           const cardEmoji = cardReactions[cardPickerKey] || null;
+                          const parsedDesc =
+                            !group.outfit
+                              ? parsedProductMsg?.descriptionsByProductId?.[
+                                  productKey
+                                ] || ""
+                              : "";
                           const rawDesc =
-                            parsedProductMsg?.descriptionsByProductId?.[
-                              productKey
-                            ] ||
-                            product.description ||
+                            (parsedDesc ? product.description : "") ||
+                            (!parsedDesc
+                              ? parsedProductMsg?.descriptionsByProductId?.[
+                                  productKey
+                                ] || product.description
+                              : "") ||
                             "";
                           const aiDesc = summarizeProductDescription(rawDesc);
                           const currentPrice = Number(
@@ -2914,11 +2922,22 @@ function Chatbot() {
                           };
 
                           return (
+                            <Fragment key={productKey || product.product_name}>
+                            {!group.outfit && parsedDesc && (
+                              <div
+                                className="bubble bot"
+                                style={{ marginBottom: 8, marginTop: pIdx ? 12 : 0 }}
+                              >
+                                <strong>{pIdx + 1}. {product.product_name}</strong>
+                                <p style={{ margin: "4px 0 0" }}>
+                                  {renderFormattedText(parsedDesc)}
+                                </p>
+                              </div>
+                            )}
                             <div
                               className={`chatbot-item-interactive${
                                 cardEmoji ? " has-card-reaction" : ""
                               }`}
-                              key={productKey || product.product_name}
                             >
                               {renderActionButtons(
                                 cardPickerKey,
@@ -2998,6 +3017,7 @@ function Chatbot() {
                                 </button>
                               )}
                             </div>
+                            </Fragment>
                           );
                         })}
                         </Fragment>)}

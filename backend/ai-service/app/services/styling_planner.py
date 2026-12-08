@@ -66,13 +66,13 @@ def slots_for(anchor, climate='', bottom=None, remove_outer=False):
 
 
 async def try_plan(context, llm):
-    from app.workers.rewrite_worker import (_is_order_handoff_message, _is_chitchat_message,
+    from app.workers.rewrite_worker import (_is_order_handoff_message, _is_order_confirm_followup, _is_chitchat_message,
         _ACCESSORY_HINT_PATTERN, _COMPARE_HINT_PATTERN, _extract_price_filter, extract_all_categories)
     text = context.original_message.strip()
     state = context.styling_state
     if state and state.session_id != (context.session_id or ''):
         state = None
-    if _is_order_handoff_message(text) or _is_chitchat_message(text, bool(context.images)) or _ACCESSORY_HINT_PATTERN.search(text):
+    if _is_order_handoff_message(text, context.history) or _is_order_confirm_followup(text, context.history) or _is_chitchat_message(text, bool(context.images)) or _ACCESSORY_HINT_PATTERN.search(text):
         return False
     if _COMPARE_HINT_PATTERN.search(text) or SIMILAR.search(text) or re.search(r'\bsize\b|bao\s*nhiêu\s*tiền|giá\s*(?:áo|quần|mẫu|này)', text, re.I) and not STYLING.search(text):
         return False
@@ -146,17 +146,17 @@ async def try_plan(context, llm):
                 garment.material_uncertain = True
                 garment.colors = normalize_vision_colors(garment.colors)
                 if target and garment.garment_type != target:
-                    plan.question = f'Mình chưa xác định rõ {LABELS[target]} bạn muốn giữ; bạn mô tả màu và vị trí của món đó giúp mình nhé?'
+                    plan.question = f'Selene chưa nhìn rõ {LABELS[target]} bạn muốn giữ trong ảnh; bạn chia sẻ thêm màu sắc hoặc vị trí của món đó giúp Selene nhé!'
                 elif garment.ambiguous:
-                    plan.question = 'Bạn muốn phối với món nào trong ảnh (vị trí hoặc màu sắc)?'
+                    plan.question = 'Trong ảnh có khá nhiều trang phục xinh, bạn muốn Selene phối với món nào (màu sắc hoặc vị trí) nè?'
                 elif garment.garment_type == 'unknown' or garment.confidence < .5:
-                    plan.question = 'Mình chưa nhận diện rõ trang phục; bạn mô tả loại món và màu chính giúp mình nhé?'
+                    plan.question = 'Ảnh hơi khó nhìn rõ chi tiết trang phục một chút, bạn nhắn thêm loại món và màu chính để Selene tư vấn thật chuẩn nhé!'
                 else:
                     plan.anchor = Anchor(garment=garment)
             except Exception:
-                plan.question = 'Mình chưa phân tích được ảnh; bạn mô tả loại trang phục và màu chính giúp mình nhé?'
+                plan.question = 'Selene chưa đọc rõ được ảnh lúc này, bạn mô tả nhẹ loại trang phục và màu chính để Selene tư vấn ngay nhé!'
         else:
-            plan.question = 'Mình chưa phân tích được ảnh; bạn mô tả loại trang phục và màu chính giúp mình nhé?'
+            plan.question = 'Selene chưa đọc rõ được ảnh lúc này, bạn mô tả nhẹ loại trang phục và màu chính để Selene tư vấn ngay nhé!'
     elif context.anchor_product_id and not continuation:
         plan.anchor = Anchor(source='shop', product_id=context.anchor_product_id)
     elif state and state.pending_anchor and extract_all_categories(text):

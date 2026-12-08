@@ -112,9 +112,7 @@ def compose(plan, pools, verified, rules, trends, limit=3, beam_width=24):
         score += .08 * sum(any(color_matches(c, pref) for pref in plan.prefer_colors for c in verified[p][2].colors) for p in ids) / len(ids)
         warnings = []
         if any(not g.colors or not g.fit for g in garments):
-            warnings.append('Một số thuộc tính màu/phom chưa đủ dữ liệu để đánh giá.')
-        if customer and customer.material_uncertain and customer.materials:
-            warnings.append('Chất liệu món trong ảnh chỉ là suy đoán, chưa được xác nhận.')
+            warnings.append('Bạn có thể chia sẻ thêm màu sắc hoặc phom dáng mong muốn để Selene tinh chỉnh gợi ý sát gu hơn nhé!')
         signature = '|'.join(sorted(ids)) + (customer.model_dump_json() if customer else '')
         results.append(Outfit(outfit_id=hashlib.sha256(signature.encode()).hexdigest()[:16],
             title=' + '.join(LABELS[g.garment_type].capitalize() for g in garments),

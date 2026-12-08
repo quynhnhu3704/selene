@@ -309,6 +309,101 @@ class RetrievalWorker(BaseWorker):
             pairs = await asyncio.gather(*(fetch_one(client, pid) for pid in product_ids))
         return {pid: data for pid, data in pairs if data}
 
+    async def _enrich_items_media(self, items: list[RetrievedItem]) -> None:
+        missing_media_ids = [
+            item.product_id
+            for item in items
+            if item.product_id and not item.image_url
+        ]
+        if not missing_media_ids:
+            return
+        media_map: dict[str, dict[str, Any]] = {}
+        if self._product_supabase:
+            media_map = await asyncio.to_thread(
+                self._fetch_product_media_sync, missing_media_ids
+            )
+        else:
+            media_map = await self._fetch_product_media_via_service(missing_media_ids)
+
+        for item in items:
+            row = media_map.get(str(item.product_id))
+            if not row:
+                continue
+            if not item.image_url:
+                item.image_url = _unwrap_first_image(
+                    row.get("image_url") or row.get("image_urls") or row.get("images")
+                )
+            if item.original_price is None and row.get("original_price") is not None:
+                item.original_price = row.get("original_price")
+            if item.discount_price is None and row.get("discount_price") is not None:
+                item.discount_price = row.get("discount_price")
+
+    async def _retrieve_order_confirm_products(self, context: PipelineContext) -> PipelineContext:
+        """Fetch exact product cards (with images & prices) for products listed in order_confirm."""
+        target_names = [
+            name.strip() for name in (context.active_product_names or []) if str(name).strip()
+        ]
+        if context.clarify_topic == "order_add" or not target_names:
+            context.retrieved_items = []
+            context.matched = False
+            return context
+
+        try:
+            query_vectors = await asyncio.wait_for(
+                self.embedding_client.embed_batch(target_names, task="retrieval.query"),
+                timeout=settings.embedding_timeout + 2,
+            )
+        except Exception as exc:
+            logger.warning("Order confirm media lookup embedding skipped: %r", exc)
+            context.retrieved_items = []
+            context.matched = False
+            return context
+
+        ranked_lists = await asyncio.gather(
+            *(
+                asyncio.to_thread(
+                    self.qdrant_client.search,
+                    query_vector=vec,
+                    limit=5,
+                )
+                for vec in query_vectors
+            )
+        )
+
+        matched_hits: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+        for name, ranked in zip(target_names, ranked_lists):
+            for hit in ranked:
+                key = _hit_dedup_key(hit)
+                if key not in seen_keys and _matches_active_name(hit, [name]):
+                    seen_keys.add(key)
+                    matched_hits.append(dict(hit))
+                    break
+
+        items: list[RetrievedItem] = []
+        for hit in matched_hits:
+            payload = hit["payload"]
+            items.append(
+                RetrievedItem(
+                    id=hit["id"],
+                    score=round(hit["score"], 4),
+                    product_id=payload.get("product_id") or payload.get("id"),
+                    product_name=payload.get("product_name") or payload.get("name") or payload.get("title"),
+                    category_name=payload.get("category_name") or payload.get("category"),
+                    original_price=payload.get("original_price"),
+                    discount_price=payload.get("discount_price") or payload.get("price"),
+                    image_url=_extract_first_image_url(payload),
+                    description=payload.get("description"),
+                    text=payload.get("text") or payload.get("content"),
+                    payload=payload,
+                )
+            )
+
+        await self._enrich_items_media(items)
+        context.retrieved_items = items
+        context.matched = bool(items)
+        return context
+
     async def run(self, context: PipelineContext) -> PipelineContext:
         if context.conversation_intent == 'styling':
             from app.services.styling_retrieval import retrieve_styling
@@ -319,6 +414,8 @@ class RetrievalWorker(BaseWorker):
                 context.retrieved_items = []
                 context.styling_notice = 'Việc kiểm tra sản phẩm đang chậm; bạn thử lại giúp mình nhé.'
                 return context
+        if context.conversation_intent == "order_confirm":
+            return await self._retrieve_order_confirm_products(context)
         queries = context.rewritten_queries or (
             [context.rewritten_query] if context.rewritten_query else [context.original_message]
         )
@@ -441,7 +538,27 @@ class RetrievalWorker(BaseWorker):
                 same_cat_hits = [
                     h for h in rrf_hits if _matches_category(h, context.active_category)
                 ]
-                hits = same_cat_hits or rrf_hits
+                if not same_cat_hits and context.active_category_label:
+                    try:
+                        cat_vec = await asyncio.wait_for(
+                            self.embedding_client.embed_batch(
+                                [f"{context.active_category_label} nữ thiết kế thanh lịch"],
+                                task="retrieval.query",
+                            ),
+                            timeout=settings.embedding_timeout,
+                        )
+                        if cat_vec:
+                            cat_hits = await asyncio.to_thread(
+                                self.qdrant_client.search,
+                                query_vector=cat_vec[0],
+                                limit=per_query_limit,
+                            )
+                            same_cat_hits = [
+                                h for h in cat_hits if _matches_category(h, context.active_category)
+                            ]
+                    except Exception as exc:
+                        logger.warning("Category fallback search failed: %r", exc)
+                hits = same_cat_hits
             else:
                 hits = rrf_hits
             if context.price_filter:
@@ -468,32 +585,6 @@ class RetrievalWorker(BaseWorker):
             )
 
         context.retrieved_items = items
-        missing_media_ids = [
-            item.product_id
-            for item in items
-            if item.product_id and not item.image_url
-        ]
-        if missing_media_ids:
-            media_map: dict[str, dict[str, Any]] = {}
-            if self._product_supabase:
-                media_map = await asyncio.to_thread(
-                    self._fetch_product_media_sync, missing_media_ids
-                )
-            else:
-                media_map = await self._fetch_product_media_via_service(missing_media_ids)
-
-            for item in items:
-                row = media_map.get(str(item.product_id))
-                if not row:
-                    continue
-                if not item.image_url:
-                    item.image_url = _unwrap_first_image(
-                        row.get("image_url") or row.get("image_urls") or row.get("images")
-                    )
-                if item.original_price is None and row.get("original_price") is not None:
-                    item.original_price = row.get("original_price")
-                if item.discount_price is None and row.get("discount_price") is not None:
-                    item.discount_price = row.get("discount_price")
-
+        await self._enrich_items_media(items)
         context.matched = any(item.score > 0.05 for item in items)
         return context
