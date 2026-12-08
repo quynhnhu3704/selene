@@ -149,6 +149,9 @@ export const getMyMessages = async (req, res, next) => {
       },
     );
 
+    const hasMessages =
+      Array.isArray(result.messages) && result.messages.length > 0;
+
     return res.status(200).json({
       success: true,
       message: "Lấy danh sách tin nhắn thành công!",
@@ -157,7 +160,7 @@ export const getMyMessages = async (req, res, next) => {
         customer_id: customerId,
         customer_name:
           result.customer?.full_name || result.conversation.customer_name,
-        status: result.conversation.status,
+        status: !before && !hasMessages ? "open" : result.conversation.status,
         messages: result.messages,
         pagination: result.pagination,
       },

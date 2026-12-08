@@ -346,9 +346,20 @@
 .support-message-row.own {
   justify-content: flex-end;
 }
+.support-message-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 80%;
+  min-width: 0;
+}
+.support-message-body.own {
+  align-items: flex-end;
+}
 .support-bubble {
   position: relative;
-  max-width: 80%;
+  max-width: 100%;
   padding: 11px 14px;
   border-radius: 14px 14px 14px 3px;
   background: #eceae7;
@@ -356,6 +367,102 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 13.5px;
+}
+.support-external-media {
+  margin-bottom: 6px;
+  max-width: 240px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  background: transparent;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.support-message-body.media-only .support-external-media,
+.support-message-body.media-only .support-external-media-grid {
+  margin-bottom: 4px;
+}
+.support-external-media a,
+.support-external-media-item a {
+  display: block;
+  line-height: 0;
+}
+.support-external-img {
+  display: block;
+  width: 100%;
+  max-width: 240px;
+  max-height: 260px;
+  height: auto;
+  object-fit: cover;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+.support-external-img:hover {
+  transform: scale(1.02);
+  opacity: 0.96;
+}
+.support-external-media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+  max-width: 340px;
+  width: 100%;
+}
+.support-external-media-grid.count-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 300px;
+}
+.support-external-media-item {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  background: transparent;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.support-external-grid-img {
+  display: block;
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+.support-external-media-grid.count-2 .support-external-grid-img {
+  height: 145px;
+}
+.support-external-grid-img:hover {
+  transform: scale(1.02);
+  opacity: 0.96;
+}
+.support-external-media .support-image-unavailable,
+.support-external-media-item .support-image-unavailable {
+  min-width: 110px;
+  min-height: 100px;
+  border-radius: 12px;
+}
+.support-external-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 0 2px;
+}
+.support-external-footer.own {
+  justify-content: flex-end;
+}
+.support-external-time {
+  font-size: 11px;
+  color: #8c8c8c;
+  line-height: 1.2;
+}
+.support-external-footer .support-reaction-badge {
+  position: static;
+  bottom: auto;
+  right: auto;
 }
 .support-bubble small {
   display: block;
@@ -7003,6 +7110,9 @@ body p.empty-state-text {
   color: #871b1b;
   display: block;
 }
+.selene-chatbot .chatbot-external-sender {
+  padding-left: 2px;
+}
 .selene-chatbot .btn-load-more {
   background: #fff;
   border: 1px solid #e0dcd9;
@@ -9901,8 +10011,11 @@ body p.empty-state-text {
   align-items: flex-start;
   margin-bottom: 14px;
 }
-.admin-support .support-bubble {
+.admin-support .support-message-body {
   max-width: min(80%, 560px);
+}
+.admin-support .support-bubble {
+  max-width: 100%;
   background: #f3f3f1;
   border-radius: 12px;
   padding: 12px 14px;

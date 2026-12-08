@@ -98,6 +98,7 @@ function SupportInbox() {
   const [showCustomerInfo, setShowCustomerInfo] = useState(false);
   const socketRef = useRef(null);
   const listRequestRef = useRef(0);
+  const sendQueueRef = useRef(Promise.resolve());
 
   // Chi tiết tin nhắn & dữ liệu cuộc hội thoại đang chọn
   const [detailData, setDetailData] = useState(null);
@@ -687,8 +688,16 @@ function SupportInbox() {
           ? [data.file]
           : [];
 
-    if (!selectedId || (!data?.content && rawFiles.length === 0)) return;
+    const targetConvId = selectedId;
+    if (!targetConvId || (!data?.content && rawFiles.length === 0)) return;
     const content = data?.content ? data.content.trim() : "";
+
+    const prevQueue = sendQueueRef.current;
+    let releaseQueue;
+    sendQueueRef.current = new Promise((resolve) => {
+      releaseQueue = resolve;
+    });
+    await prevQueue;
 
     try {
       let res;
@@ -698,23 +707,23 @@ function SupportInbox() {
           rawFiles.forEach((f) => formData.append("files", f));
           if (content) formData.append("content", content);
           formData.append("reply_to_message_id", data.reply_to_message_id);
-          formData.append("conversation_id", selectedId);
+          formData.append("conversation_id", targetConvId);
           res = await replyMessage(data.reply_to_message_id, formData);
         } else {
           res = await replyMessage(data.reply_to_message_id, {
             content,
-            conversation_id: selectedId,
+            conversation_id: targetConvId,
           });
         }
       } else if (rawFiles.length > 0) {
         const formData = new FormData();
         rawFiles.forEach((f) => formData.append("files", f));
         if (content) formData.append("content", content);
-        formData.append("conversation_id", selectedId);
+        formData.append("conversation_id", targetConvId);
         res = await sendAttachmentMessage(formData);
       } else {
         res = await sendTextMessage({
-          conversation_id: selectedId,
+          conversation_id: targetConvId,
           content: content,
         });
       }
@@ -722,7 +731,7 @@ function SupportInbox() {
 
       const newMsg = createdMsg || {
         message_id: Date.now(),
-        conversation_id: selectedId,
+        conversation_id: targetConvId,
         sender_id: currentUserId || 1,
         sender_role: currentUser?.role || "admin",
         content: content || (data.file ? data.file.name : ""),
@@ -732,7 +741,7 @@ function SupportInbox() {
       };
 
       setDetailData((prev) =>
-        !prev || String(prev.conversation_id) !== String(selectedId)
+        !prev || String(prev.conversation_id) !== String(targetConvId)
           ? prev
           : {
               ...prev,
@@ -756,7 +765,7 @@ function SupportInbox() {
 
       setConversations((prev) =>
         prev.map((item) =>
-          String(item.conversation_id) === String(selectedId)
+          String(item.conversation_id) === String(targetConvId)
             ? {
                 ...item,
                 last_message: previewText,
@@ -769,6 +778,8 @@ function SupportInbox() {
       console.error("Lỗi khi gửi tin nhắn admin:", err);
       toast.error(handleAdminError(err, "Không thể gửi tin nhắn!"));
       throw err;
+    } finally {
+      releaseQueue();
     }
   };
 

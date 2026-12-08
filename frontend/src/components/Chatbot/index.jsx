@@ -264,11 +264,11 @@ function buildContextualQuickReplies(text, productCount = 0) {
       occOpts.length > 0
         ? occOpts
         : [
-            "Đi làm / Công sở",
-            "Đi chơi / Cafe",
-            "Dự tiệc",
-            "Du lịch / Đi biển",
-          ],
+          "Đi làm / Công sở",
+          "Đi chơi / Cafe",
+          "Dự tiệc",
+          "Du lịch / Đi biển",
+        ],
     );
   }
 
@@ -289,11 +289,11 @@ function buildContextualQuickReplies(text, productCount = 0) {
       styleOpts.length > 0
         ? styleOpts
         : [
-            "Năng động trẻ trung",
-            "Thanh lịch tối giản",
-            "Nữ tính dịu dàng",
-            "Cá tính",
-          ],
+          "Năng động trẻ trung",
+          "Thanh lịch tối giản",
+          "Nữ tính dịu dàng",
+          "Cá tính",
+        ],
     );
   }
 
@@ -397,11 +397,11 @@ function buildContextualQuickReplies(text, productCount = 0) {
       return isAccessoryAdviceText(text)
         ? ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]
         : [
-            "Để mình gửi số đo",
-            "Tư vấn kỹ hơn mẫu này",
-            ACCESSORY_QUICK_REPLY_LABEL,
-            "Xem mẫu khác nhé",
-          ];
+          "Để mình gửi số đo",
+          "Tư vấn kỹ hơn mẫu này",
+          ACCESSORY_QUICK_REPLY_LABEL,
+          "Xem mẫu khác nhé",
+        ];
     }
     if (productCount === 0) {
       return [];
@@ -655,8 +655,8 @@ function Chatbot() {
     !isLoggedIn() ? loadGuestMessages() : [],
   );
   const [open, setOpen] = useState(false);
-  const [isSending, setIsSending] = useState(false);
-  const [isWaitingForAi, setIsWaitingForAi] = useState(false);
+  const [pendingAiCount, setPendingAiCount] = useState(0);
+  const isWaitingForAi = pendingAiCount > 0;
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [pagination, setPagination] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -688,7 +688,10 @@ function Chatbot() {
   const messagesContainerRef = useRef(null);
   const isAtBottomRef = useRef(true);
   const shouldScrollToBottomRef = useRef(false);
-  const sendingRef = useRef(false);
+  const inFlightSendCountRef = useRef(0);
+  const pendingAiCountRef = useRef(0);
+  const userSendQueueRef = useRef(Promise.resolve());
+  const localMsgSeqRef = useRef(0);
   const syncingGuestRef = useRef(false);
   const fileInputRef = useRef(null);
   const inputRef = useRef(null);
@@ -697,11 +700,25 @@ function Chatbot() {
   const openRef = useRef(open);
   const messagesRef = useRef(messages);
   const pendingAiImagesRef = useRef([]);
+  const pendingOptimisticQueueRef = useRef([]);
+  const optimisticBlobUrlsRef = useRef([]);
   const guestStylingSessionRef = useRef(null);
   if (!guestStylingSessionRef.current) {
     guestStylingSessionRef.current = loadGuestMessages().findLast?.(m => m.styling_state)?.styling_state?.session_id || `guest-${crypto.randomUUID()}`;
   }
   useEffect(() => { pendingAiImagesRef.current = []; }, [currentAccountId]);
+  useEffect(() => {
+    return () => {
+      optimisticBlobUrlsRef.current.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // Ignore revoke error
+        }
+      });
+      optimisticBlobUrlsRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     const syncAuthState = () => {
@@ -950,7 +967,7 @@ function Chatbot() {
       });
       shouldScrollToBottomRef.current = false;
     }
-  }, [messages, isSending, isWaitingForAi]);
+  }, [messages, isWaitingForAi]);
 
   // Thêm danh sách tệp vào hàng chờ đính kèm (dùng chung cho chọn tệp và dán Ctrl+V)
   const appendSelectedFiles = (rawFiles) => {
@@ -998,7 +1015,6 @@ function Chatbot() {
 
   // Dán ảnh trực tiếp từ clipboard (Ctrl+V) vào khung chat
   const handlePaste = (e) => {
-    if (isSending) return;
     const clipboardData = e.clipboardData;
     if (!clipboardData) return;
 
@@ -1013,8 +1029,8 @@ function Chatbot() {
             file.name && file.name !== "image.png"
               ? file
               : new File([file], `pasted-image-${Date.now()}.${ext}`, {
-                  type: file.type || "image/png",
-                });
+                type: file.type || "image/png",
+              });
           pastedFiles.push(namedFile);
         }
       }
@@ -1045,25 +1061,61 @@ function Chatbot() {
   };
 
   // Hủy toàn bộ tệp tin đã chọn
-  const clearAllSelectedFiles = () => {
-    filePreviews.forEach((item) => {
-      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-    });
+  const clearAllSelectedFiles = (revokeUrls = true) => {
+    if (revokeUrls) {
+      filePreviews.forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
+    }
     setFilePreviews([]);
     setSelectedFiles([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  // Giữ lại ảnh preview cục bộ trên tin nhắn từ server để ảnh không bị chớp/tải chậm sau text
+  const attachLocalPreviews = (serverMsg, pending) => {
+    if (!serverMsg || !pending) return serverMsg;
+    const { localFileUrl, localAttachmentUrls } = pending;
+    if (!localFileUrl && (!localAttachmentUrls || localAttachmentUrls.length === 0)) {
+      return serverMsg;
+    }
+    const serverAtts = Array.isArray(serverMsg.attachments)
+      ? serverMsg.attachments.map((att, idx) => ({
+          ...att,
+          ...(localAttachmentUrls?.[idx]
+            ? { _localUrl: localAttachmentUrls[idx] }
+            : {}),
+        }))
+      : serverMsg.attachments;
+    const remoteUrls = [
+      serverMsg.file_url,
+      ...(Array.isArray(serverMsg.attachments)
+        ? serverMsg.attachments.map((a) => a?.file_url)
+        : []),
+    ].filter((u) => typeof u === "string" && /^https?:\/\//i.test(u));
+    remoteUrls.forEach((url) => {
+      const img = new Image();
+      img.src = url;
+    });
+    return {
+      ...serverMsg,
+      ...(localFileUrl ? { _localFileUrl: localFileUrl } : {}),
+      ...(serverAtts ? { attachments: serverAtts } : {}),
+    };
+  };
+
   // Tải danh sách tin nhắn của khách hàng từ getMyMessages
   const fetchHistory = useCallback(async (isSilent = false) => {
     if (!isLoggedIn() || syncingGuestRef.current) return;
+    if (isSilent && (inFlightSendCountRef.current > 0 || pendingAiCountRef.current > 0)) return;
     if (!isSilent) setIsLoadingMessages(true);
 
     try {
       const res = await getMyMessages({ limit: 24 });
       const data = res?.data?.data;
       if (data) {
-        if (data.status) setConversationStatus(data.status);
+        const hasMessages =
+          Array.isArray(data.messages) && data.messages.length > 0;
         if (data.pagination) setPagination(data.pagination);
         if (data.conversation_id) {
           setConversationId(data.conversation_id);
@@ -1071,8 +1123,11 @@ function Chatbot() {
           if (socketRef.current) {
             socketRef.current.emit("conversation:join", data.conversation_id);
           }
-          if (data.status === "closed") {
-            setHandedOffToStaff(false);
+        }
+        if (!hasMessages) {
+          setConversationStatus("open");
+          setHandedOffToStaff(false);
+          if (data.conversation_id) {
             try {
               sessionStorage.removeItem(
                 getHandoffStorageKey(data.conversation_id),
@@ -1080,7 +1135,21 @@ function Chatbot() {
             } catch {
               // Bỏ qua lỗi sessionStorage
             }
-          } else {
+          }
+        } else {
+          if (data.status) setConversationStatus(data.status);
+          if (data.status === "closed") {
+            setHandedOffToStaff(false);
+            if (data.conversation_id) {
+              try {
+                sessionStorage.removeItem(
+                  getHandoffStorageKey(data.conversation_id),
+                );
+              } catch {
+                // Bỏ qua lỗi sessionStorage
+              }
+            }
+          } else if (data.conversation_id) {
             try {
               if (
                 sessionStorage.getItem(
@@ -1093,8 +1162,6 @@ function Chatbot() {
               // Bỏ qua lỗi sessionStorage
             }
           }
-        } else if (data.status === "closed") {
-          setHandedOffToStaff(false);
         }
         if (Array.isArray(data.messages)) {
           setMessages((prev) => {
@@ -1125,11 +1192,11 @@ function Chatbot() {
                     existing.message_type !== m.message_type ||
                     existing.reply_to?.message_id !== m.reply_to?.message_id ||
                     Number(existing.reaction_summary?.total || 0) !==
-                      Number(m.reaction_summary?.total || 0) ||
+                    Number(m.reaction_summary?.total || 0) ||
                     (existing.reactions || []).length !==
-                      (m.reactions || []).length ||
+                    (m.reactions || []).length ||
                     JSON.stringify(existing.reactions || []) !==
-                      JSON.stringify(m.reactions || []))
+                    JSON.stringify(m.reactions || []))
                 ) {
                   hasModified = true;
                   break;
@@ -1157,11 +1224,26 @@ function Chatbot() {
               const existing = map.get(key);
               map.set(key, {
                 ...m,
+                ...(existing?._localFileUrl
+                  ? { _localFileUrl: existing._localFileUrl }
+                  : {}),
+                ...(Array.isArray(existing?.attachments) &&
+                  existing.attachments.some((a) => a?._localUrl) &&
+                  Array.isArray(m.attachments)
+                  ? {
+                      attachments: m.attachments.map((att, idx) => ({
+                        ...att,
+                        ...(existing.attachments[idx]?._localUrl
+                          ? { _localUrl: existing.attachments[idx]._localUrl }
+                          : {}),
+                      })),
+                    }
+                  : {}),
                 ...(existing?.products?.length && !m.products?.length
                   ? { products: existing.products }
                   : {}),
                 ...(Array.isArray(existing?.quick_replies) &&
-                !Array.isArray(m.quick_replies)
+                  !Array.isArray(m.quick_replies)
                   ? { quick_replies: existing.quick_replies }
                   : {}),
               });
@@ -1237,6 +1319,28 @@ function Chatbot() {
             }
             if (isAtBottomRef.current) {
               shouldScrollToBottomRef.current = true;
+            }
+            const isOwnCustomerMsg =
+              newMsg.sender_type !== "ai" &&
+              newMsg.sender_role !== "ai" &&
+              newMsg.sender_role !== "staff" &&
+              newMsg.sender_role !== "admin" &&
+              (newMsg.sender_role === "customer" || newMsg.role === "user");
+            if (isOwnCustomerMsg && pendingOptimisticQueueRef.current.length > 0) {
+              const pendingIdx = pendingOptimisticQueueRef.current.findIndex(
+                (item) =>
+                  prev.some((m) => String(m.message_id) === String(item.tempId)),
+              );
+              if (pendingIdx !== -1) {
+                const pending = pendingOptimisticQueueRef.current[pendingIdx];
+                pendingOptimisticQueueRef.current.splice(pendingIdx, 1);
+                const enriched = attachLocalPreviews(newMsg, pending);
+                return prev.map((m) =>
+                  String(m.message_id) === String(pending.tempId)
+                    ? enriched
+                    : m,
+                );
+              }
             }
             return [...prev, newMsg];
           });
@@ -1352,24 +1456,24 @@ function Chatbot() {
           const normalizedAttachments =
             rawAttachments.length > 0
               ? rawAttachments
-                  .filter((att) => att?.file_url)
-                  .map((att) => ({
-                    file_url: att.file_url,
-                    file_name: att.file_name || null,
-                    file_size:
-                      att.file_size != null ? Number(att.file_size) : null,
-                    file_type: att.file_type || null,
-                  }))
+                .filter((att) => att?.file_url)
+                .map((att) => ({
+                  file_url: att.file_url,
+                  file_name: att.file_name || null,
+                  file_size:
+                    att.file_size != null ? Number(att.file_size) : null,
+                  file_type: att.file_type || null,
+                }))
               : m.file_url
                 ? [
-                    {
-                      file_url: m.file_url,
-                      file_name: m.file_name || null,
-                      file_size:
-                        m.file_size != null ? Number(m.file_size) : null,
-                      file_type: m.file_type || null,
-                    },
-                  ]
+                  {
+                    file_url: m.file_url,
+                    file_name: m.file_name || null,
+                    file_size:
+                      m.file_size != null ? Number(m.file_size) : null,
+                    file_type: m.file_type || null,
+                  },
+                ]
                 : [];
           return {
             guest_message_id: m.message_id || null,
@@ -1656,7 +1760,7 @@ function Chatbot() {
   const send = async (overrideText) => {
     const isOverride = typeof overrideText === "string";
     const text = (isOverride ? overrideText : message).trim();
-    if ((!text && selectedFiles.length === 0) || sendingRef.current) return;
+    if (!text && (isOverride || selectedFiles.length === 0)) return;
     const filesToSend = isOverride ? [] : [...selectedFiles];
     const previewsToSend = isOverride ? [] : [...filePreviews];
     const replying = replyingTo;
@@ -1664,9 +1768,10 @@ function Chatbot() {
     const isReplyingToStaff =
       replying?.sender_role === "staff" || replying?.sender_role === "admin";
     const isStaffHandling =
-      conversationStatus === "processing" ||
-      conversationStatus === "active" ||
-      handedOffToStaff;
+      messages.length > 0 &&
+      (conversationStatus === "processing" ||
+        conversationStatus === "active" ||
+        handedOffToStaff);
     const isAllImages =
       filesToSend.length > 0 &&
       filesToSend.every((f) => f.type?.startsWith("image/"));
@@ -1675,13 +1780,127 @@ function Chatbot() {
       !isReplyingToStaff &&
       (filesToSend.length === 0 || isAllImages);
 
-    // Lock immediately, including while images are being encoded before upload.
-    sendingRef.current = true;
-    setIsSending(true);
-    setIsWaitingForAi(false);
+    const hasFiles = filesToSend.length > 0;
+    const nextSeq = () => ++localMsgSeqRef.current;
+    const tempId = `client-${Date.now()}-${nextSeq()}`;
+    const isUserLoggedIn = isLoggedIn();
+    let localPreviewMeta = null;
+
+    if (!isUserLoggedIn && !shouldUseAi) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          message_id: `err-${Date.now()}-${nextSeq()}`,
+          role: "bot",
+          sender_role: "ai",
+          content:
+            "Bạn vui lòng đăng nhập để kết nối với nhân viên hỗ trợ nhé!",
+          text: "Bạn vui lòng đăng nhập để kết nối với nhân viên hỗ trợ nhé!",
+          isError: true,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      return;
+    }
+
+    const startAiWait = () => {
+      pendingAiCountRef.current += 1;
+      setPendingAiCount((c) => c + 1);
+    };
+    const endAiWait = () => {
+      pendingAiCountRef.current = Math.max(0, pendingAiCountRef.current - 1);
+      setPendingAiCount((c) => Math.max(0, c - 1));
+    };
+    const removePendingOptimistic = (id) => {
+      pendingOptimisticQueueRef.current =
+        pendingOptimisticQueueRef.current.filter((item) => item.tempId !== id);
+    };
+
+    inFlightSendCountRef.current += 1;
+    let aiWaitStarted = false;
     shouldScrollToBottomRef.current = true;
     isAtBottomRef.current = true;
     setShowScrollBottom(false);
+
+    // Với người dùng đã đăng nhập: hiển thị ngay tin nhắn (ảnh + text cùng lúc) không chờ mã hóa hay upload
+    if (isUserLoggedIn) {
+      const localAttachmentUrls = hasFiles
+        ? previewsToSend.map((p) => p.previewUrl || null)
+        : [];
+      const blobUrlsToKeep = localAttachmentUrls.filter(Boolean);
+      if (blobUrlsToKeep.length > 0) {
+        optimisticBlobUrlsRef.current.push(...blobUrlsToKeep);
+      }
+      const optimisticAttachments = hasFiles
+        ? previewsToSend.map((p, idx) => ({
+            attachment_id: `${tempId}-att-${idx}`,
+            file_url: p.previewUrl || "",
+            _localUrl: p.previewUrl || null,
+            file_name: p.name || `file-${idx + 1}`,
+            file_size: p.size || 0,
+            file_type: p.type || "",
+          }))
+        : [];
+      const optimisticFileUrl = optimisticAttachments[0]?.file_url || null;
+      const optimisticMessageType = hasFiles
+        ? filesToSend.length > 1
+          ? "attachment"
+          : previewsToSend[0]?.isImage
+            ? "image"
+            : previewsToSend[0]?.isVideo
+              ? "video"
+              : previewsToSend[0]?.isAudio
+                ? "audio"
+                : "file"
+        : "text";
+      const optimisticMsg = {
+        message_id: tempId,
+        role: "user",
+        sender_role: "customer",
+        content:
+          text ||
+          (hasFiles
+            ? previewsToSend[0]?.isImage
+              ? "[Hình ảnh]"
+              : previewsToSend[0]?.isVideo
+                ? "[Video]"
+                : "[Tệp đính kèm]"
+            : ""),
+        text: text || "",
+        file_url: optimisticFileUrl,
+        _localFileUrl: previewsToSend[0]?.previewUrl || null,
+        file_name: previewsToSend[0]?.name || null,
+        file_size: previewsToSend[0]?.size || null,
+        file_type: previewsToSend[0]?.type || null,
+        message_type: optimisticMessageType,
+        attachments: optimisticAttachments,
+        reply_to_message_id: replying?.message_id || null,
+        reply_to: replying || null,
+        created_at: new Date().toISOString(),
+      };
+      localPreviewMeta = {
+        tempId,
+        localFileUrl: previewsToSend[0]?.previewUrl || null,
+        localAttachmentUrls,
+      };
+      pendingOptimisticQueueRef.current.push(localPreviewMeta);
+      setMessages((prev) => [...prev, optimisticMsg]);
+      if (!isOverride) {
+        setMessage("");
+        clearAllSelectedFiles(!hasFiles);
+      }
+      setReplyingTo(null);
+      if (shouldUseAi) {
+        startAiWait();
+        aiWaitStarted = true;
+      }
+    } else {
+      if (!isOverride) {
+        setMessage("");
+        clearAllSelectedFiles(false);
+      }
+      setReplyingTo(null);
+    }
 
     let encodedImages = [];
     if (shouldUseAi && isAllImages) {
@@ -1702,29 +1921,10 @@ function Chatbot() {
     pendingAiImagesRef.current = !text && aiImagesPayload.length ? aiImagesPayload : [];
 
     // Khách chưa đăng nhập: vẫn cho chat với AI; nếu cần chuyển nhân viên mới nhắc đăng nhập
-    if (!isLoggedIn()) {
-      if (!shouldUseAi) {
-        sendingRef.current = false;
-        setIsSending(false);
-        setMessages((prev) => [
-          ...prev,
-          {
-            message_id: "err-" + Date.now(),
-            role: "bot",
-            sender_role: "ai",
-            content:
-              "Bạn vui lòng đăng nhập để kết nối với nhân viên hỗ trợ nhé!",
-            text: "Bạn vui lòng đăng nhập để kết nối với nhân viên hỗ trợ nhé!",
-            isError: true,
-            created_at: new Date().toISOString(),
-          },
-        ]);
-        return;
-      }
-
+    if (!isUserLoggedIn) {
       const guestHasFiles = filesToSend.length > 0;
       const guestUserMsg = {
-        message_id: "guest-user-" + Date.now(),
+        message_id: `guest-user-${Date.now()}-${nextSeq()}`,
         role: "user",
         sender_role: "customer",
         content: text || (guestHasFiles ? "[Hình ảnh]" : ""),
@@ -1739,7 +1939,7 @@ function Chatbot() {
             : "image"
           : "text",
         attachments: encodedImages.map((img, idx) => ({
-          attachment_id: `guest-att-${idx}-${Date.now()}`,
+          attachment_id: `guest-att-${idx}-${Date.now()}-${nextSeq()}`,
           file_url: img.dataUrl,
           file_name: previewsToSend[idx]?.name || `image-${idx + 1}.jpg`,
           file_size: previewsToSend[idx]?.size || 0,
@@ -1761,16 +1961,14 @@ function Chatbot() {
         }))
         .filter((m) => m.text);
 
-      sendingRef.current = true;
       shouldScrollToBottomRef.current = true;
       isAtBottomRef.current = true;
       setShowScrollBottom(false);
       setMessages((prev) => [...prev, guestUserMsg]);
-      setMessage("");
-      setReplyingTo(null);
-      clearAllSelectedFiles();
-      setIsSending(true);
-      setIsWaitingForAi(true);
+      previewsToSend.forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
+      startAiWait();
 
       try {
         const guestAiText = replying?._replyProduct
@@ -1803,7 +2001,7 @@ function Chatbot() {
           setMessages((prev) => [
             ...prev,
             {
-              message_id: "ai-handoff-" + Date.now(),
+              message_id: `ai-handoff-${Date.now()}-${nextSeq()}`,
               role: "bot",
               sender_role: "ai",
               content: guestHandoffText,
@@ -1826,7 +2024,7 @@ function Chatbot() {
           setMessages((prev) => [
             ...prev,
             {
-              message_id: "ai-handoff-" + Date.now(),
+              message_id: `ai-handoff-${Date.now()}-${nextSeq()}`,
               role: "bot",
               sender_role: "ai",
               content: handoffText,
@@ -1839,7 +2037,7 @@ function Chatbot() {
           setMessages((prev) => [
             ...prev,
             {
-              message_id: "ai-bot-" + Date.now(),
+              message_id: `ai-bot-${Date.now()}-${nextSeq()}`,
               role: "bot",
               sender_role: "ai",
               content:
@@ -1862,7 +2060,7 @@ function Chatbot() {
         setMessages((prev) => [
           ...prev,
           {
-            message_id: "ai-retry-" + Date.now(),
+            message_id: `ai-retry-${Date.now()}-${nextSeq()}`,
             role: "bot",
             sender_role: "ai",
             content: retryText,
@@ -1872,125 +2070,115 @@ function Chatbot() {
           },
         ]);
       } finally {
-        sendingRef.current = false;
-        setIsSending(false);
-        setIsWaitingForAi(false);
+        endAiWait();
+        inFlightSendCountRef.current = Math.max(
+          0,
+          inFlightSendCountRef.current - 1,
+        );
       }
       return;
     }
 
-    const tempId = "client-" + Date.now();
-    const hasFiles = filesToSend.length > 0;
-
-    const optimisticMsg = !hasFiles
-      ? {
-          message_id: tempId,
-          role: "user",
-          sender_role: "customer",
-          content: text,
-          file_url: null,
-          file_name: null,
-          file_size: null,
-          file_type: null,
-          message_type: "text",
-          attachments: [],
-          reply_to_message_id: replying?.message_id || null,
-          reply_to: replying || null,
-          created_at: new Date().toISOString(),
-        }
-      : null;
-
-    sendingRef.current = true;
-    shouldScrollToBottomRef.current = true;
-    isAtBottomRef.current = true;
-    setShowScrollBottom(false);
-    if (optimisticMsg) {
-      setMessages((prev) => [...prev, optimisticMsg]);
-    }
-    setMessage("");
-    setReplyingTo(null);
-    clearAllSelectedFiles();
-    setIsSending(true);
-
     try {
+      const prevQueue = userSendQueueRef.current;
+      let releaseQueue;
+      userSendQueueRef.current = new Promise((resolve) => {
+        releaseQueue = resolve;
+      });
+      await prevQueue;
+
       let res;
-      if (replying?.message_id) {
-        if (hasFiles) {
+      let resData;
+      let activeConvId;
+      try {
+        if (replying?.message_id) {
+          if (hasFiles) {
+            const formData = new FormData();
+            filesToSend.forEach((f) => formData.append("files", f));
+            if (text) formData.append("content", text);
+            formData.append("reply_to_message_id", replying.message_id);
+            if (conversationIdRef.current) {
+              formData.append("conversation_id", conversationIdRef.current);
+            }
+            res = await replyMessage(replying.message_id, formData);
+          } else {
+            res = await replyMessage(replying.message_id, {
+              content: text,
+              conversation_id: conversationIdRef.current || undefined,
+            });
+          }
+        } else if (hasFiles) {
           const formData = new FormData();
           filesToSend.forEach((f) => formData.append("files", f));
           if (text) formData.append("content", text);
-          formData.append("reply_to_message_id", replying.message_id);
           if (conversationIdRef.current) {
             formData.append("conversation_id", conversationIdRef.current);
           }
-          res = await replyMessage(replying.message_id, formData);
+          res = await sendAttachmentMessage(formData);
         } else {
-          res = await replyMessage(replying.message_id, {
-            content: text,
-            conversation_id: conversationIdRef.current || undefined,
-          });
-        }
-      } else if (hasFiles) {
-        const formData = new FormData();
-        filesToSend.forEach((f) => formData.append("files", f));
-        if (text) formData.append("content", text);
-        if (conversationIdRef.current) {
-          formData.append("conversation_id", conversationIdRef.current);
-        }
-        res = await sendAttachmentMessage(formData);
-      } else {
-        try {
-          res = await sendTextMessage({
-            content: text,
-            conversation_id: conversationIdRef.current || undefined,
-          });
-        } catch (chatErr) {
-          if (!shouldUseAi) {
-            throw chatErr;
+          try {
+            res = await sendTextMessage({
+              content: text,
+              conversation_id: conversationIdRef.current || undefined,
+            });
+          } catch (chatErr) {
+            if (!shouldUseAi) {
+              throw chatErr;
+            }
+            console.warn(
+              "chat-service unavailable, falling back to direct AI:",
+              chatErr,
+            );
+            res = null;
           }
-          console.warn(
-            "chat-service unavailable, falling back to direct AI:",
-            chatErr,
+        }
+
+        resData = res?.data?.data;
+        if (resData?.message) {
+          const enrichedServerMsg = attachLocalPreviews(
+            resData.message,
+            localPreviewMeta,
           );
-          res = null;
-        }
-      }
-
-      const resData = res?.data?.data;
-      if (resData?.message) {
-        setMessages((prev) => {
-          const filtered = prev.filter((m) => m.message_id !== tempId);
-          if (
-            filtered.some(
+          removePendingOptimistic(tempId);
+          setMessages((prev) => {
+            const alreadyExists = prev.some(
               (m) =>
-                String(m.message_id) === String(resData.message.message_id),
-            )
-          ) {
-            return filtered;
-          }
-          return [...filtered, resData.message];
-        });
-      }
-
-      const activeConvId =
-        resData?.conversation?.conversation_id || conversationIdRef.current;
-
-      if (resData?.conversation?.conversation_id) {
-        const newConvId = resData.conversation.conversation_id;
-        setConversationId(newConvId);
-        conversationIdRef.current = newConvId;
-        if (socketRef.current) {
-          socketRef.current.emit("conversation:join", newConvId);
+                String(m.message_id) === String(enrichedServerMsg.message_id),
+            );
+            if (alreadyExists) {
+              return prev.filter((m) => m.message_id !== tempId);
+            }
+            const hasTemp = prev.some((m) => m.message_id === tempId);
+            if (hasTemp) {
+              return prev.map((m) =>
+                m.message_id === tempId ? enrichedServerMsg : m,
+              );
+            }
+            return [...prev, enrichedServerMsg];
+          });
         }
-      }
 
-      if (resData?.conversation?.status) {
-        setConversationStatus(resData.conversation.status);
+        activeConvId =
+          resData?.conversation?.conversation_id || conversationIdRef.current;
+
+        if (resData?.conversation?.conversation_id) {
+          const newConvId = resData.conversation.conversation_id;
+          setConversationId(newConvId);
+          conversationIdRef.current = newConvId;
+          if (socketRef.current) {
+            socketRef.current.emit("conversation:join", newConvId);
+          }
+        }
+
+        if (resData?.conversation?.status) {
+          setConversationStatus(resData.conversation.status);
+        }
+      } finally {
+        releaseQueue();
       }
 
       // Mặc định AI trả lời trong cùng cuộc trò chuyện; nếu AI lỗi hoặc không xử lý được thì chuyển sang nhân viên
       if (shouldUseAi) {
-        setIsWaitingForAi(true);
         const savedUserMsgId = resData?.message?.message_id
           ? String(resData.message.message_id)
           : null;
@@ -2005,9 +2193,9 @@ function Chatbot() {
           .map((m) => ({
             role:
               m.sender_type !== "ai" &&
-              m.sender_role !== "ai" &&
-              m.role !== "bot" &&
-              (m.sender_role === "customer" || m.role === "user")
+                m.sender_role !== "ai" &&
+                m.role !== "bot" &&
+                (m.sender_role === "customer" || m.role === "user")
                 ? "user"
                 : "assistant",
             text: m.content || m.text || "",
@@ -2117,7 +2305,7 @@ function Chatbot() {
         setMessages((prev) => [
           ...prev,
           {
-            message_id: "ai-local-" + Date.now(),
+            message_id: `ai-local-${Date.now()}-${nextSeq()}`,
             role: "bot",
             sender_role: "ai",
             content: replyText,
@@ -2132,12 +2320,13 @@ function Chatbot() {
       }
     } catch (err) {
       console.error("Lỗi khi gửi tin nhắn:", err);
+      removePendingOptimistic(tempId);
       setMessages((prev) => {
         const filtered = prev.filter((m) => m.message_id !== tempId);
         return [
           ...filtered,
           {
-            message_id: "err-" + Date.now(),
+            message_id: `err-${Date.now()}-${nextSeq()}`,
             role: "bot",
             sender_role: "ai",
             content:
@@ -2152,9 +2341,14 @@ function Chatbot() {
         ];
       });
     } finally {
-      sendingRef.current = false;
-      setIsSending(false);
-      setIsWaitingForAi(false);
+      removePendingOptimistic(tempId);
+      if (aiWaitStarted) {
+        endAiWait();
+      }
+      inFlightSendCountRef.current = Math.max(
+        0,
+        inFlightSendCountRef.current - 1,
+      );
     }
   };
 
@@ -2202,12 +2396,14 @@ function Chatbot() {
               <div className="header-info">
                 <h5 className="fw-semibold mb-0">Trợ lý ảo Selene</h5>
                 <span className="status">
-                  {conversationStatus === "processing" ||
-                  conversationStatus === "active"
-                    ? "Nhân viên đang hỗ trợ"
-                    : handedOffToStaff || conversationStatus === "waiting"
-                      ? "Đang chờ nhân viên"
-                      : "Trợ lý AI • Online"}
+                  {messages.length === 0
+                    ? "Trợ lý AI • Online"
+                    : conversationStatus === "processing" ||
+                        conversationStatus === "active"
+                      ? "Nhân viên đang hỗ trợ"
+                      : handedOffToStaff || conversationStatus === "waiting"
+                        ? "Đang chờ nhân viên"
+                        : "Trợ lý AI • Online"}
                 </span>
               </div>
             </div>
@@ -2302,8 +2498,8 @@ function Chatbot() {
 
               const myReaction = Array.isArray(msg.reactions)
                 ? msg.reactions.find(
-                    (r) => String(r.account_id) === String(currentAccountId),
-                  )
+                  (r) => String(r.account_id) === String(currentAccountId),
+                )
                 : null;
               const myReactionEmoji = myReaction?.reaction || null;
 
@@ -2313,9 +2509,8 @@ function Chatbot() {
                     {/* Nút thả biểu cảm (Reaction) */}
                     <button
                       type="button"
-                      className={`chatbot-msg-action-btn react-btn${
-                        activePickerMessageId === pickerKey ? " active" : ""
-                      }`}
+                      className={`chatbot-msg-action-btn react-btn${activePickerMessageId === pickerKey ? " active" : ""
+                        }`}
                       title="Bày tỏ cảm xúc"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -2375,11 +2570,15 @@ function Chatbot() {
                   : [];
               const externalImages = isSingleImage
                 ? [
-                    {
-                      file_url: fileUrl,
-                      file_name: fileName || "Hình ảnh đính kèm",
-                    },
-                  ]
+                  {
+                    file_url: fileUrl,
+                    _localUrl:
+                      msg._localFileUrl ||
+                      attachmentsList?.[0]?._localUrl ||
+                      null,
+                    file_name: fileName || "Hình ảnh đính kèm",
+                  },
+                ]
                 : multiImageAttachments;
               const isPureExternalImages =
                 isSingleImage ||
@@ -2398,11 +2597,11 @@ function Chatbot() {
               const effectiveQuickReplies =
                 !isCustomer && !isStaff && !msg.isError
                   ? (msg.styling_state ? (msg.quick_replies || []).slice(0, 4) : filterMultiProductQuickReplies(
-                      hasExplicitQuickReplies
-                        ? msg.quick_replies
-                        : buildContextualQuickReplies(textContent, productCount),
-                      productCount
-                    ))
+                    hasExplicitQuickReplies
+                      ? msg.quick_replies
+                      : buildContextualQuickReplies(textContent, productCount),
+                    productCount
+                  ))
                   : [];
               const parsedProductMsg = hasProducts && !hasOutfits
                 ? parseBotProductMessage(textContent, msg.products)
@@ -2413,19 +2612,18 @@ function Chatbot() {
               const externalCaption = isPureExternalImages
                 ? displayCaption
                 : displayText;
+              const showExternalStaffBadge = isStaff && externalImages.length > 0;
               const showBubbleBody =
                 !isPureExternalImages ||
                 Boolean(externalCaption) ||
-                Boolean(msg.reply_to) ||
-                Boolean(isStaff);
+                Boolean(msg.reply_to);
 
               return (
                 <div
                   id={`chatbot-msg-${msg.message_id}`}
                   key={msg.message_id || index}
-                  className={`message-row ${isCustomer ? "user" : "bot"}${
-                    hasReactions ? " has-reactions" : ""
-                  }${hasProducts ? " has-products" : ""}`}
+                  className={`message-row ${isCustomer ? "user" : "bot"}${hasReactions ? " has-reactions" : ""
+                    }${hasProducts ? " has-products" : ""}`}
                 >
                   {!isCustomer && (
                     <div className="bot-avatar">
@@ -2454,6 +2652,14 @@ function Chatbot() {
                         />
                       )}
 
+                    {/* Nhãn nhân viên hỗ trợ hiển thị phía trên ảnh khi admin/staff gửi ảnh */}
+                    {showExternalStaffBadge && (
+                      <span className="sender-badge chatbot-external-sender">
+                        <i className="bi bi-person-badge me-1" />
+                        Nhân viên hỗ trợ
+                      </span>
+                    )}
+
                     {/* Ảnh đính kèm (1 ảnh hoặc nhiều ảnh) hiển thị bên ngoài khung viền bong bóng, nằm phía trên tin nhắn */}
                     {externalImages.length === 1 && (
                       <div className="chatbot-external-media">
@@ -2464,21 +2670,22 @@ function Chatbot() {
                           title="Bấm để xem ảnh đầy đủ"
                         >
                           <img
-                            src={externalImages[0].file_url}
+                            src={
+                              externalImages[0]._localUrl ||
+                              externalImages[0].file_url
+                            }
                             alt={
                               externalImages[0].file_name || "Hình ảnh đính kèm"
                             }
                             className="chatbot-external-img"
-                            decoding="async"
                           />
                         </a>
                       </div>
                     )}
                     {externalImages.length > 1 && (
                       <div
-                        className={`chatbot-external-media-grid${
-                          externalImages.length === 2 ? " count-2" : ""
-                        }`}
+                        className={`chatbot-external-media-grid${externalImages.length === 2 ? " count-2" : ""
+                          }`}
                       >
                         {externalImages.map((att, idx) => (
                           <div
@@ -2492,11 +2699,9 @@ function Chatbot() {
                               title={`Xem ảnh: ${att.file_name || "đính kèm"}`}
                             >
                               <img
-                                src={att.file_url}
+                                src={att._localUrl || att.file_url}
                                 alt={att.file_name || "Hình ảnh đính kèm"}
                                 className="chatbot-external-grid-img"
-                                decoding="async"
-                                loading="lazy"
                               />
                             </a>
                           </div>
@@ -2517,7 +2722,7 @@ function Chatbot() {
                           })}
                         {hasProducts &&
                           activePickerMessageId ===
-                            `${msg.message_id}::intro` && (
+                          `${msg.message_id}::intro` && (
                             <ReactionPicker
                               currentReaction={myReactionEmoji}
                               onSelectReaction={(emoji) => {
@@ -2561,7 +2766,7 @@ function Chatbot() {
                             </div>
                           )}
 
-                          {isStaff && (
+                          {isStaff && !showExternalStaffBadge && (
                             <span className="sender-badge">
                               <i className="bi bi-person-badge me-1" />
                               Nhân viên hỗ trợ
@@ -2570,8 +2775,8 @@ function Chatbot() {
 
                           {/* Hiển thị các tệp tin không phải ảnh khi tin nhắn có từ 2 tệp đính kèm trở lên (ảnh đã tách lên trên bong bóng) */}
                           {attachmentsList &&
-                          attachmentsList.length > 1 &&
-                          nonImageAttachments.length > 0 ? (
+                            attachmentsList.length > 1 &&
+                            nonImageAttachments.length > 0 ? (
                             <div className="chatbot-multi-attachments">
                               <div
                                 style={{
@@ -2816,7 +3021,7 @@ function Chatbot() {
                           {!hasProducts &&
                             !isCustomer &&
                             index === messages.length - 1 &&
-                            !isSending &&
+                            !isWaitingForAi &&
                             effectiveQuickReplies.length > 0 && (
                               <div
                                 style={{
@@ -2886,140 +3091,139 @@ function Chatbot() {
                             <strong>Tổng: {Number(group.outfit.total_price).toLocaleString('vi-VN')} đ</strong>
                             {(group.outfit.warnings || []).map(w => <p key={w}>{w}</p>)}
                           </div>}
-                        {group.products.map((product, pIdx) => {
-                          const productKey = String(product.product_id || product.id || pIdx);
-                          const cardPickerKey = `${msg.message_id}::product::${group.outfit?.outfit_id || ''}${productKey}`;
-                          const cardEmoji = cardReactions[cardPickerKey] || null;
-                          const parsedDesc =
-                            !group.outfit
-                              ? parsedProductMsg?.descriptionsByProductId?.[
-                                  productKey
+                          {group.products.map((product, pIdx) => {
+                            const productKey = String(product.product_id || product.id || pIdx);
+                            const cardPickerKey = `${msg.message_id}::product::${group.outfit?.outfit_id || ''}${productKey}`;
+                            const cardEmoji = cardReactions[cardPickerKey] || null;
+                            const parsedDesc =
+                              !group.outfit
+                                ? parsedProductMsg?.descriptionsByProductId?.[
+                                productKey
                                 ] || ""
-                              : "";
-                          const rawDesc =
-                            (parsedDesc ? product.description : "") ||
-                            (!parsedDesc
-                              ? parsedProductMsg?.descriptionsByProductId?.[
-                                  productKey
+                                : "";
+                            const rawDesc =
+                              (parsedDesc ? product.description : "") ||
+                              (!parsedDesc
+                                ? parsedProductMsg?.descriptionsByProductId?.[
+                                productKey
                                 ] || product.description
-                              : "") ||
-                            "";
-                          const aiDesc = summarizeProductDescription(rawDesc);
-                          const currentPrice = Number(
-                            product.discount_price ??
+                                : "") ||
+                              "";
+                            const aiDesc = summarizeProductDescription(rawDesc);
+                            const currentPrice = Number(
+                              product.discount_price ??
                               product.original_price ??
                               0,
-                          );
-                          const originalPrice = Number(
-                            product.original_price ?? 0,
-                          );
-                          const hasDiscount =
-                            originalPrice > currentPrice && currentPrice > 0;
-                          const cardReplyPayload = {
-                            ...msg,
-                            content: `${product.product_name} (${currentPrice.toLocaleString("vi-VN")} đ)`,
-                            _replyProduct: product,
-                          };
+                            );
+                            const originalPrice = Number(
+                              product.original_price ?? 0,
+                            );
+                            const hasDiscount =
+                              originalPrice > currentPrice && currentPrice > 0;
+                            const cardReplyPayload = {
+                              ...msg,
+                              content: `${product.product_name} (${currentPrice.toLocaleString("vi-VN")} đ)`,
+                              _replyProduct: product,
+                            };
 
-                          return (
-                            <Fragment key={productKey || product.product_name}>
-                            {!group.outfit && parsedDesc && (
-                              <div
-                                className="bubble bot"
-                                style={{ marginBottom: 8, marginTop: pIdx ? 12 : 0 }}
-                              >
-                                <strong>{pIdx + 1}. {product.product_name}</strong>
-                                <p style={{ margin: "4px 0 0" }}>
-                                  {renderFormattedText(parsedDesc)}
-                                </p>
-                              </div>
-                            )}
-                            <div
-                              className={`chatbot-item-interactive${
-                                cardEmoji ? " has-card-reaction" : ""
-                              }`}
-                            >
-                              {renderActionButtons(
-                                cardPickerKey,
-                                cardReplyPayload,
-                              )}
-                              {activePickerMessageId === cardPickerKey && (
-                                <ReactionPicker
-                                  currentReaction={cardEmoji}
-                                  onSelectReaction={(emoji) => {
-                                    setActivePickerMessageId(null);
-                                    handleReactToProductCard(
-                                      cardPickerKey,
-                                      emoji,
-                                    );
-                                  }}
-                                  onRemoveReaction={() => {
-                                    setActivePickerMessageId(null);
-                                    handleRemoveProductCardReaction(
-                                      cardPickerKey,
-                                    );
-                                  }}
-                                  onClose={() => setActivePickerMessageId(null)}
-                                />
-                              )}
-                              <Link
-                                className="chatbot-product"
-                                to={`/san-pham/${encodeURIComponent(product.product_id || product.id)}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                <div className="chatbot-product-thumb">
-                                  <ProductImage
-                                    src={
-                                      product.image_url ||
-                                      product.image_urls ||
-                                      product.payload?.image_url ||
-                                      product.payload?.image_urls
-                                    }
-                                    alt={product.product_name || ""}
-                                  />
-                                </div>
-                                <div className="chatbot-product-info">
-                                  <div className="chatbot-product-name">
-                                    {product.product_name}
+                            return (
+                              <Fragment key={productKey || product.product_name}>
+                                {!group.outfit && parsedDesc && (
+                                  <div
+                                    className="bubble bot"
+                                    style={{ marginBottom: 8, marginTop: pIdx ? 12 : 0 }}
+                                  >
+                                    <strong>{pIdx + 1}. {product.product_name}</strong>
+                                    <p style={{ margin: "4px 0 0" }}>
+                                      {renderFormattedText(parsedDesc)}
+                                    </p>
                                   </div>
-                                  <div className="chatbot-product-price-row">
-                                    <span className="chatbot-product-price">
-                                      {currentPrice.toLocaleString("vi-VN")} đ
-                                    </span>
-                                    {hasDiscount && (
-                                      <span className="chatbot-product-original">
-                                        {originalPrice.toLocaleString("vi-VN")}{" "}
-                                        đ
-                                      </span>
-                                    )}
-                                  </div>
-                                  {aiDesc && (
-                                    <div className="chatbot-product-desc">
-                                      {aiDesc}
+                                )}
+                                <div
+                                  className={`chatbot-item-interactive${cardEmoji ? " has-card-reaction" : ""
+                                    }`}
+                                >
+                                  {renderActionButtons(
+                                    cardPickerKey,
+                                    cardReplyPayload,
+                                  )}
+                                  {activePickerMessageId === cardPickerKey && (
+                                    <ReactionPicker
+                                      currentReaction={cardEmoji}
+                                      onSelectReaction={(emoji) => {
+                                        setActivePickerMessageId(null);
+                                        handleReactToProductCard(
+                                          cardPickerKey,
+                                          emoji,
+                                        );
+                                      }}
+                                      onRemoveReaction={() => {
+                                        setActivePickerMessageId(null);
+                                        handleRemoveProductCardReaction(
+                                          cardPickerKey,
+                                        );
+                                      }}
+                                      onClose={() => setActivePickerMessageId(null)}
+                                    />
+                                  )}
+                                  <Link
+                                    className="chatbot-product"
+                                    to={`/san-pham/${encodeURIComponent(product.product_id || product.id)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    <div className="chatbot-product-thumb">
+                                      <ProductImage
+                                        src={
+                                          product.image_url ||
+                                          product.image_urls ||
+                                          product.payload?.image_url ||
+                                          product.payload?.image_urls
+                                        }
+                                        alt={product.product_name || ""}
+                                      />
                                     </div>
+                                    <div className="chatbot-product-info">
+                                      <div className="chatbot-product-name">
+                                        {product.product_name}
+                                      </div>
+                                      <div className="chatbot-product-price-row">
+                                        <span className="chatbot-product-price">
+                                          {currentPrice.toLocaleString("vi-VN")} đ
+                                        </span>
+                                        {hasDiscount && (
+                                          <span className="chatbot-product-original">
+                                            {originalPrice.toLocaleString("vi-VN")}{" "}
+                                            đ
+                                          </span>
+                                        )}
+                                      </div>
+                                      {aiDesc && (
+                                        <div className="chatbot-product-desc">
+                                          {aiDesc}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </Link>
+                                  {cardEmoji && (
+                                    <button
+                                      type="button"
+                                      className="support-reaction-badge chatbot-card-reaction-badge"
+                                      title="Bấm để gỡ cảm xúc"
+                                      onClick={() =>
+                                        handleRemoveProductCardReaction(
+                                          cardPickerKey,
+                                        )
+                                      }
+                                    >
+                                      <span>{cardEmoji}</span>
+                                      <span className="reaction-count">1</span>
+                                    </button>
                                   )}
                                 </div>
-                              </Link>
-                              {cardEmoji && (
-                                <button
-                                  type="button"
-                                  className="support-reaction-badge chatbot-card-reaction-badge"
-                                  title="Bấm để gỡ cảm xúc"
-                                  onClick={() =>
-                                    handleRemoveProductCardReaction(
-                                      cardPickerKey,
-                                    )
-                                  }
-                                >
-                                  <span>{cardEmoji}</span>
-                                  <span className="reaction-count">1</span>
-                                </button>
-                              )}
-                            </div>
-                            </Fragment>
-                          );
-                        })}
+                              </Fragment>
+                            );
+                          })}
                         </Fragment>)}
                       </div>
                     )}
@@ -3033,19 +3237,19 @@ function Chatbot() {
                         })}
                         {activePickerMessageId ===
                           `${msg.message_id}::outro` && (
-                          <ReactionPicker
-                            currentReaction={myReactionEmoji}
-                            onSelectReaction={(emoji) => {
-                              setActivePickerMessageId(null);
-                              handleReactToMessage(msg.message_id, emoji);
-                            }}
-                            onRemoveReaction={() => {
-                              setActivePickerMessageId(null);
-                              handleRemoveReaction(msg.message_id);
-                            }}
-                            onClose={() => setActivePickerMessageId(null)}
-                          />
-                        )}
+                            <ReactionPicker
+                              currentReaction={myReactionEmoji}
+                              onSelectReaction={(emoji) => {
+                                setActivePickerMessageId(null);
+                                handleReactToMessage(msg.message_id, emoji);
+                              }}
+                              onRemoveReaction={() => {
+                                setActivePickerMessageId(null);
+                                handleRemoveReaction(msg.message_id);
+                              }}
+                              onClose={() => setActivePickerMessageId(null)}
+                            />
+                          )}
                         <div className="bubble bot chatbot-outro-bubble">
                           <div className="bubble-content">
                             {renderFormattedText(parsedProductMsg.outroText)}
@@ -3069,7 +3273,7 @@ function Chatbot() {
 
                     {hasProducts &&
                       index === messages.length - 1 &&
-                      !isSending &&
+                      !isWaitingForAi &&
                       effectiveQuickReplies.length > 0 && (
                         <div
                           style={{
@@ -3150,17 +3354,15 @@ function Chatbot() {
               />
             )}
 
-            {isSending && (
-              <div className={`message-row ${isWaitingForAi ? "bot" : "user"}`}>
-                {isWaitingForAi && (
-                  <div className="bot-avatar">
-                    <img src={BOT_AVATAR} alt="" />
-                  </div>
-                )}
+            {isWaitingForAi && (
+              <div className="message-row bot">
+                <div className="bot-avatar">
+                  <img src={BOT_AVATAR} alt="" />
+                </div>
                 <div
-                  className={`bubble ${isWaitingForAi ? "bot" : "user"} typing`}
+                  className="bubble bot typing"
                   role="status"
-                  aria-label={isWaitingForAi ? "Đang trả lời" : "Đang gửi tin nhắn"}
+                  aria-label="Đang trả lời"
                 >
                   <span className="dot"></span>
                   <span className="dot"></span>
@@ -3338,14 +3540,12 @@ function Chatbot() {
               style={{ display: "none" }}
               onChange={handleFileChange}
               accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar"
-              disabled={isSending}
               multiple
             />
             <button
               type="button"
               className="attach-btn"
               onClick={() => fileInputRef.current?.click()}
-              disabled={isSending}
               title="Đính kèm hình ảnh, video hoặc tệp tin (chọn nhiều tệp)"
               aria-label="Đính kèm tệp"
             >
@@ -3362,9 +3562,10 @@ function Chatbot() {
                   ? `Thêm chú thích cho ${filePreviews.length} tệp tin (tùy chọn)...`
                   : replyingTo
                     ? "Trả lời tin nhắn..."
-                    : conversationStatus === "processing" ||
-                        conversationStatus === "active" ||
-                        handedOffToStaff
+                    : messages.length > 0 &&
+                        (conversationStatus === "processing" ||
+                          conversationStatus === "active" ||
+                          handedOffToStaff)
                       ? "Nhắn tin cho nhân viên hỗ trợ..."
                       : "Hỏi về trang phục, so sánh, giá tốt..."
               }
@@ -3382,27 +3583,17 @@ function Chatbot() {
                   send();
                 }
               }}
-              disabled={isSending}
             />
             <button
               type="button"
-              className={`send-btn ${(!message.trim() && filePreviews.length === 0) || isSending ? "disabled" : ""}`}
-              onClick={send}
-              disabled={
-                (!message.trim() && filePreviews.length === 0) || isSending
-              }
+              className={`send-btn ${!message.trim() && filePreviews.length === 0 ? "disabled" : ""}`}
+              onClick={() => send()}
+              disabled={!message.trim() && filePreviews.length === 0}
               aria-label="Gửi tin nhắn"
             >
-              {isSending ? (
-                <span
-                  className="spinner-border spinner-border-sm"
-                  role="status"
-                />
-              ) : (
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
-                </svg>
-              )}
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
+              </svg>
             </button>
           </div>
         </div>
