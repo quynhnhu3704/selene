@@ -30,7 +30,9 @@ const ORDER_SERVICE_URL = process.env.ORDER_SERVICE_URL;
 const PRODUCT_SERVICE_URL = process.env.PRODUCT_SERVICE_URL;
 const CHAT_SERVICE_URL =
   process.env.CHAT_SERVICE_URL || "http://127.0.0.1:8005";
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://127.0.0.1:8006";
+const AI_SERVICE_URL = (
+  process.env.AI_SERVICE_URL || "http://127.0.0.1:8006"
+).replace(/\/+$/, "");
 
 // Giữ nguyên đường dẫn Socket.IO qua Gateway, kể cả WebSocket upgrade đầu tiên.
 const chatSocketProxy = createProxyMiddleware({
@@ -213,6 +215,7 @@ const server = app.listen(PORT, () => {
   console.log(`Routing /api/auth to ${AUTH_SERVICE_URL}`);
   console.log(`Routing /api/products to ${PRODUCT_SERVICE_URL}`);
   console.log(`Routing /api/orders to ${ORDER_SERVICE_URL}`);
+  console.log(`Routing /api/chatbot to ${AI_SERVICE_URL}`);
 });
 server.on("upgrade", (req, socket, head) => {
   socket.on("error", (err) => {
