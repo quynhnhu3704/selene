@@ -51,11 +51,15 @@ export const sendMessageToBot = async ({
   user_id,
   session_id,
   guest_context,
+  anchor_product_id,
+  styling_state,
 }) => {
   const payload = {
     message,
     history,
     top_k,
+    ...(anchor_product_id ? { anchor_product_id: String(anchor_product_id) } : {}),
+    ...(styling_state ? { styling_state } : {}),
   };
   if (Array.isArray(images) && images.length > 0) {
     payload.images = images;

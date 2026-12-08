@@ -6648,6 +6648,14 @@ body p.empty-state-text {
   animation-delay: 0.4s;
 }
 
+.selene-chatbot .bubble.user.typing {
+  background: #871b1b;
+}
+
+.selene-chatbot .bubble.user.typing .dot {
+  background: white;
+}
+
 @keyframes selene-chatbot-typing {
   0%,
   60%,

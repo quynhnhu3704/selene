@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -330,6 +331,13 @@ class MemoryClient:
         messages: list[dict[str, str]] = []
         for row in rows:
             content = str(row.get("content") or "").strip()
+            if row.get('sender_type') == 'ai' and content.startswith('{'):
+                try:
+                    envelope = json.loads(content)
+                    if envelope.get('selene_styling_v1') is True:
+                        content = str(envelope.get('text') or '')
+                except (ValueError, AttributeError):
+                    pass
             if not content:
                 continue
             role = "user" if row.get("sender_type") == "user" else "assistant"

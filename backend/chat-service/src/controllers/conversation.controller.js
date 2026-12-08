@@ -190,6 +190,7 @@ export const sendTextMessage = async (req, res, next) => {
     } = req.body;
 
     const result = await MessageService.sendTextMessage(user, {
+      styling_metadata: req.body.styling_metadata,
       conversation_id: conversationId,
       customer_id: customer_id || customerId,
       content,

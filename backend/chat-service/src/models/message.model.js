@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { encodeStyling, decodeStyling } from '../utils/stylingMetadata.js';
 import { supabase } from "../configs/supabase.js";
 import { AttachmentModel } from "./attachment.model.js";
 import { ReactionModel } from "./reaction.model.js";
@@ -20,14 +21,11 @@ const MESSAGE_FIELDS = `
 /**
  * Chuẩn hóa 1 bản ghi tin nhắn từ database kết hợp danh sách attachments
  */
-const formatMessageRow = (
-  msg,
-  attachments = [],
-  defaultSenderRole = null,
-  reactions = [],
-) => {
-  const firstAtt =
-    attachments && attachments.length > 0 ? attachments[0] : null;
+
+const formatMessageRow = (msg, attachments = [], defaultSenderRole = null, reactions = []) => {
+  const styling = decodeStyling(msg.content, msg.sender_type);
+  msg = { ...msg, content: styling.content };
+  const firstAtt = attachments && attachments.length > 0 ? attachments[0] : null;
 
   let fileUrl = firstAtt?.file_url || null;
   let fileName = firstAtt?.file_name || null;
@@ -112,6 +110,7 @@ const formatMessageRow = (
     sender_type: msg.sender_type || defaultSenderRole || "user",
     message_type: messageType,
     content: displayContent,
+    ...(styling.outfits ? styling : {}),
     file_url: fileUrl,
     file_name: fileName,
     file_size: fileSize,
@@ -404,6 +403,7 @@ export const MessageModel = {
    * Hỗ trợ gửi nhiều ảnh, video, tài liệu cùng lúc
    */
   create: async ({
+    stylingMetadata = null,
     messageId,
     conversationId,
     senderId,
@@ -473,7 +473,9 @@ export const MessageModel = {
       sender_id: senderId || null,
       sender_type: senderType || "user",
       message_type: finalMessageType,
-      content: content || defaultContent,
+      content: encodeStyling(content || defaultContent,
+        stylingMetadata?.styling_state ? { ...stylingMetadata, styling_state: { ...stylingMetadata.styling_state, session_id: String(conversationId) } } : stylingMetadata,
+        senderType),
       reply_to_message_id: replyToMessageId || null,
       status: status || "sent",
       created_at: now,
@@ -578,6 +580,7 @@ export const MessageModel = {
 
     return {
       ...data,
+      ...decodeStyling(data.content, data.sender_type),
       attachments: savedAttachments,
       // Các trường file trực tiếp cho tương thích ngược
       file_url: firstAtt?.file_url || null,
@@ -719,7 +722,7 @@ export const MessageModel = {
       .maybeSingle();
 
     if (error && error.code !== "PGRST116") throw error;
-    return data || null;
+    return data ? { ...data, ...decodeStyling(data.content, data.sender_type) } : null;
   },
 
   /**

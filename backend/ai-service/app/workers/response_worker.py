@@ -644,6 +644,9 @@ class ResponseWorker(BaseWorker):
         self.llm_client = llm_client
 
     async def run(self, context: PipelineContext) -> PipelineContext:
+        if context.conversation_intent == 'styling':
+            from app.services.styling_response import respond_styling
+            return await respond_styling(context, self.llm_client)
         if context.handoff_to_staff:
             context.reply = _format_order_handoff_reply(context)
             context.retrieved_items = []

@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { Fragment, useState, useRef, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
+import { productGroups, latestStylingState, stylingMetadata } from './styling';
 import {
   sendMessageToBot,
   endBotSession,
@@ -655,6 +656,7 @@ function Chatbot() {
   );
   const [open, setOpen] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [isWaitingForAi, setIsWaitingForAi] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [pagination, setPagination] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -694,6 +696,12 @@ function Chatbot() {
   const conversationIdRef = useRef(null);
   const openRef = useRef(open);
   const messagesRef = useRef(messages);
+  const pendingAiImagesRef = useRef([]);
+  const guestStylingSessionRef = useRef(null);
+  if (!guestStylingSessionRef.current) {
+    guestStylingSessionRef.current = loadGuestMessages().findLast?.(m => m.styling_state)?.styling_state?.session_id || `guest-${crypto.randomUUID()}`;
+  }
+  useEffect(() => { pendingAiImagesRef.current = []; }, [currentAccountId]);
 
   useEffect(() => {
     const syncAuthState = () => {
@@ -942,7 +950,7 @@ function Chatbot() {
       });
       shouldScrollToBottomRef.current = false;
     }
-  }, [messages, isSending]);
+  }, [messages, isSending, isWaitingForAi]);
 
   // Thêm danh sách tệp vào hàng chờ đính kèm (dùng chung cho chọn tệp và dán Ctrl+V)
   const appendSelectedFiles = (rawFiles) => {
@@ -1366,6 +1374,7 @@ function Chatbot() {
           return {
             guest_message_id: m.message_id || null,
             sender_type: isAi ? "ai" : "user",
+            styling_metadata: isAi ? stylingMetadata(m) : undefined,
             content: String(m.content || m.text || "").slice(0, 2000),
             created_at: m.created_at || new Date().toISOString(),
             reply_to_guest_message_id: m.reply_to_message_id || null,
@@ -1666,6 +1675,14 @@ function Chatbot() {
       !isReplyingToStaff &&
       (filesToSend.length === 0 || isAllImages);
 
+    // Lock immediately, including while images are being encoded before upload.
+    sendingRef.current = true;
+    setIsSending(true);
+    setIsWaitingForAi(false);
+    shouldScrollToBottomRef.current = true;
+    isAtBottomRef.current = true;
+    setShowScrollBottom(false);
+
     let encodedImages = [];
     if (shouldUseAi && isAllImages) {
       try {
@@ -1676,13 +1693,19 @@ function Chatbot() {
         console.warn("Không thể mã hóa ảnh cho AI:", err);
       }
     }
-    const aiImagesPayload = encodedImages
+    let aiImagesPayload = encodedImages
       .filter((img) => img.data)
       .map(({ data, mime_type }) => ({ data, mime_type }));
+    if (!aiImagesPayload.length && /^(Tìm mẫu tương tự|Phối đồ với trang phục trong ảnh)$/.test(text)) {
+      aiImagesPayload = pendingAiImagesRef.current;
+    }
+    pendingAiImagesRef.current = !text && aiImagesPayload.length ? aiImagesPayload : [];
 
     // Khách chưa đăng nhập: vẫn cho chat với AI; nếu cần chuyển nhân viên mới nhắc đăng nhập
     if (!isLoggedIn()) {
       if (!shouldUseAi) {
+        sendingRef.current = false;
+        setIsSending(false);
         setMessages((prev) => [
           ...prev,
           {
@@ -1747,6 +1770,7 @@ function Chatbot() {
       setReplyingTo(null);
       clearAllSelectedFiles();
       setIsSending(true);
+      setIsWaitingForAi(true);
 
       try {
         const guestAiText = replying?._replyProduct
@@ -1755,6 +1779,9 @@ function Chatbot() {
             ? `[Trả lời tin nhắn: "${String(replying.content).slice(0, 120)}"] ${text}`
             : text;
         const aiRes = await sendMessageToBot({
+          session_id: guestStylingSessionRef.current,
+          anchor_product_id: replying?._replyProduct?.product_id || window.location.pathname.match(/^\/san-pham\/([^/]+)$/)?.[1],
+          styling_state: latestStylingState(messagesRef.current, guestStylingSessionRef.current),
           message: guestAiText,
           images: aiImagesPayload,
           history: historyPayload,
@@ -1822,9 +1849,9 @@ function Chatbot() {
                 botData.reply ||
                 "Selene tìm thấy một số sản phẩm phù hợp cho bạn:",
               products: botProducts,
-              quick_replies: Array.isArray(botData.quick_replies)
-                ? botData.quick_replies
-                : [],
+              outfits: botData.outfits || [],
+              styling_state: botData.styling_state || null,
+              quick_replies: Array.isArray(botData.quick_replies) ? botData.quick_replies : [],
               created_at: new Date().toISOString(),
             },
           ]);
@@ -1847,6 +1874,7 @@ function Chatbot() {
       } finally {
         sendingRef.current = false;
         setIsSending(false);
+        setIsWaitingForAi(false);
       }
       return;
     }
@@ -1962,6 +1990,7 @@ function Chatbot() {
 
       // Mặc định AI trả lời trong cùng cuộc trò chuyện; nếu AI lỗi hoặc không xử lý được thì chuyển sang nhân viên
       if (shouldUseAi) {
+        setIsWaitingForAi(true);
         const savedUserMsgId = resData?.message?.message_id
           ? String(resData.message.message_id)
           : null;
@@ -1988,6 +2017,8 @@ function Chatbot() {
         let replyText = "";
         let replyProducts = [];
         let replyQuickReplies = [];
+        let replyOutfits = [];
+        let replyStylingState = null;
         let shouldHandoff = false;
 
         try {
@@ -1997,6 +2028,8 @@ function Chatbot() {
               ? `[Trả lời tin nhắn: "${String(replying.content).slice(0, 120)}"] ${text}`
               : text;
           const aiRes = await sendMessageToBot({
+            anchor_product_id: replying?._replyProduct?.product_id || window.location.pathname.match(/^\/san-pham\/([^/]+)$/)?.[1],
+            styling_state: latestStylingState(messagesRef.current, activeConvId),
             message: aiMessageText,
             images: aiImagesPayload,
             history: historyPayload,
@@ -2024,9 +2057,9 @@ function Chatbot() {
               botData.reply ||
               "Selene tìm thấy một số sản phẩm phù hợp cho bạn:";
             replyProducts = botProducts;
-            replyQuickReplies = Array.isArray(botData.quick_replies)
-              ? botData.quick_replies
-              : [];
+            replyOutfits = botData.outfits || [];
+            replyStylingState = botData.styling_state || null;
+            replyQuickReplies = Array.isArray(botData.quick_replies) ? botData.quick_replies : [];
           }
         } catch (aiErr) {
           console.warn("AI Service error:", aiErr);
@@ -2055,6 +2088,7 @@ function Chatbot() {
               content: replyText,
               conversation_id: activeConvId,
               sender_type: "ai",
+              styling_metadata: stylingMetadata({ outfits: replyOutfits, products: replyProducts, styling_state: replyStylingState, quick_replies: replyQuickReplies }),
             });
             const savedAiMsg = aiSavedRes?.data?.data?.message;
             if (savedAiMsg) {
@@ -2063,6 +2097,8 @@ function Chatbot() {
                 sender_role: "ai",
                 sender_type: "ai",
                 products: replyProducts,
+                outfits: replyOutfits,
+                styling_state: replyStylingState,
                 quick_replies: replyQuickReplies,
               };
               setMessages((prev) => {
@@ -2087,6 +2123,8 @@ function Chatbot() {
             content: replyText,
             text: replyText,
             products: replyProducts,
+            outfits: replyOutfits,
+            styling_state: replyStylingState,
             quick_replies: replyQuickReplies,
             created_at: new Date().toISOString(),
           },
@@ -2116,6 +2154,7 @@ function Chatbot() {
     } finally {
       sendingRef.current = false;
       setIsSending(false);
+      setIsWaitingForAi(false);
     }
   };
 
@@ -2353,20 +2392,19 @@ function Chatbot() {
                 Array.isArray(msg.products) &&
                 msg.products.length > 0;
               const productCount = hasProducts ? msg.products.length : 0;
+              const hasOutfits = !isCustomer && Array.isArray(msg.outfits) && msg.outfits.length > 0;
+              const groups = productGroups(msg);
               const hasExplicitQuickReplies = Array.isArray(msg.quick_replies);
               const effectiveQuickReplies =
                 !isCustomer && !isStaff && !msg.isError
-                  ? filterMultiProductQuickReplies(
+                  ? (msg.styling_state ? (msg.quick_replies || []).slice(0, 4) : filterMultiProductQuickReplies(
                       hasExplicitQuickReplies
                         ? msg.quick_replies
-                        : buildContextualQuickReplies(
-                            textContent,
-                            productCount,
-                          ),
-                      productCount,
-                    )
+                        : buildContextualQuickReplies(textContent, productCount),
+                      productCount
+                    ))
                   : [];
-              const parsedProductMsg = hasProducts
+              const parsedProductMsg = hasProducts && !hasOutfits
                 ? parseBotProductMessage(textContent, msg.products)
                 : null;
               const displayText = parsedProductMsg
@@ -2840,13 +2878,18 @@ function Chatbot() {
                     {/* Danh sách thẻ sản phẩm tách riêng bên ngoài bong bóng chữ */}
                     {hasProducts && (
                       <div className="chatbot-products">
-                        {msg.products.map((product, pIdx) => {
-                          const productKey = String(
-                            product.product_id || product.id || pIdx,
-                          );
-                          const cardPickerKey = `${msg.message_id}::product::${productKey}`;
-                          const cardEmoji =
-                            cardReactions[cardPickerKey] || null;
+                        {groups.map((group, groupIndex) => <Fragment key={group.outfit?.outfit_id || 'products'}>
+                          {group.outfit && <div className="bubble bot" style={{ marginBottom: 8, marginTop: groupIndex ? 12 : 0 }}>
+                            <strong>Bộ {groupIndex + 1}: {group.outfit.title}</strong>
+                            <p>{group.outfit.reason}</p>
+                            {group.outfit.anchor?.source === 'customer' && <p>Giữ trang phục của bạn; giá bên dưới chỉ tính món của shop.</p>}
+                            <strong>Tổng: {Number(group.outfit.total_price).toLocaleString('vi-VN')} đ</strong>
+                            {(group.outfit.warnings || []).map(w => <p key={w}>{w}</p>)}
+                          </div>}
+                        {group.products.map((product, pIdx) => {
+                          const productKey = String(product.product_id || product.id || pIdx);
+                          const cardPickerKey = `${msg.message_id}::product::${group.outfit?.outfit_id || ''}${productKey}`;
+                          const cardEmoji = cardReactions[cardPickerKey] || null;
                           const rawDesc =
                             parsedProductMsg?.descriptionsByProductId?.[
                               productKey
@@ -2957,6 +3000,7 @@ function Chatbot() {
                             </div>
                           );
                         })}
+                        </Fragment>)}
                       </div>
                     )}
 
@@ -3087,14 +3131,16 @@ function Chatbot() {
             )}
 
             {isSending && (
-              <div className="message-row bot">
-                <div className="bot-avatar">
-                  <img src={BOT_AVATAR} alt="" />
-                </div>
+              <div className={`message-row ${isWaitingForAi ? "bot" : "user"}`}>
+                {isWaitingForAi && (
+                  <div className="bot-avatar">
+                    <img src={BOT_AVATAR} alt="" />
+                  </div>
+                )}
                 <div
-                  className="bubble bot typing"
+                  className={`bubble ${isWaitingForAi ? "bot" : "user"} typing`}
                   role="status"
-                  aria-label="Đang trả lời"
+                  aria-label={isWaitingForAi ? "Đang trả lời" : "Đang gửi tin nhắn"}
                 >
                   <span className="dot"></span>
                   <span className="dot"></span>

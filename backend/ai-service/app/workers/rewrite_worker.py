@@ -980,6 +980,9 @@ class RewriteWorker(BaseWorker):
         self.llm_client = llm_client
 
     async def run(self, context: PipelineContext) -> PipelineContext:
+        from app.services.styling_planner import try_plan
+        if await try_plan(context, self.llm_client):
+            return context
         cleaned = " ".join(context.original_message.split())
         context.explicit_override_traits = _extract_explicit_traits(cleaned)
         context.clarify_topic = ""
