@@ -754,7 +754,13 @@ def _format_fallback_reply(context: PipelineContext) -> str:
         price = item.discount_price or item.original_price
         price_str = f" - {int(price):,}đ".replace(",", ".") if price else ""
         category_str = f" ({item.category_name})" if item.category_name else ""
-        lines.append(f"- {name}{category_str}{price_str}")
+        stock_str = ""
+        if item.payload.get("stock_verified"):
+            if item.payload.get("in_stock") is False:
+                stock_str = " [Tạm hết hàng]"
+            elif item.payload.get("total_stock"):
+                stock_str = f" [Còn {int(item.payload['total_stock'])} sản phẩm]"
+        lines.append(f"- {name}{category_str}{price_str}{stock_str}")
     if (
         context.conversation_intent in ("new_search", "alternative")
         and not context.images
@@ -816,7 +822,26 @@ def _format_order_confirm_reply(context: PipelineContext) -> tuple[str, list[str
             ["Váy / Đầm", "Áo", "Quần", "Set đồ"],
         )
 
-    listed = "\n".join(f"{idx}. **{name}**" for idx, name in enumerate(product_names, start=1))
+    oos_names: list[str] = []
+    oos_norm_keys: set[str] = set()
+    for item in context.retrieved_items or []:
+        if item.payload.get("stock_verified") and item.payload.get("in_stock") is False:
+            norm = _normalize_match_text(item.product_name or "")
+            if norm:
+                oos_norm_keys.add(norm)
+
+    def _is_oos_name(name: str) -> bool:
+        norm = _normalize_match_text(name)
+        return bool(norm and any(norm in k or k in norm for k in oos_norm_keys))
+
+    listed_lines = []
+    for idx, name in enumerate(product_names, start=1):
+        if _is_oos_name(name):
+            oos_names.append(name)
+            listed_lines.append(f"{idx}. **{name}** *(hiện tạm hết hàng)*")
+        else:
+            listed_lines.append(f"{idx}. **{name}**")
+    listed = "\n".join(listed_lines)
     measurements = _extract_user_measurements(context.original_message, context.history)
     size_advice = _advise_size_from_measurements(measurements)
 
@@ -836,6 +861,14 @@ def _format_order_confirm_reply(context: PipelineContext) -> tuple[str, list[str
         )
         return body, ["Váy / Đầm", "Áo", "Quần", "Set đồ"]
 
+    oos_warning = ""
+    if oos_names:
+        oos_joined = ", ".join(f"**{n}**" for n in oos_names)
+        oos_warning = (
+            f"Lưu ý: Qua kiểm tra tồn kho hiện tại, {oos_joined} đang **tạm hết hàng**. "
+            "Bạn có thể bỏ mẫu hết hàng hoặc chọn mẫu khác thay thế trước khi lên đơn nhé!\n\n"
+        )
+
     size_section = (
         f"{size_advice}\n\n"
         if size_advice
@@ -853,6 +886,7 @@ def _format_order_confirm_reply(context: PipelineContext) -> tuple[str, list[str
         f"Dạ vâng ạ! Selene đã rà soát lại lịch sử trò chuyện và tổng hợp **{count} sản phẩm** "
         f"của shop bạn đang quan tâm để chuẩn bị lên đơn:\n"
         f"{listed}\n\n"
+        f"{oos_warning}"
         f"{size_section}"
         f"{confirm_prompt}"
     )
@@ -978,7 +1012,11 @@ class ResponseWorker(BaseWorker):
                 "length": item.payload.get("length"),
                 "fit": item.payload.get("fit"),
                 "styles": item.payload.get("styles"),
+                "stock_verified": bool(item.payload.get("stock_verified", False)),
                 "in_stock": item.payload.get("in_stock"),
+                "total_stock": item.payload.get("total_stock"),
+                "available_variants": item.payload.get("available_variants"),
+                "out_of_stock_sizes": item.payload.get("out_of_stock_sizes"),
                 "is_active_in_conversation": _is_active_item(item),
                 "description": (
                     item.description

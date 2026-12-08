@@ -1,7 +1,9 @@
 import asyncio
 import json
 import logging
+import math
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from supabase import Client, create_client
@@ -252,8 +254,97 @@ def _personalize_rerank(
     return [entry[2] for entry in rescored]
 
 
+def _summarize_inventory(row: dict[str, Any]) -> dict[str, Any]:
+    """Compute live stock summary from a Supabase or product-service product row."""
+    product_status = str(row.get("status") or "").strip().lower()
+    product_active = product_status == "active"
+
+    category = row.get("categories")
+    if isinstance(category, list):
+        category = category[0] if category else {}
+    if isinstance(category, dict) and category.get("status") is not None:
+        category_active = str(category.get("status") or "").strip().lower() == "active"
+    else:
+        category_active = True
+
+    is_active = product_active and category_active
+    raw_variants = row.get("product_variants")
+    if raw_variants is None:
+        raw_variants = row.get("variants") or []
+
+    available_variants: list[dict[str, Any]] = []
+    all_sizes: set[str] = set()
+    all_colors: set[str] = set()
+    in_stock_sizes: set[str] = set()
+    in_stock_colors: set[str] = set()
+    total_stock = 0
+
+    for variant in raw_variants:
+        if not isinstance(variant, dict):
+            continue
+        size = str(variant.get("size") or "").strip()
+        color = str(variant.get("color") or "").strip()
+        if size:
+            all_sizes.add(size)
+        if color:
+            all_colors.add(color)
+
+        v_status = str(variant.get("status") or "").strip().lower()
+        try:
+            qty_float = float(variant.get("stock_quantity") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(qty_float):
+            continue
+        qty = int(qty_float)
+
+        if is_active and v_status == "active" and qty > 0:
+            total_stock += qty
+            if size:
+                in_stock_sizes.add(size)
+            if color:
+                in_stock_colors.add(color)
+            available_variants.append(
+                {
+                    "size": size,
+                    "color": color,
+                    "stock_quantity": qty,
+                }
+            )
+
+    available_variants.sort(key=lambda v: (v["color"], v["size"]))
+    return {
+        "stock_verified": True,
+        "is_active": is_active,
+        "in_stock": is_active and total_stock > 0,
+        "total_stock": total_stock,
+        "available_variants": available_variants,
+        "sizes": sorted(in_stock_sizes),
+        "colors": sorted(in_stock_colors),
+        "out_of_stock_sizes": sorted(all_sizes - in_stock_sizes),
+        "out_of_stock_colors": sorted(all_colors - in_stock_colors),
+    }
+
+
+def _build_retrieved_item(hit: dict[str, Any]) -> RetrievedItem:
+    payload = dict(hit.get("payload") or {})
+    return RetrievedItem(
+        id=str(hit["id"]),
+        score=round(float(hit.get("score", 0.0)), 4),
+        product_id=str(payload.get("product_id") or payload.get("id") or "") or None,
+        product_name=payload.get("product_name") or payload.get("name") or payload.get("title"),
+        category_name=payload.get("category_name") or payload.get("category"),
+        original_price=payload.get("original_price"),
+        discount_price=payload.get("discount_price") or payload.get("price"),
+        image_url=_extract_first_image_url(payload),
+        description=payload.get("description"),
+        text=payload.get("text") or payload.get("content"),
+        payload=payload,
+    )
+
+
 class RetrievalWorker(BaseWorker):
-    """Embeds expanded queries in parallel, searches Qdrant, and merges via RRF."""
+    """Embeds expanded queries in parallel, searches Qdrant, verifies live stock, and merges via RRF."""
 
     def __init__(
         self,
@@ -263,80 +354,159 @@ class RetrievalWorker(BaseWorker):
         self.embedding_client = embedding_client
         self.qdrant_client = qdrant_client
         prod_url = settings.product_supabase_url.strip()
-        prod_key = settings.product_supabase_key.strip()
+        prod_key = (
+            settings.product_supabase_service_role_key.strip()
+            or settings.product_supabase_key.strip()
+        )
         self._product_supabase: Client | None = (
             create_client(prod_url, prod_key) if prod_url and prod_key else None
         )
 
-    def _fetch_product_media_sync(self, product_ids: list[str]) -> dict[str, dict[str, Any]]:
+    def _fetch_inventory_sync(self, product_ids: list[str]) -> dict[str, dict[str, Any]]:
         if not self._product_supabase or not product_ids:
             return {}
-        try:
-            resp = (
-                self._product_supabase.table("products")
-                .select("product_id, image_urls, original_price, discount_price")
-                .in_("product_id", product_ids)
-                .execute()
+        resp = (
+            self._product_supabase.table("products")
+            .select(
+                "product_id, status, image_urls, original_price, discount_price, "
+                "categories(name, status), "
+                "product_variants(variant_id, size, color, stock_quantity, status)"
             )
-            return {
-                str(row["product_id"]): row
-                for row in (resp.data or [])
-                if row.get("product_id") is not None
-            }
-        except Exception as exc:
-            logger.warning("Failed to enrich product images from product Supabase: %s", exc)
-            return {}
+            .in_("product_id", product_ids)
+            .execute()
+        )
+        return {
+            str(row["product_id"]): row
+            for row in (resp.data or [])
+            if row.get("product_id") is not None
+        }
 
-    async def _fetch_product_media_via_service(
+    async def _fetch_inventory_via_service(
         self, product_ids: list[str]
-    ) -> dict[str, dict[str, Any]]:
+    ) -> tuple[dict[str, dict[str, Any]], set[str]]:
         base_url = settings.product_service_url.rstrip("/")
         if not base_url or not product_ids:
-            return {}
+            return {}, set()
 
-        async def fetch_one(client: httpx.AsyncClient, pid: str) -> tuple[str, dict[str, Any] | None]:
-            try:
-                resp = await client.get(f"{base_url}/product-detail/{pid}")
-                if resp.status_code != 200:
-                    return pid, None
-                data = resp.json().get("data")
-                return pid, data if isinstance(data, dict) else None
-            except Exception as exc:
-                logger.debug("Product service lookup failed for %s: %s", pid, exc)
-                return pid, None
+        semaphore = asyncio.Semaphore(6)
 
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            pairs = await asyncio.gather(*(fetch_one(client, pid) for pid in product_ids))
-        return {pid: data for pid, data in pairs if data}
+        async def fetch_one(
+            client: httpx.AsyncClient, pid: str
+        ) -> tuple[str, dict[str, Any] | None, bool]:
+            async with semaphore:
+                try:
+                    resp = await client.get(f"{base_url}/product-detail/{quote(pid, safe='')}")
+                    if resp.status_code == 404:
+                        return pid, None, True
+                    if resp.status_code != 200:
+                        return pid, None, False
+                    data = resp.json().get("data")
+                    if not isinstance(data, dict):
+                        return pid, None, False
+                    normalized = {
+                        **data,
+                        "status": "active",
+                        "categories": {"status": "active"},
+                        "product_variants": data.get("variants") or [],
+                        "image_urls": data.get("images") or data.get("image_urls") or [],
+                    }
+                    return pid, normalized, True
+                except Exception as exc:
+                    logger.debug("Product service inventory lookup failed for %s: %s", pid, exc)
+                    return pid, None, False
 
-    async def _enrich_items_media(self, items: list[RetrievedItem]) -> None:
-        missing_media_ids = [
-            item.product_id
-            for item in items
-            if item.product_id and not item.image_url
-        ]
-        if not missing_media_ids:
-            return
-        media_map: dict[str, dict[str, Any]] = {}
+        try:
+            async with httpx.AsyncClient(timeout=2.5) as client:
+                results = await asyncio.wait_for(
+                    asyncio.gather(*(fetch_one(client, pid) for pid in product_ids)),
+                    timeout=6.0,
+                )
+        except Exception as exc:
+            logger.warning("Product service inventory batch lookup failed: %s", exc)
+            return {}, set()
+
+        rows: dict[str, dict[str, Any]] = {}
+        verified_ids: set[str] = set()
+        for pid, row, verified in results:
+            if verified:
+                verified_ids.add(pid)
+                if row is not None:
+                    rows[pid] = row
+        return rows, verified_ids
+
+    async def _fetch_inventory_rows(
+        self, product_ids: list[str]
+    ) -> tuple[dict[str, dict[str, Any]], set[str]]:
+        unique_ids = list(dict.fromkeys(str(pid) for pid in product_ids if pid))[:30]
+        if not unique_ids:
+            return {}, set()
+
         if self._product_supabase:
-            media_map = await asyncio.to_thread(
-                self._fetch_product_media_sync, missing_media_ids
-            )
-        else:
-            media_map = await self._fetch_product_media_via_service(missing_media_ids)
+            try:
+                rows = await asyncio.wait_for(
+                    asyncio.to_thread(self._fetch_inventory_sync, unique_ids),
+                    timeout=4.0,
+                )
+                return rows, set(unique_ids)
+            except Exception as exc:
+                logger.warning("Failed to fetch live inventory from product Supabase: %s", exc)
+
+        return await self._fetch_inventory_via_service(unique_ids)
+
+    async def _verify_and_enrich_items(
+        self,
+        items: list[RetrievedItem],
+        *,
+        filter_out_of_stock: bool = False,
+        pinned_ids: set[str] | None = None,
+    ) -> list[RetrievedItem]:
+        """Verify live stock quantities & enrich media/prices; optionally drop out-of-stock items."""
+        if not items:
+            return []
+
+        product_ids = [str(item.product_id) for item in items if item.product_id]
+        rows_map, verified_ids = await self._fetch_inventory_rows(product_ids)
+        pinned_set = pinned_ids or set()
+        kept: list[RetrievedItem] = []
 
         for item in items:
-            row = media_map.get(str(item.product_id))
-            if not row:
-                continue
-            if not item.image_url:
-                item.image_url = _unwrap_first_image(
-                    row.get("image_url") or row.get("image_urls") or row.get("images")
-                )
-            if item.original_price is None and row.get("original_price") is not None:
-                item.original_price = row.get("original_price")
-            if item.discount_price is None and row.get("discount_price") is not None:
-                item.discount_price = row.get("discount_price")
+            pid = str(item.product_id) if item.product_id else ""
+            if pid and pid in verified_ids:
+                row = rows_map.get(pid)
+                if row is not None:
+                    summary = _summarize_inventory(row)
+                    item.payload.update(summary)
+                    if not item.image_url:
+                        item.image_url = _unwrap_first_image(
+                            row.get("image_url") or row.get("image_urls") or row.get("images")
+                        )
+                    if row.get("original_price") is not None:
+                        item.original_price = row.get("original_price")
+                    if row.get("discount_price") is not None:
+                        item.discount_price = row.get("discount_price")
+                else:
+                    item.payload.update(
+                        {
+                            "stock_verified": True,
+                            "is_active": False,
+                            "in_stock": False,
+                            "total_stock": 0,
+                            "available_variants": [],
+                            "sizes": [],
+                            "colors": [],
+                            "out_of_stock_sizes": [],
+                            "out_of_stock_colors": [],
+                        }
+                    )
+            else:
+                item.payload["stock_verified"] = False
+
+            if filter_out_of_stock and pid not in pinned_set:
+                if item.payload.get("stock_verified") and not item.payload.get("in_stock", False):
+                    continue
+            kept.append(item)
+
+        return kept
 
     async def _retrieve_order_confirm_products(self, context: PipelineContext) -> PipelineContext:
         """Fetch exact product cards (with images & prices) for products listed in order_confirm."""
@@ -380,26 +550,8 @@ class RetrievalWorker(BaseWorker):
                     matched_hits.append(dict(hit))
                     break
 
-        items: list[RetrievedItem] = []
-        for hit in matched_hits:
-            payload = hit["payload"]
-            items.append(
-                RetrievedItem(
-                    id=hit["id"],
-                    score=round(hit["score"], 4),
-                    product_id=payload.get("product_id") or payload.get("id"),
-                    product_name=payload.get("product_name") or payload.get("name") or payload.get("title"),
-                    category_name=payload.get("category_name") or payload.get("category"),
-                    original_price=payload.get("original_price"),
-                    discount_price=payload.get("discount_price") or payload.get("price"),
-                    image_url=_extract_first_image_url(payload),
-                    description=payload.get("description"),
-                    text=payload.get("text") or payload.get("content"),
-                    payload=payload,
-                )
-            )
-
-        await self._enrich_items_media(items)
+        items = [_build_retrieved_item(hit) for hit in matched_hits]
+        items = await self._verify_and_enrich_items(items, filter_out_of_stock=False)
         context.retrieved_items = items
         context.matched = bool(items)
         return context
@@ -458,10 +610,7 @@ class RetrievalWorker(BaseWorker):
         if need_wider_pool:
             per_query_limit = max(context.top_k * 4, 20)
         else:
-            per_query_limit = max(
-                context.top_k * 2 if personalize_active else context.top_k,
-                10 if personalize_active else 5,
-            )
+            per_query_limit = max(context.top_k * 2, 10)
         ranked_lists = await asyncio.gather(
             *(
                 asyncio.to_thread(
@@ -473,11 +622,7 @@ class RetrievalWorker(BaseWorker):
             )
         )
 
-        rrf_limit = (
-            per_query_limit
-            if (personalize_active or need_wider_pool)
-            else max(context.top_k, 5)
-        )
+        rrf_limit = per_query_limit
         rrf_hits = (
             _rrf_merge(ranked_lists, top_k=rrf_limit, rrf_k=settings.rrf_k)
             if len(ranked_lists) > 1
@@ -502,14 +647,23 @@ class RetrievalWorker(BaseWorker):
                         pinned_keys.add(key)
                         pinned_hits.append(dict(hit))
 
+        candidate_cap = max(context.top_k * 3, 15)
         if pinned_hits:
             context.active_product_ids = [
                 str((h.get("payload") or {}).get("product_id") or (h.get("payload") or {}).get("id") or h["id"])
                 for h in pinned_hits
             ]
+            pinned_id_set = set(context.active_product_ids)
             remaining_hits = [h for h in rrf_hits if _hit_dedup_key(h) not in pinned_keys]
             final_limit = max(context.top_k, len(pinned_hits) + 1)
-            hits = (pinned_hits + remaining_hits)[:final_limit]
+            candidate_hits = (pinned_hits + remaining_hits)[: max(final_limit * 2, 12)]
+            candidate_items = [_build_retrieved_item(hit) for hit in candidate_hits]
+            items = await self._verify_and_enrich_items(
+                candidate_items,
+                filter_out_of_stock=True,
+                pinned_ids=pinned_id_set,
+            )
+            items = items[:final_limit]
         elif context.conversation_intent == "alternative":
             context.active_product_ids = []
             excluded = context.excluded_product_names or context.active_product_names
@@ -518,12 +672,14 @@ class RetrievalWorker(BaseWorker):
                 if excluded
                 else list(rrf_hits)
             )
+            had_same_cat_candidates = False
             if context.active_category:
                 same_cat_fresh = [
                     h for h in fresh_hits if _matches_category(h, context.active_category)
                 ]
                 if same_cat_fresh:
                     hits = same_cat_fresh
+                    had_same_cat_candidates = True
                 else:
                     context.category_exhausted = True
                     hits = []
@@ -531,7 +687,14 @@ class RetrievalWorker(BaseWorker):
                 hits = fresh_hits or rrf_hits
             if context.price_filter:
                 hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
-            hits = hits[: context.top_k]
+            candidate_items = [_build_retrieved_item(hit) for hit in hits[:candidate_cap]]
+            items = await self._verify_and_enrich_items(
+                candidate_items,
+                filter_out_of_stock=True,
+            )
+            items = items[: context.top_k]
+            if had_same_cat_candidates and not items:
+                context.category_exhausted = True
         else:
             context.active_product_ids = []
             if context.active_category:
@@ -563,28 +726,13 @@ class RetrievalWorker(BaseWorker):
                 hits = rrf_hits
             if context.price_filter:
                 hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
-            hits = hits[: context.top_k]
-
-        items: list[RetrievedItem] = []
-        for hit in hits:
-            payload = hit["payload"]
-            items.append(
-                RetrievedItem(
-                    id=hit["id"],
-                    score=round(hit["score"], 4),
-                    product_id=payload.get("product_id") or payload.get("id"),
-                    product_name=payload.get("product_name") or payload.get("name") or payload.get("title"),
-                    category_name=payload.get("category_name") or payload.get("category"),
-                    original_price=payload.get("original_price"),
-                    discount_price=payload.get("discount_price") or payload.get("price"),
-                    image_url=_extract_first_image_url(payload),
-                    description=payload.get("description"),
-                    text=payload.get("text") or payload.get("content"),
-                    payload=payload,
-                )
+            candidate_items = [_build_retrieved_item(hit) for hit in hits[:candidate_cap]]
+            items = await self._verify_and_enrich_items(
+                candidate_items,
+                filter_out_of_stock=True,
             )
+            items = items[: context.top_k]
 
         context.retrieved_items = items
-        await self._enrich_items_media(items)
         context.matched = any(item.score > 0.05 for item in items)
         return context
