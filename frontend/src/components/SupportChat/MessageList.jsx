@@ -2,13 +2,170 @@ import Avatar from "./Avatar";
 import botAvatar from "../../assets/images/default-chatbot.png";
 import EmptyState from "../common/EmptyState";
 import Loading from "../common/Loading";
-import { useEffect, useRef, useState } from "react";
+import ProductImage from "../common/ProductImage";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ReactionPicker,
   ReactionBadge,
   ReactionDetailModal,
 } from "./MessageReaction";
 import { formatChatTime } from "../../utils/chatTime";
+import { productGroups } from "../Chatbot/styling";
+
+function stripQuickRepliesTag(text) {
+  return String(text || "")
+    .replace(/<<QUICK_REPLIES>>[\s\S]*?(?:<<\/QUICK_REPLIES>>|$)/gi, "")
+    .trim();
+}
+
+function stripMarkdown(text) {
+  return stripQuickRepliesTag(text)
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function renderInlineMarkdown(text) {
+  if (!text) return null;
+  const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`\n]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code key={idx} className="support-msg-code">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <Fragment key={idx}>{part}</Fragment>;
+  });
+}
+
+function renderListItemBody(rawItem) {
+  const match = String(rawItem || "").match(
+    /^\s*\*\*([^*]+)\*\*\s*[:–-]\s*(.+)$/,
+  );
+  if (match) {
+    return (
+      <div className="support-msg-list-content">
+        <span className="support-msg-item-title">{match[1].trim()}</span>
+        <span className="support-msg-item-desc">
+          {renderInlineMarkdown(match[2].trim())}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="support-msg-list-content">
+      {renderInlineMarkdown(rawItem)}
+    </div>
+  );
+}
+
+function FormattedMessageContent({ text }) {
+  const cleaned = stripQuickRepliesTag(text);
+  if (!cleaned) return null;
+
+  const lines = cleaned.split(/\r?\n/);
+  const blocks = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    // Danh sách đánh số: 1. ...
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        const m = cur.match(/^(\d+)\.\s+(.+)$/);
+        if (!m) break;
+        items.push({ num: m[1], text: m[2] });
+        i += 1;
+      }
+      blocks.push({ type: "ol", items });
+      continue;
+    }
+
+    // Danh sách gạch đầu dòng: - ... hoặc • ...
+    if (/^[-*•]\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length) {
+        const cur = lines[i].trim();
+        const m = cur.match(/^[-*•]\s+(.+)$/);
+        if (!m) break;
+        items.push({ text: m[1] });
+        i += 1;
+      }
+      blocks.push({ type: "ul", items });
+      continue;
+    }
+
+    // Đoạn văn bản thường (gộp các dòng liên tiếp không phải list)
+    const paraLines = [];
+    while (i < lines.length) {
+      const cur = lines[i].trim();
+      if (!cur || /^\d+\.\s+/.test(cur) || /^[-*•]\s+/.test(cur)) break;
+      paraLines.push(lines[i]);
+      i += 1;
+    }
+    blocks.push({ type: "p", lines: paraLines });
+  }
+
+  return (
+    <div className="support-msg-rich">
+      {blocks.map((block, bIdx) => {
+        if (block.type === "ol") {
+          return (
+            <ol key={bIdx} className="support-msg-list support-msg-list-ordered">
+              {block.items.map((item, idx) => (
+                <li key={idx} className="support-msg-list-item">
+                  <span className="support-msg-list-num">{item.num}</span>
+                  {renderListItemBody(item.text)}
+                </li>
+              ))}
+            </ol>
+          );
+        }
+
+        if (block.type === "ul") {
+          return (
+            <ul key={bIdx} className="support-msg-list support-msg-list-bullet">
+              {block.items.map((item, idx) => (
+                <li key={idx} className="support-msg-list-item">
+                  <span className="support-msg-list-dot" aria-hidden="true" />
+                  {renderListItemBody(item.text)}
+                </li>
+              ))}
+            </ul>
+          );
+        }
+
+        return (
+          <p key={bIdx} className="support-msg-paragraph">
+            {block.lines.map((paraLine, lIdx) => (
+              <Fragment key={lIdx}>
+                {lIdx > 0 && <br />}
+                {renderInlineMarkdown(paraLine)}
+              </Fragment>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
 
 function AttachmentImage({ src, name, className, style }) {
   const [failedUrl, setFailedUrl] = useState(null);
@@ -279,7 +436,7 @@ export default function MessageList({
     if (replyObj.attachments && replyObj.attachments.length > 0) {
       return `[Tệp đính kèm] ${replyObj.attachments[0].file_name || ""}`;
     }
-    return replyObj.content || "Tin nhắn";
+    return stripMarkdown(replyObj.content) || "Tin nhắn";
   };
 
   return (
@@ -312,17 +469,20 @@ export default function MessageList({
         </div>
       )}
       {messages.map((message) => {
+        const isAiMessage = message.sender_type === "ai";
         const isSenderCustomer =
-          message.sender_role === "customer" && message.sender_type !== "ai";
+          message.sender_role === "customer" && !isAiMessage;
         const own = isCustomer
           ? isSenderCustomer ||
-            (message.sender_type !== "ai" &&
+            (!isAiMessage &&
               String(message.sender_id) === String(accountId))
           : !isSenderCustomer &&
             (String(message.sender_id) === String(accountId) ||
               message.sender_role === "staff" ||
               message.sender_role === "admin" ||
-              message.sender_type === "ai");
+              isAiMessage);
+        const groups = productGroups(message);
+        const hasStyledProducts = groups.some((g) => g.products?.length > 0);
 
         const {
           fileUrl,
@@ -514,8 +674,18 @@ export default function MessageList({
 
               {showBubbleBody ? (
                 <div
-                  className={`support-bubble${hasReactions ? " support-has-reactions" : ""}`}
+                  className={`support-bubble${isAiMessage ? " is-ai" : ""}${
+                    hasReactions ? " support-has-reactions" : ""
+                  }`}
                 >
+                  {isAiMessage && !isCustomer && (
+                    <div className="support-ai-header">
+                      <span className="support-ai-badge">
+                        <i className="bi bi-stars" aria-hidden="true" />
+                        Selene AI
+                      </span>
+                    </div>
+                  )}
                   {/* Hiển thị trích dẫn tin nhắn gốc nếu đây là tin nhắn reply */}
                   {message.reply_to && (
                     <div
@@ -657,7 +827,7 @@ export default function MessageList({
                       </div>
                       {displayCaption && (
                         <div className="support-media-caption mt-1">
-                          {displayCaption}
+                          <FormattedMessageContent text={displayCaption} />
                         </div>
                       )}
                     </div>
@@ -665,7 +835,7 @@ export default function MessageList({
                     <>
                       {/* 1. Nếu là tin nhắn ảnh kèm văn bản: ảnh đã hiển thị bên ngoài, khung bong bóng chỉ chứa văn bản */}
                       {isPureExternalImages && displayCaption && (
-                        <div>{displayCaption}</div>
+                        <FormattedMessageContent text={displayCaption} />
                       )}
 
                       {/* 2. Tin nhắn Video */}
@@ -681,7 +851,7 @@ export default function MessageList({
                           </video>
                           {displayCaption && (
                             <div className="support-media-caption">
-                              {displayCaption}
+                              <FormattedMessageContent text={displayCaption} />
                             </div>
                           )}
                         </div>
@@ -697,7 +867,7 @@ export default function MessageList({
                           />
                           {displayCaption && (
                             <div className="support-media-caption">
-                              {displayCaption}
+                              <FormattedMessageContent text={displayCaption} />
                             </div>
                           )}
                         </div>
@@ -734,7 +904,7 @@ export default function MessageList({
                           </a>
                           {displayCaption && (
                             <div className="support-media-caption mt-1">
-                              {displayCaption}
+                              <FormattedMessageContent text={displayCaption} />
                             </div>
                           )}
                         </div>
@@ -743,9 +913,80 @@ export default function MessageList({
                       {/* 5. Tin nhắn văn bản thuần túy */}
                       {!fileUrl &&
                         (!attachmentsList || attachmentsList.length === 0) && (
-                          <div>{message.content}</div>
+                          <FormattedMessageContent text={message.content} />
                         )}
                     </>
+                  )}
+
+                  {hasStyledProducts && (
+                    <div className="support-ai-products">
+                      {groups.map((group, gIdx) => (
+                        <div
+                          key={group.outfit?.outfit_id || `group-${gIdx}`}
+                          className="support-ai-product-group"
+                        >
+                          {group.outfit && (
+                            <div className="support-ai-outfit-head">
+                              <strong>
+                                Bộ {gIdx + 1}: {group.outfit.title}
+                              </strong>
+                              {Number.isFinite(group.outfit.total_price) && (
+                                <span className="support-ai-outfit-total">
+                                  {Number(
+                                    group.outfit.total_price,
+                                  ).toLocaleString("vi-VN")}{" "}
+                                  đ
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          <div className="support-ai-product-list">
+                            {group.products.map((product, pIdx) => {
+                              const productId = product.product_id || product.id;
+                              const price = Number(
+                                product.discount_price ??
+                                  product.original_price ??
+                                  0,
+                              );
+                              return (
+                                <Link
+                                  key={String(productId || pIdx)}
+                                  to={`/san-pham/${encodeURIComponent(productId)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="support-ai-product-card"
+                                >
+                                  <div className="support-ai-product-thumb">
+                                    <ProductImage
+                                      src={
+                                        product.image_url ||
+                                        product.image_urls ||
+                                        product.payload?.image_url
+                                      }
+                                      alt={product.product_name || ""}
+                                    />
+                                  </div>
+                                  <div className="support-ai-product-info">
+                                    <div className="support-ai-product-name">
+                                      {product.product_name}
+                                    </div>
+                                    {price > 0 && (
+                                      <div className="support-ai-product-price">
+                                        {price.toLocaleString("vi-VN")} đ
+                                      </div>
+                                    )}
+                                  </div>
+                                  <i
+                                    className="bi bi-box-arrow-up-right support-ai-product-ext"
+                                    aria-hidden="true"
+                                  />
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   )}
 
                   <small>

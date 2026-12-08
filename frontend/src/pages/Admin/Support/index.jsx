@@ -127,7 +127,6 @@ function SupportInbox() {
     async (statusFilter, searchQuery, isSilent = false) => {
       const requestId = ++listRequestRef.current;
       if (!isSilent) setLoading(true);
-      else setRefreshing(true);
       setError("");
 
       try {
@@ -175,7 +174,6 @@ function SupportInbox() {
       } finally {
         if (requestId === listRequestRef.current) {
           setLoading(false);
-          setRefreshing(false);
         }
       }
     },
@@ -384,6 +382,19 @@ function SupportInbox() {
       socketRef.current = null;
     };
   }, [fetchList, fetchDetail]);
+
+  // Làm mới thủ công khi người dùng bấm nút "Làm mới"
+  const handleManualRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await fetchList(status, debouncedSearch, true);
+      if (selectedId) {
+        await fetchDetail(selectedId, true);
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }, [status, debouncedSearch, selectedId, fetchList, fetchDetail]);
 
   // Tham gia phòng Socket khi đổi cuộc hội thoại được chọn
   useEffect(() => {
@@ -1219,12 +1230,12 @@ function SupportInbox() {
           <button
             type="button"
             className="form-btn btn btn-retry btn-outline-dark mb-0 fw-semibold d-flex align-items-center gap-2"
-            onClick={() => fetchList(status, debouncedSearch, false)}
-            disabled={loading || refreshing}
+            onClick={handleManualRefresh}
+            disabled={refreshing}
             title="Tải lại danh sách"
           >
             <i
-              className={`bi bi-arrow-clockwise ${refreshing || loading ? "spin-anim" : ""}`}
+              className={`bi bi-arrow-clockwise ${refreshing ? "spin-anim" : ""}`}
             />
             <span>{refreshing ? "Đang tải..." : "Làm mới"}</span>
           </button>
