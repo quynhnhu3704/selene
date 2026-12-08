@@ -16,10 +16,12 @@ const transporter = nodemailer.createTransport({
 
 const sendMail = async ({ to, subject, html }) => {
   const resendApiKey = process.env.RESEND_API_KEY;
+  const replyTo =
+    process.env.RESEND_REPLY_TO?.trim() || process.env.EMAIL_USER?.trim();
 
   if (resendApiKey) {
     const from =
-      process.env.RESEND_FROM || "Selene Shop <onboarding@resend.dev>";
+      process.env.RESEND_FROM?.trim() || "Selene Shop <onboarding@resend.dev>";
 
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -30,6 +32,7 @@ const sendMail = async ({ to, subject, html }) => {
       body: JSON.stringify({
         from,
         to: [to],
+        ...(replyTo ? { reply_to: replyTo } : {}),
         subject,
         html,
       }),
@@ -48,6 +51,7 @@ const sendMail = async ({ to, subject, html }) => {
   return transporter.sendMail({
     from: `"Selene Shop" <${process.env.EMAIL_USER}>`,
     to,
+    ...(replyTo ? { replyTo } : {}),
     subject,
     html,
   });
@@ -116,7 +120,6 @@ export const sendOrderSuccessEmail = async (userEmail, orderData) => {
   const itemsHtml = buildOrderItemsHtml(items);
 
   const mailOptions = {
-    from: `"Selene Shop" <${process.env.EMAIL_USER}>`,
     to: userEmail,
     subject: `[Selene Shop] Xác nhận đơn hàng #${orderCode}`,
     html: `
@@ -275,7 +278,6 @@ export const sendOrderCancelledEmail = async (userEmail, orderData) => {
     : "";
 
   const mailOptions = {
-    from: `"Selene Shop" <${process.env.EMAIL_USER}>`,
     to: userEmail,
     subject: `[Selene Shop] Thông báo hủy đơn hàng #${orderCode}`,
     html: `
