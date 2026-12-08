@@ -10,7 +10,8 @@ let isBucketReady = false;
 export const ensureBucketExists = async () => {
   if (isBucketReady) return BUCKET_NAME;
   try {
-    const { data: buckets, error: listError } = await supabase.storage.listBuckets();
+    const { data: buckets, error: listError } =
+      await supabase.storage.listBuckets();
     if (!listError && buckets) {
       const exists = buckets.some((b) => b.name === BUCKET_NAME);
       if (exists) {
@@ -20,13 +21,19 @@ export const ensureBucketExists = async () => {
     }
 
     // Nếu chưa có, tự động tạo bucket 'chat' công khai
-    const { error: createError } = await supabase.storage.createBucket(BUCKET_NAME, {
-      public: true,
-      fileSizeLimit: 52428800, // 50MB
-    });
+    const { error: createError } = await supabase.storage.createBucket(
+      BUCKET_NAME,
+      {
+        public: true,
+        fileSizeLimit: 52428800, // 50MB
+      },
+    );
 
     if (createError) {
-      console.warn(`[StorageService] Lưu ý khi tạo bucket '${BUCKET_NAME}':`, createError.message);
+      console.warn(
+        `[StorageService] Lưu ý khi tạo bucket '${BUCKET_NAME}':`,
+        createError.message,
+      );
     } else {
       isBucketReady = true;
     }
@@ -46,8 +53,29 @@ export const getMessageTypeFromMime = (mimeType = "", originalName = "") => {
   const mime = (mimeType || "").toLowerCase();
   const ext = (originalName.split(".").pop() || "").toLowerCase();
 
-  const imageExts = ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "ico", "heic", "avif"];
-  const videoExts = ["mp4", "mov", "avi", "mkv", "webm", "flv", "wmv", "m4v", "3gp"];
+  const imageExts = [
+    "jpg",
+    "jpeg",
+    "png",
+    "gif",
+    "webp",
+    "svg",
+    "bmp",
+    "ico",
+    "heic",
+    "avif",
+  ];
+  const videoExts = [
+    "mp4",
+    "mov",
+    "avi",
+    "mkv",
+    "webm",
+    "flv",
+    "wmv",
+    "m4v",
+    "3gp",
+  ];
   const audioExts = ["mp3", "wav", "ogg", "m4a", "aac", "flac", "wma"];
 
   if (mime.startsWith("image/") || imageExts.includes(ext)) {
@@ -74,7 +102,10 @@ export const getMessageTypeFromMime = (mimeType = "", originalName = "") => {
  */
 export const uploadChatFile = async (file, folder = null) => {
   if (!file || !file.buffer) {
-    throw { status: 400, message: "Tệp tải lên không hợp lệ hoặc thiếu dữ liệu!" };
+    throw {
+      status: 400,
+      message: "Tệp tải lên không hợp lệ hoặc thiếu dữ liệu!",
+    };
   }
 
   // Khôi phục tên gốc tiếng Việt nếu bị lỗi mã hóa latin1 từ multipart/form-data
@@ -92,23 +123,26 @@ export const uploadChatFile = async (file, folder = null) => {
   await ensureBucketExists();
 
   // Tách đuôi mở rộng an toàn (chỉ giữ ký tự chữ và số)
-  const rawExt = originalName.includes(".") ? originalName.split(".").pop() : "";
-  const ext = (rawExt || "")
-    .replace(/[^a-zA-Z0-9]/g, "")
-    .toLowerCase() || (messageType === "image" ? "jpg" : "bin");
+  const rawExt = originalName.includes(".")
+    ? originalName.split(".").pop()
+    : "";
+  const ext =
+    (rawExt || "").replace(/[^a-zA-Z0-9]/g, "").toLowerCase() ||
+    (messageType === "image" ? "jpg" : "bin");
 
   // Chuẩn hóa tên file thành ASCII an toàn tuyệt đối cho Supabase Storage (S3 key)
   // Bỏ dấu tiếng Việt, loại bỏ ký tự đặc biệt, chỉ giữ [a-zA-Z0-9_-]
-  const safeBaseName = originalName
-    .replace(/\.[^/.]+$/, "") // Bỏ đuôi mở rộng
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "") // Bỏ dấu thanh tiếng Việt
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .replace(/[^a-zA-Z0-9_-]/g, "_") // Thay thế ký tự không phải ASCII alphanumeric bằng _
-    .replace(/_+/g, "_") // Rút gọn các dấu _ liên tiếp
-    .replace(/^_+|_+$/g, "") // Bỏ dấu _ ở đầu/cuối
-    .substring(0, 35) || messageType;
+  const safeBaseName =
+    originalName
+      .replace(/\.[^/.]+$/, "") // Bỏ đuôi mở rộng
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "") // Bỏ dấu thanh tiếng Việt
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .replace(/[^a-zA-Z0-9_-]/g, "_") // Thay thế ký tự không phải ASCII alphanumeric bằng _
+      .replace(/_+/g, "_") // Rút gọn các dấu _ liên tiếp
+      .replace(/^_+|_+$/g, "") // Bỏ dấu _ ở đầu/cuối
+      .substring(0, 35) || messageType;
 
   const randomSuffix = crypto.randomBytes(4).toString("hex");
   const fileName = `${Date.now()}_${randomSuffix}_${safeBaseName}.${ext}`;
@@ -126,7 +160,9 @@ export const uploadChatFile = async (file, folder = null) => {
 
   // 2. Dự phòng: nếu upload lên bucket 'chat' gặp lỗi do bucket chưa tồn tại, thử fallback sang bucket 'products'
   if (uploadError) {
-    console.warn(`[StorageService] Upload vào '${BUCKET_NAME}' thất bại (${uploadError.message}).`);
+    console.warn(
+      `[StorageService] Upload vào '${BUCKET_NAME}' thất bại (${uploadError.message}).`,
+    );
 
     if (uploadError.message?.toLowerCase().includes("bucket not found")) {
       console.warn(`[StorageService] Thử fallback sang bucket 'products'...`);
@@ -185,7 +221,7 @@ export const uploadMultipleChatFiles = async (files = [], folder = null) => {
 
   // Upload tất cả song song để tối ưu tốc độ mạng
   const results = await Promise.all(
-    validFiles.map((file) => uploadChatFile(file, folder))
+    validFiles.map((file) => uploadChatFile(file, folder)),
   );
 
   return results;
@@ -207,7 +243,12 @@ export const determineOverallMessageType = (attachments = []) => {
   if (attachments.length === 1) {
     const single = attachments[0];
     const mime = single.file_type || single.fileType || "";
-    const name = single.file_name || single.fileName || single.file_url || single.fileUrl || "";
+    const name =
+      single.file_name ||
+      single.fileName ||
+      single.file_url ||
+      single.fileUrl ||
+      "";
     const directType = single.message_type || single.messageType;
     if (directType && directType !== "text") return directType;
     return getMessageTypeFromMime(mime, name);
@@ -215,9 +256,11 @@ export const determineOverallMessageType = (attachments = []) => {
 
   const detectedTypes = attachments.map((att) => {
     const mime = att.file_type || att.fileType || "";
-    const name = att.file_name || att.fileName || att.file_url || att.fileUrl || "";
+    const name =
+      att.file_name || att.fileName || att.file_url || att.fileUrl || "";
     const directType = att.message_type || att.messageType;
-    if (directType && directType !== "text" && directType !== "attachment") return directType;
+    if (directType && directType !== "text" && directType !== "attachment")
+      return directType;
     return getMessageTypeFromMime(mime, name);
   });
 
@@ -256,9 +299,10 @@ export const generatePreviewText = (attachments = [], caption = "") => {
   } else if (overallType === "audio") {
     prefix = count === 1 ? "[Ghi âm]" : `[${count} ghi âm]`;
   } else {
-    prefix = count === 1
-      ? `[Tệp đính kèm] ${attachments[0]?.file_name || attachments[0]?.fileName || "tệp tin"}`
-      : `[${count} tệp đính kèm]`;
+    prefix =
+      count === 1
+        ? `[Tệp đính kèm] ${attachments[0]?.file_name || attachments[0]?.fileName || "tệp tin"}`
+        : `[${count} tệp đính kèm]`;
   }
 
   if (textCaption) {
@@ -266,4 +310,3 @@ export const generatePreviewText = (attachments = [], caption = "") => {
   }
   return prefix;
 };
-

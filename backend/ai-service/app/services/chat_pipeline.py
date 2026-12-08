@@ -120,13 +120,21 @@ class ChatPipeline:
         context = await self.rewrite_worker.run(context)
         if context.conversation_intent != 'styling':
             context.styling_state = None
+        should_retrieve_order_confirm = (
+            context.conversation_intent == "order_confirm"
+            and context.clarify_topic != "order_add"
+            and bool(context.active_product_names)
+        )
         should_retrieve = (
             not context.handoff_to_staff
-            and context.conversation_intent not in ("compare", "chitchat", "order_handoff", "clarify")
+            and (
+                should_retrieve_order_confirm
+                or context.conversation_intent
+                not in ("compare", "chitchat", "order_handoff", "order_confirm", "clarify")
+            )
             and not (context.is_accessory_request and not context.active_product_names)
             and not (
                 context.is_vague_query
-                and context.user_preferences.confidence_level in ("empty", "low")
                 and not context.active_category
                 and not context.images
             )

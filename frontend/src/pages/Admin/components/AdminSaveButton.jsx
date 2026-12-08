@@ -1,4 +1,9 @@
-export default function AdminSaveButton({ children, saving = false, disabled = false, ...props }) {
+export default function AdminSaveButton({
+  children,
+  saving = false,
+  disabled = false,
+  ...props
+}) {
   return (
     <button
       type="button"
@@ -8,7 +13,10 @@ export default function AdminSaveButton({ children, saving = false, disabled = f
       aria-busy={saving}
     >
       {saving ? (
-        <span className="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+        <span
+          className="spinner-border spinner-border-sm me-1"
+          aria-hidden="true"
+        />
       ) : (
         <i className="bi bi-check-lg me-1" aria-hidden="true" />
       )}{" "}

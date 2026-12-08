@@ -5,9 +5,11 @@ import { Link } from "react-router-dom";
 import defaultImage from "../../../assets/images/default-product.png";
 
 export default function CategorySection({ categories = [], loading = false }) {
-  const allCategories = categories.flatMap(function flatten(category) {
-    return [category, ...(category.children || []).flatMap(flatten)];
-  }).reverse();
+  const allCategories = categories
+    .flatMap(function flatten(category) {
+      return [category, ...(category.children || []).flatMap(flatten)];
+    })
+    .reverse();
   const sliderRef = useRef(null);
 
   const [canScrollPrev, setCanScrollPrev] = useState(false);
@@ -52,7 +54,9 @@ export default function CategorySection({ categories = [], loading = false }) {
   return (
     <section className="home-categories">
       <div className="home-category-title">
-        <h2>Danh mục <span className="home-title-accent">sản phẩm</span></h2>
+        <h2>
+          Danh mục <span className="home-title-accent">sản phẩm</span>
+        </h2>
 
         <div className="rb-divider">
           <div className="gl" />
@@ -63,7 +67,10 @@ export default function CategorySection({ categories = [], loading = false }) {
 
       {loading ? (
         <div role="status" aria-label="Đang tải danh mục...">
-          <div className="home-category-grid home-skeleton-row" aria-hidden="true">
+          <div
+            className="home-category-grid home-skeleton-row"
+            aria-hidden="true"
+          >
             {Array.from({ length: 5 }, (_, index) => (
               <div
                 className="home-category-card pl-skeleton home-category-skeleton"

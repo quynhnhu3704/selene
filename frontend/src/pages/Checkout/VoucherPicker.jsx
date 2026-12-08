@@ -79,15 +79,15 @@ export default function VoucherPicker({
             <EmptyState text="Không có mã khuyến mãi nào để hiển thị" />
           )}
           <div className="checkout-voucher-grid">
-          <VoucherList
-            vouchers={vouchers}
-            selectedCode={voucher?.code || ""}
-            disabled={disabled}
-            onSelect={(item) => {
-              onChange(voucher?.code === item.code ? null : item);
-              setError("");
-            }}
-          />
+            <VoucherList
+              vouchers={vouchers}
+              selectedCode={voucher?.code || ""}
+              disabled={disabled}
+              onSelect={(item) => {
+                onChange(voucher?.code === item.code ? null : item);
+                setError("");
+              }}
+            />
           </div>
         </>
       )}

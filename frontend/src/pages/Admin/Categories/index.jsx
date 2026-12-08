@@ -1,5 +1,8 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 // frontend\src\pages\Admin\Categories\index.jsx
 import { useEffect, useRef, useState } from "react";
@@ -140,7 +143,7 @@ export default function AdminCategories() {
         console.error(err);
         setConnectionError(isConnectionError(err));
         setError(
-          getAdminErrorMessage(err, "Không thể tải danh sách danh mục!"),
+          handleAdminError(err, "Không thể tải danh sách danh mục!"),
         );
       } finally {
         if (isCurrentRequest) setLoading(false);
@@ -243,7 +246,7 @@ export default function AdminCategories() {
       console.error(err);
 
       toast.error(
-        getAdminErrorMessage(err, "Không thể cập nhật trạng thái danh mục!"),
+        handleAdminError(err, "Không thể cập nhật trạng thái danh mục!"),
       );
     } finally {
       setUpdatingCategoryId("");
@@ -277,7 +280,7 @@ export default function AdminCategories() {
     } catch (err) {
       console.error(err);
       toast.error(
-        getAdminErrorMessage(err, "Lỗi khi tải file hoặc xuất dữ liệu Excel!"),
+        handleAdminError(err, "Lỗi khi tải file hoặc xuất dữ liệu Excel!"),
       );
     } finally {
       setExporting(false);
@@ -449,7 +452,14 @@ export default function AdminCategories() {
                   className="text-center text-danger fw-semibold py-5"
                   style={{ fontSize: 14 }}
                 >
-                  {connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : error}
+                  {connectionError ? (
+                    <ConnectionErrorState
+                      message={error}
+                      onRetry={() => setRevision((value) => value + 1)}
+                    />
+                  ) : (
+                    error
+                  )}
                 </td>
               </tr>
             ) : categories.length === 0 ? (

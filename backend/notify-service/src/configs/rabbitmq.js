@@ -25,7 +25,9 @@ export const connectRabbitMQ = async () => {
       connection = null;
     });
     connection.on("close", () => {
-      console.warn("RabbitMQ connection closed (notify-service), reconnecting...");
+      console.warn(
+        "RabbitMQ connection closed (notify-service), reconnecting...",
+      );
       channel = null;
       connection = null;
       setTimeout(connectRabbitMQ, 5000);
@@ -68,7 +70,9 @@ export const connectRabbitMQ = async () => {
               const eventType = payload.eventType || "order_confirmed";
               if (eventType === "order_cancelled") {
                 await sendOrderCancelledEmail(account.email, payload);
-                console.log(`[x] Order cancellation email sent to ${account.email}`);
+                console.log(
+                  `[x] Order cancellation email sent to ${account.email}`,
+                );
               } else {
                 await sendOrderSuccessEmail(account.email, payload);
                 console.log(`[x] Order success email sent to ${account.email}`);

@@ -16,7 +16,8 @@ export const STATUS_CLASSES = {
   closed: "closed",
 };
 
-export const getStatusLabel = (status) => STATUS_LABELS[status] || status || "Chờ hỗ trợ";
+export const getStatusLabel = (status) =>
+  STATUS_LABELS[status] || status || "Chờ hỗ trợ";
 
 export const getStatusClass = (status) => STATUS_CLASSES[status] || "waiting";
 
@@ -31,4 +32,3 @@ export const canChat = (user, permission) =>
   user?.role === "admin" ||
   user?.role === "staff" ||
   (Array.isArray(user?.permissions) && user.permissions.includes(permission));
-

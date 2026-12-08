@@ -17,7 +17,13 @@ export const PermissionModel = {
     ]);
     if (permissions.error) throw permissions.error;
     if (roles.error) throw roles.error;
-    return { permissions: permissions.data.map(p => ({ ...p, ...permissionPolicy(p.name) })), roles: roles.data };
+    return {
+      permissions: permissions.data.map((p) => ({
+        ...p,
+        ...permissionPolicy(p.name),
+      })),
+      roles: roles.data,
+    };
   },
 
   setRolePermission: async (roleId, permissionId, enabled) => {

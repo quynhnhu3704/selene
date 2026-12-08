@@ -9,13 +9,20 @@ const generateId = () => {
 
 const validateCategoryInput = ({ name, description, status }) => {
   if (typeof name === "string" && name.trim().length > 80) {
-    throw Object.assign(new Error("Tên danh mục không được vượt quá 80 ký tự!"), { status: 400 });
+    throw Object.assign(
+      new Error("Tên danh mục không được vượt quá 80 ký tự!"),
+      { status: 400 },
+    );
   }
   if (description !== undefined && typeof description !== "string") {
-    throw Object.assign(new Error("Mô tả danh mục phải là chuỗi văn bản!"), { status: 400 });
+    throw Object.assign(new Error("Mô tả danh mục phải là chuỗi văn bản!"), {
+      status: 400,
+    });
   }
   if (status !== undefined && !["active", "inactive"].includes(status)) {
-    throw Object.assign(new Error("Trạng thái danh mục không hợp lệ!"), { status: 400 });
+    throw Object.assign(new Error("Trạng thái danh mục không hợp lệ!"), {
+      status: 400,
+    });
   }
 };
 

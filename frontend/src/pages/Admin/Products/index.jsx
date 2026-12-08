@@ -1,5 +1,8 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 // frontend\src\pages\Admin\Products\index.jsx
 import { useEffect, useRef, useState } from "react";
@@ -140,7 +143,7 @@ export default function AdminProducts() {
         console.error(err);
         setConnectionError(isConnectionError(err));
         setError(
-          getAdminErrorMessage(err, "Không thể tải danh sách sản phẩm!"),
+          handleAdminError(err, "Không thể tải danh sách sản phẩm!"),
         );
       } finally {
         if (isCurrentRequest) setLoading(false);
@@ -261,7 +264,7 @@ export default function AdminProducts() {
       console.error(err);
 
       toast.error(
-        getAdminErrorMessage(err, "Không thể cập nhật trạng thái sản phẩm!"),
+        handleAdminError(err, "Không thể cập nhật trạng thái sản phẩm!"),
       );
     } finally {
       setUpdatingProductId("");
@@ -295,7 +298,7 @@ export default function AdminProducts() {
     } catch (err) {
       console.error(err);
       toast.error(
-        getAdminErrorMessage(err, "Lỗi khi tải file hoặc xuất dữ liệu Excel!"),
+        handleAdminError(err, "Lỗi khi tải file hoặc xuất dữ liệu Excel!"),
       );
     } finally {
       setExporting(false);
@@ -523,7 +526,14 @@ export default function AdminProducts() {
                   className="text-center text-danger fw-semibold py-5"
                   style={{ fontSize: 14 }}
                 >
-                  {connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : error}
+                  {connectionError ? (
+                    <ConnectionErrorState
+                      message={error}
+                      onRetry={() => setRevision((value) => value + 1)}
+                    />
+                  ) : (
+                    error
+                  )}
                 </td>
               </tr>
             ) : products.length === 0 ? (

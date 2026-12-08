@@ -1,5 +1,8 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 import { useEffect, useRef, useState } from "react";
 import AdminSelect from "../components/AdminSelect";
@@ -62,9 +65,7 @@ export default function AdminPermissions() {
       } catch (err) {
         if (current) {
           setConnectionError(isConnectionError(err));
-          setError(
-            getAdminErrorMessage(err, "Không thể tải bảng phân quyền!"),
-          );
+          setError(handleAdminError(err, "Không thể tải bảng phân quyền!"));
         }
       } finally {
         if (current) setLoading(false);
@@ -113,7 +114,9 @@ export default function AdminPermissions() {
   const canEdit = (role, permission) =>
     Number(role.role_id) !== 1 &&
     role.status === "active" &&
-    ((permission.status === "active" && permission.enforced && !permission.owner_only) ||
+    ((permission.status === "active" &&
+      permission.enforced &&
+      !permission.owner_only) ||
       saved.has(permissionKey(role.role_id, permission.permission_id)));
 
   const togglePermissions = (role, rows, enabled) => {
@@ -124,7 +127,13 @@ export default function AdminPermissions() {
         .forEach((permission) => {
           // Quyền ngừng hoạt động chỉ được thu hồi, không cấp mới.
           const key = permissionKey(role.role_id, permission.permission_id);
-          if (enabled && (!permission.enforced || permission.owner_only || permission.status !== "active") && !saved.has(key))
+          if (
+            enabled &&
+            (!permission.enforced ||
+              permission.owner_only ||
+              permission.status !== "active") &&
+            !saved.has(key)
+          )
             return;
           if (enabled) next.add(key);
           else next.delete(key);
@@ -180,18 +189,25 @@ export default function AdminPermissions() {
       }
       const { data } = await getPermissionMatrix();
       const actual = matrixSelection(data.data.roles);
-      const mismatches = changes.filter(key => actual.has(key) !== selected.has(key));
+      const mismatches = changes.filter(
+        (key) => actual.has(key) !== selected.has(key),
+      );
       setPermissions(data.data.permissions);
       setRoles(data.data.roles);
       setSaved(actual);
       setSelected(new Set(actual));
-      if (mismatches.length) toast.warning("Dữ liệu đã thay đổi từ phiên khác. Bảng đã tải lại quyền thực tế, vui lòng kiểm tra.");
+      if (mismatches.length)
+        toast.warning(
+          "Dữ liệu đã thay đổi từ phiên khác. Bảng đã tải lại quyền thực tế, vui lòng kiểm tra.",
+        );
       else toast.success("Đã lưu và kiểm tra lại phân quyền thành công!");
     } catch (err) {
+      const message = handleAdminError(err, "Kết nối bị gián đoạn.");
+      if (message === null) return;
       toast.error(
         completed === changes.length
           ? "Đã gửi lưu tất cả thay đổi nhưng không đọc lại được bảng quyền. Vui lòng tải lại trang để xác nhận dữ liệu."
-          : `Đã lưu ${completed}/${changes.length} thay đổi. ${getAdminErrorMessage(err, "Kết nối bị gián đoạn.")} Vui lòng lưu lại các thay đổi còn lại.`,
+          : `Đã lưu ${completed}/${changes.length} thay đổi. ${message} Vui lòng lưu lại các thay đổi còn lại.`,
         { autoClose: false },
       );
     } finally {
@@ -259,7 +275,10 @@ export default function AdminPermissions() {
         </div>
       ) : error && connectionError ? (
         <div className="adm-table-wrap py-5">
-          <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
+          <ConnectionErrorState
+            message={error}
+            onRetry={() => setRevision((value) => value + 1)}
+          />
         </div>
       ) : error ? (
         <div className="page-empty py-5" role="alert">
@@ -395,7 +414,11 @@ export default function AdminPermissions() {
                       <td>
                         <div className="fw-semibold">
                           {permissionLabel(permission)}
-                          {permission.owner_only && <span className="badge text-primary bg-primary-subtle ms-2">Chủ cửa hàng</span>}
+                          {permission.owner_only && (
+                            <span className="badge text-primary bg-primary-subtle ms-2">
+                              Chủ cửa hàng
+                            </span>
+                          )}
                           {permission.status !== "active" && (
                             <span className="badge bg-secondary-subtle text-secondary ms-2">
                               Ngừng hoạt động

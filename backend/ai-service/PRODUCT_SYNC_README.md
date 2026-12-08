@@ -102,6 +102,6 @@ Edit a single test product in Supabase and check `public.ai_product_sync_queue` 
 
 **Important migration compatibility:** The Colab notebook generated the existing 1,137 points with a different `document` formatter. The **first event touching each legacy point** may trigger `REEMBED` once to adopt this worker's document format. The worker does **not** rescan or reembed all points on startup. Keep the same Jina embedding model and dimension. Never run the old `scripts/sync_supabase.py` against the live collection: it uses `uuid5(NAMESPACE_DNS, product_id)` instead of the Colab UUID5 mapping and can create duplicates.
 
-**No full reconciliation is enabled by default.** A separate, carefully reviewed reconciliation/backfill is needed to verify every pre-existing Qdrant point and recover product changes that occurred *before* the triggers were installed. Do not blindly delete based on partial Supabase queries.
+**No full reconciliation is enabled by default.** A separate, carefully reviewed reconciliation/backfill is needed to verify every pre-existing Qdrant point and recover product changes that occurred _before_ the triggers were installed. Do not blindly delete based on partial Supabase queries.
 
 **Security:** Never expose the service role key in the frontend, commit it to Git, or use the anonymous Supabase key for the queue worker. Only the `service_role` role can call the queue claim/ACK functions. Do not run multiple workers with a claim batch that can take longer than the 10-minute lease.

@@ -120,9 +120,10 @@ export const createPromotion = async (promotionInput) => {
     }
 
     // 3. Xử lý danh sách sản phẩm áp dụng (product_ids)
-    const rawProductIds = promotionInput.scope_type === "all"
-      ? await PromotionModel.getAllActiveProductIds()
-      : product_ids || productIds || [];
+    const rawProductIds =
+      promotionInput.scope_type === "all"
+        ? await PromotionModel.getAllActiveProductIds()
+        : product_ids || productIds || [];
     const targetProductIds = Array.isArray(rawProductIds)
       ? [
           ...new Set(
@@ -157,7 +158,9 @@ export const createPromotion = async (promotionInput) => {
         : 0;
 
     const initialStatus = status || "active";
-    if (!["active", "inactive", "out_of_stock", "expired"].includes(initialStatus)) {
+    if (
+      !["active", "inactive", "out_of_stock", "expired"].includes(initialStatus)
+    ) {
       throw new Error("Trạng thái khuyến mãi không hợp lệ!");
     }
 
@@ -461,9 +464,10 @@ export const updatePromotion = async (promotion_id, updateInput) => {
     // Kiểm tra xung đột khi khuyến mãi ở (hoặc được cập nhật thành) trạng thái active
     const targetStatus =
       status !== undefined ? status : existingPromotion.status;
-    const rawProductIds = updateInput.scope_type === "all"
-      ? await PromotionModel.getAllActiveProductIds()
-      : product_ids || productIds;
+    const rawProductIds =
+      updateInput.scope_type === "all"
+        ? await PromotionModel.getAllActiveProductIds()
+        : product_ids || productIds;
     let targetProductIds = [];
 
     if (rawProductIds !== undefined && Array.isArray(rawProductIds)) {
@@ -482,20 +486,23 @@ export const updatePromotion = async (promotion_id, updateInput) => {
       await verifyNoActivePromotionConflicts(targetProductIds, promotion_id);
     }
 
-    if (rawProductIds !== undefined && Array.isArray(rawProductIds) && targetProductIds.length > 0) {
-        const existingProducts =
-          await PromotionModel.checkProductsExist(targetProductIds);
-        const foundIds = existingProducts.map((p) => p.product_id);
-        const missingIds = targetProductIds.filter(
-          (id) => !foundIds.includes(id),
+    if (
+      rawProductIds !== undefined &&
+      Array.isArray(rawProductIds) &&
+      targetProductIds.length > 0
+    ) {
+      const existingProducts =
+        await PromotionModel.checkProductsExist(targetProductIds);
+      const foundIds = existingProducts.map((p) => p.product_id);
+      const missingIds = targetProductIds.filter(
+        (id) => !foundIds.includes(id),
+      );
+
+      if (missingIds.length > 0) {
+        throw new Error(
+          `Các sản phẩm sau không tồn tại trong hệ thống: ${missingIds.join(", ")}`,
         );
-
-        if (missingIds.length > 0) {
-          throw new Error(
-            `Các sản phẩm sau không tồn tại trong hệ thống: ${missingIds.join(", ")}`,
-          );
-        }
-
+      }
     }
 
     const currentTime = new Date().toISOString();
@@ -532,10 +539,14 @@ export const updatePromotion = async (promotion_id, updateInput) => {
       await PromotionModel.getPromotionById(promotion_id);
 
     // Tự động tính toán lại discount_price trong bảng products cho tất cả sản phẩm thuộc khuyến mãi này
-    const affectedProductIds = [...new Set([
-      ...(existingPromotion.promotion_items || []),
-      ...(updatedPromotion?.promotion_items || []),
-    ].map((item) => item.product_id))];
+    const affectedProductIds = [
+      ...new Set(
+        [
+          ...(existingPromotion.promotion_items || []),
+          ...(updatedPromotion?.promotion_items || []),
+        ].map((item) => item.product_id),
+      ),
+    ];
     if (affectedProductIds.length > 0) {
       await PromotionModel.recalculateProductsDiscountPrice(affectedProductIds);
     }

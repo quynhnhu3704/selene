@@ -57,7 +57,7 @@ class ChatRequest(BaseModel):
     styling_state: StylingState | None = None
     message: str = Field(default="", max_length=2000)
     images: list[ChatImageItem] = Field(default_factory=list, max_length=4)
-    history: list[ChatHistoryItem] = Field(default_factory=list, max_length=10)
+    history: list[ChatHistoryItem] = Field(default_factory=list, max_length=30)
     top_k: int = Field(default=5, ge=1, le=20)
     user_id: str | None = Field(default=None, description="account_id của người dùng")
     session_id: str | None = Field(default=None, description="conversation_id của phiên chat")

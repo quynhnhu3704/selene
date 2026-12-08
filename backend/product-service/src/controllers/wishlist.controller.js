@@ -38,8 +38,7 @@ export const handleToggleWishlist = async (req, res) => {
     console.error("Lỗi tại handleToggleWishlist:", error);
     const msg = error?.message || "";
     const isClientError =
-      msg.includes("Thiếu mã sản phẩm") ||
-      msg.includes("không tồn tại");
+      msg.includes("Thiếu mã sản phẩm") || msg.includes("không tồn tại");
     return res.status(isClientError ? 400 : 500).json({
       status: isClientError ? 400 : 500,
       message: msg || "Internal Server Error!",

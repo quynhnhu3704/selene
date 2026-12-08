@@ -172,7 +172,10 @@ export const handleUpdateVoucherStatus = async (req, res, next) => {
       data: result,
     });
   } catch (error) {
-    console.error("Lỗi tại handleUpdateVoucherStatus Controller:", error.message);
+    console.error(
+      "Lỗi tại handleUpdateVoucherStatus Controller:",
+      error.message,
+    );
 
     if (error.message.includes("Không tìm thấy")) {
       return res.status(404).json({

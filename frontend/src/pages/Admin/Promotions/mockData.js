@@ -278,16 +278,14 @@ export const INITIAL_ORDER_DISCOUNTS = [
 ];
 
 export const getProductPromotionStatus = (status) => {
-  if (status === "active")
-    return { label: "Hoạt động", color: "success" };
+  if (status === "active") return { label: "Hoạt động", color: "success" };
   if (status === "inactive" || status === "paused")
     return { label: "Đã khóa", color: "danger" };
   if (status === "out_of_stock" || status === "depleted")
     return { label: "Đã sử dụng hết suất", color: "warning" };
   if (status === "expired" || status === "ended")
     return { label: "Đã hết thời gian", color: "secondary" };
-  if (status === "upcoming")
-    return { label: "Sắp diễn ra", color: "info" };
+  if (status === "upcoming") return { label: "Sắp diễn ra", color: "info" };
   return (
     PRODUCT_PROMOTION_STATUSES.find((item) => item.key === status) || {
       label: status || "—",
@@ -356,4 +354,3 @@ export const downloadCSV = (filename, headers, rows) => {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 };
-

@@ -1,5 +1,8 @@
 import ConnectionErrorState from "../../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../../utils/connectionError";
 import AdminSaveButton from "../../components/AdminSaveButton";
 import AdminImageUpload from "../../components/AdminImageUpload";
 import { useEffect, useState } from "react";
@@ -29,7 +32,11 @@ export default function CategoryPage({ create = false, readOnly = false }) {
     requestedReturn === base || requestedReturn?.startsWith(base + "?")
       ? requestedReturn
       : base;
-  const title = create ? "Thêm danh mục" : readOnly ? "Chi tiết danh mục" : "Chỉnh sửa danh mục";
+  const title = create
+    ? "Thêm danh mục"
+    : readOnly
+      ? "Chi tiết danh mục"
+      : "Chỉnh sửa danh mục";
   const [form, setForm] = useState({
     name: "",
     description: "",
@@ -63,7 +70,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
       .catch((err) => {
         if (isCurrentRequest) setConnectionError(isConnectionError(err));
         if (isCurrentRequest)
-          setError(getAdminErrorMessage(err, "Không thể tải danh mục!"));
+          setError(handleAdminError(err, "Không thể tải danh mục!"));
       })
       .finally(() => {
         if (isCurrentRequest) setLoading(false);
@@ -115,7 +122,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
       toast.success(res.message);
       navigate(back);
     } catch (err) {
-      toast.error(getAdminErrorMessage(err, "Không thể lưu danh mục!"));
+      toast.error(handleAdminError(err, "Không thể lưu danh mục!"));
     } finally {
       setSaving(false);
     }
@@ -133,9 +140,16 @@ export default function CategoryPage({ create = false, readOnly = false }) {
             <i className="bi bi-arrow-left me-2" />
             Quay lại
           </Link>
-          {!readOnly && <AdminSaveButton type="submit" form="category-form" disabled={loading || Boolean(error)} saving={saving}>
-            {create ? "Thêm mới" : "Lưu thay đổi"}
-          </AdminSaveButton>}
+          {!readOnly && (
+            <AdminSaveButton
+              type="submit"
+              form="category-form"
+              disabled={loading || error !== ""}
+              saving={saving}
+            >
+              {create ? "Thêm mới" : "Lưu thay đổi"}
+            </AdminSaveButton>
+          )}
         </div>
       </div>
       {loading ? (
@@ -145,75 +159,104 @@ export default function CategoryPage({ create = false, readOnly = false }) {
         >
           <Loading text="Đang tải danh mục..." />
         </div>
-      ) : error ? (
-        connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : <div className="alert alert-danger">{error}</div>
+      ) : error === null ? null : error ? (
+        connectionError ? (
+          <ConnectionErrorState
+            message={error}
+            onRetry={() => setRevision((value) => value + 1)}
+          />
+        ) : (
+          <div className="alert alert-danger">{error}</div>
+        )
       ) : (
-        <form id="category-form" className={readOnly ? "adm-detail-info" : undefined} onSubmit={handleSubmit}>
+        <form
+          id="category-form"
+          className={readOnly ? "adm-detail-info" : undefined}
+          onSubmit={handleSubmit}
+        >
           <fieldset disabled={saving}>
             <div className="row g-4">
               <div className="col-md-4">
                 <section className="edit-section">
                   <h2 className="edit-section-title">Ảnh danh mục</h2>
-                    <ProductImage
-                      src={preview || form.image_url}
-                      alt="Ảnh danh mục"
-                      className="edit-main-img mb-3"
-                    />
-                  {!readOnly && <>
-                  <AdminImageUpload
-                    id="category-image"
-                    hasImage={Boolean(image || form.image_url)}
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    onChange={handleImageChange}
+                  <ProductImage
+                    src={preview || form.image_url}
+                    alt="Ảnh danh mục"
+                    className="edit-main-img mb-3"
                   />
-                  <div className="adm-sub mt-3 mb-0 py-0" style={{ color: "#871b1b" }}>
-                    (*) Tối đa 5 MB. Tải lên ảnh mới để thay thế ảnh hiện tại.
-                  </div>
-                  </>}
+                  {!readOnly && (
+                    <>
+                      <AdminImageUpload
+                        id="category-image"
+                        hasImage={Boolean(image || form.image_url)}
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={handleImageChange}
+                      />
+                      <div
+                        className="adm-sub mt-3 mb-0 py-0"
+                        style={{ color: "#871b1b" }}
+                      >
+                        (*) Tối đa 5 MB. Tải lên ảnh mới để thay thế ảnh hiện
+                        tại.
+                      </div>
+                    </>
+                  )}
                 </section>
               </div>
               <div className="col-md-8">
                 <section className="edit-section">
                   <h2 className="edit-section-title">Thông tin danh mục</h2>
                   <div className="mb-4">
-                    <label htmlFor={readOnly ? undefined : "category-name"} className="form-label">
-                      Tên danh mục {!readOnly && <span className="text-danger">*</span>}
+                    <label
+                      htmlFor={readOnly ? undefined : "category-name"}
+                      className="form-label"
+                    >
+                      Tên danh mục{" "}
+                      {!readOnly && <span className="text-danger">*</span>}
                     </label>
                     {readOnly ? (
                       <div className="text-break">{form.name || "—"}</div>
                     ) : (
-                    <input
-                      id="category-name"
-                      className="form-control"
-                      required
-                      maxLength={80}
-                      placeholder="Nhập tên danh mục"
-                      value={form.name}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, name: e.target.value }))
-                      }
-                    />
+                      <input
+                        id="category-name"
+                        className="form-control"
+                        required
+                        maxLength={80}
+                        placeholder="Nhập tên danh mục"
+                        value={form.name}
+                        onChange={(e) =>
+                          setForm((prev) => ({ ...prev, name: e.target.value }))
+                        }
+                      />
                     )}
                   </div>
-                  <label htmlFor={readOnly ? undefined : "category-description"} className="form-label">
+                  <label
+                    htmlFor={readOnly ? undefined : "category-description"}
+                    className="form-label"
+                  >
                     Mô tả
                   </label>
                   {readOnly ? (
-                    <div className="text-break" style={{ whiteSpace: "pre-wrap" }}>{form.description || "—"}</div>
+                    <div
+                      className="text-break"
+                      style={{ whiteSpace: "pre-wrap" }}
+                    >
+                      {form.description || "—"}
+                    </div>
                   ) : (
-                  <textarea
-                    id="category-description"
-                    className="form-control"
-                    rows={5}
-                    placeholder="Nhập mô tả danh mục..."
-                    value={form.description || ""}
-                    onChange={(e) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        description: e.target.value,
-                      }))
-                    }
-                  />
+                    <textarea
+                      id="category-description"
+                      className="form-control"
+                      rows={5}
+                      placeholder="Nhập mô tả danh mục..."
+                      value={form.description || ""}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          description: e.target.value,
+                        }))
+                      }
+                    />
                   )}
                 </section>
               </div>

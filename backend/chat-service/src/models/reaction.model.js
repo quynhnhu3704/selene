@@ -105,7 +105,10 @@ export const ReactionModel = {
       .select();
 
     if (error) {
-      console.error("[ReactionModel.deleteByMessageAndAccount] Error:", error.message);
+      console.error(
+        "[ReactionModel.deleteByMessageAndAccount] Error:",
+        error.message,
+      );
       throw error;
     }
 
@@ -121,25 +124,33 @@ export const ReactionModel = {
     try {
       const { data, error } = await supabase
         .from("message_reactions")
-        .select(`
+        .select(
+          `
           reaction_id,
           message_id,
           account_id,
           reaction,
           created_at
-        `)
+        `,
+        )
         .eq("message_id", String(messageId))
         .eq("account_id", String(accountId))
         .maybeSingle();
 
       if (error && error.code !== "PGRST116") {
-        console.warn("[ReactionModel.findByMessageAndAccount] Warning:", error.message);
+        console.warn(
+          "[ReactionModel.findByMessageAndAccount] Warning:",
+          error.message,
+        );
         return null;
       }
 
       return data || null;
     } catch (err) {
-      console.warn("[ReactionModel.findByMessageAndAccount] Exception:", err.message);
+      console.warn(
+        "[ReactionModel.findByMessageAndAccount] Exception:",
+        err.message,
+      );
       return null;
     }
   },
@@ -155,13 +166,15 @@ export const ReactionModel = {
     try {
       const { data, error } = await supabase
         .from("message_reactions")
-        .select(`
+        .select(
+          `
           reaction_id,
           message_id,
           account_id,
           reaction,
           created_at
-        `)
+        `,
+        )
         .eq("message_id", String(messageId))
         .order("created_at", { ascending: true });
 
@@ -187,18 +200,23 @@ export const ReactionModel = {
       const stringIds = messageIds.map((id) => String(id));
       const { data, error } = await supabase
         .from("message_reactions")
-        .select(`
+        .select(
+          `
           reaction_id,
           message_id,
           account_id,
           reaction,
           created_at
-        `)
+        `,
+        )
         .in("message_id", stringIds)
         .order("created_at", { ascending: true });
 
       if (error) {
-        console.warn("[ReactionModel.findByMessageIds] Warning:", error.message);
+        console.warn(
+          "[ReactionModel.findByMessageIds] Warning:",
+          error.message,
+        );
         return [];
       }
 

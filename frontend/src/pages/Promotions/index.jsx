@@ -66,14 +66,11 @@ export default function Promotions() {
       <div className={`promotions-page ${styles.page}`}>
         <h1 className="adm-page-title promotions-title">Khuyến mãi</h1>
         {!loggedIn ? (
-          <div className="text-center py-5">
-            <p>Đăng nhập để xem các mã khuyến mãi dành cho bạn.</p>
-            <Link
-              to="/tai-khoan/dang-nhap"
-              className="form-btn btn btn-dark fw-semibold px-4 mb-0"
-            >
-              Đăng nhập
-            </Link>
+          <div className={`form-register-row ${styles.loginPrompt}`}>
+            <span>
+              <Link to="/tai-khoan/dang-nhap">Đăng nhập</Link> để xem các mã
+              khuyến mãi dành cho bạn.
+            </span>
           </div>
         ) : loading ? (
           <div className={styles.loading} role="status" aria-live="polite">
@@ -91,9 +88,15 @@ export default function Promotions() {
             </button>
           </div>
         ) : vouchers.length === 0 ? (
-          <div className="text-center py-5">
-            <EmptyState text="Không có mã khuyến mãi nào để hiển thị" />
-            <Link to="/san-pham" className="form-btn btn btn-dark fw-semibold px-4 mb-0">
+          <div>
+            <div className={`text-center ${styles.emptyState}`}>
+              <EmptyState text="Không có mã khuyến mãi nào để hiển thị" />
+            </div>
+            <Link
+              to="/san-pham"
+              className={`checkout-back-link d-inline-flex align-items-center gap-2 form-link-sm ${styles.backLink}`}
+            >
+              <i className="bi bi-arrow-left" aria-hidden="true" />
               Tiếp tục mua sắm
             </Link>
           </div>
@@ -101,10 +104,12 @@ export default function Promotions() {
           <>
             <div className={styles.grid}>
               {vouchers.map((voucher, index) => (
-                <div
-                  key={voucher.voucher_id || voucher.id || voucher.code}
-                >
-                  <PromotionCard voucher={voucher} variant={index % 3} onCopy={copyVoucher} />
+                <div key={voucher.voucher_id || voucher.id || voucher.code}>
+                  <PromotionCard
+                    voucher={voucher}
+                    variant={index % 3}
+                    onCopy={copyVoucher}
+                  />
                 </div>
               ))}
             </div>

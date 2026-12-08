@@ -1,4 +1,5 @@
-const NAIVE_ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+const NAIVE_ISO_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
 
 /**
  * Chuẩn hóa chuỗi thời gian từ DB về ISO-8601 UTC (có hậu tố Z)

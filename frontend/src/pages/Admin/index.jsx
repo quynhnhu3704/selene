@@ -1,6 +1,6 @@
+import { notifyPermissionDenied } from "../../utils/adminPermissionError";
 // frontend\src\pages\Admin\index.jsx
-import { useEffect, useState } from "react";
-import { toast } from "react-toastify";
+import { useEffect, useRef, useState } from "react";
 import { getUser, isLoggedIn } from "../../utils/auth";
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import defaultAvatar from "../../assets/images/default-avatar.png";
@@ -94,19 +94,23 @@ export default function AdminLayout() {
   const [profile, setProfile] = useState(() => {
     const user = isLoggedIn() ? getUser() : null;
     return user
-      ? { ...user, role_id: { admin: 1, staff: 2, customer: 3 }[user.role] ?? user.role_id }
+      ? {
+          ...user,
+          role_id:
+            { admin: 1, staff: 2, customer: 3 }[user.role] ?? user.role_id,
+        }
       : null;
   });
   const canAccessAdmin = [1, 2].includes(Number(profile?.role_id));
-  const ownerOnly = location.pathname === "/admin/phan-quyen" ||
-    location.pathname.startsWith("/admin/phan-quyen/");
-  const accessDenied = !canAccessAdmin || (ownerOnly && Number(profile?.role_id) !== 1);
+  const accessDenied = !canAccessAdmin;
+  const denialShown = useRef(false);
 
   useEffect(() => {
-    if (accessDenied) {
-      toast.error("Bạn không có quyền truy cập trang này", { toastId: "admin-access-denied" });
+    if (accessDenied && profile && !denialShown.current) {
+      denialShown.current = true;
+      notifyPermissionDenied();
     }
-  }, [accessDenied, location.pathname]);
+  }, [accessDenied, profile]);
   const [openMenus, setOpenMenus] = useState(() => ({
     promotions: location.pathname.startsWith("/admin/uu-dai"),
   }));
@@ -175,9 +179,7 @@ export default function AdminLayout() {
             aria-expanded={!collapsed && isOpen}
             aria-controls={`adm-submenu-${item.key}`}
           >
-            <i
-              className={`bi ${item.icon}`}
-            />
+            <i className={`bi ${item.icon}`} />
             <span className="adm-nav-label-txt">{item.label}</span>
             <i
               className={`bi bi-chevron-down adm-nav-chevron ${
@@ -269,7 +271,6 @@ export default function AdminLayout() {
 
   return (
     <>
-
       <div className={`adm-wrap${collapsed ? " adm-wrap--collapsed" : ""}`}>
         {/* ── SIDEBAR ── */}
         <aside className="adm-sidebar">
@@ -281,10 +282,7 @@ export default function AdminLayout() {
           </div>
 
           <nav className="adm-nav-scroll">
-            {MENU_ITEMS.filter(
-              (item) =>
-                item.key !== "permissions" || Number(profile?.role_id) === 1,
-            ).map(renderItem)}
+            {MENU_ITEMS.map(renderItem)}
           </nav>
 
           <div className="adm-sidebar-bottom">

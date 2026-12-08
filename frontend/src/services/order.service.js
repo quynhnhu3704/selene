@@ -17,7 +17,9 @@ export const getOrders = async () => {
 };
 
 export const cancelOrder = async (orderId) => {
-  const res = await http.put(`/orders/order/${encodeURIComponent(orderId)}/cancel`);
+  const res = await http.put(
+    `/orders/order/${encodeURIComponent(orderId)}/cancel`,
+  );
   return res.data;
 };
 

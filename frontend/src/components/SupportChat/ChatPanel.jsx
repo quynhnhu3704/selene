@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
+import Loading from "../common/Loading";
 
 export default function ChatPanel({
   conversation,
@@ -50,8 +51,7 @@ export default function ChatPanel({
     return (
       <div className="support-chat-panel">
         <div className="support-empty py-5">
-          <div className="spinner-border text-secondary mb-3" role="status" />
-          <h5>Đang tải tin nhắn...</h5>
+          <Loading text="Đang tải tin nhắn..." />
         </div>
       </div>
     );
@@ -80,7 +80,8 @@ export default function ChatPanel({
           </div>
           <h5>Đang được xử lý bởi nhân viên khác</h5>
           <p>
-            Bạn không phải là nhân viên tiếp nhận cuộc trò chuyện này nên không thể xem nội dung tin nhắn và thông tin khách hàng.
+            Bạn không phải là nhân viên tiếp nhận cuộc trò chuyện này nên không
+            thể xem nội dung tin nhắn và thông tin khách hàng.
           </p>
         </div>
       </div>
@@ -100,6 +101,7 @@ export default function ChatPanel({
           isCustomer={isCustomer}
           showAvatars={!isCustomer}
           staffAvatar={user?.avatar_url}
+          customerAvatar={conversation?.customer?.avatar_url || conversation?.customer_avatar_url}
           customerName={customerName}
           hasMore={pagination?.has_more}
           loadingMore={loadingMore}
@@ -126,7 +128,10 @@ export default function ChatPanel({
                 disabled={reopening}
               >
                 {reopening ? (
-                  <span className="spinner-border spinner-border-sm me-1" role="status" />
+                  <span
+                    className="spinner-border spinner-border-sm me-1"
+                    role="status"
+                  />
                 ) : (
                   <i className="bi bi-arrow-counterclockwise" />
                 )}
@@ -140,7 +145,8 @@ export default function ChatPanel({
           <div className="support-notice d-flex align-items-center py-2 px-3 flex-wrap gap-2">
             <span>
               <i className="bi bi-clock-history text-warning me-2" />
-              Cuộc trò chuyện đang chờ hỗ trợ. Vui lòng nhận xử lý để trả lời khách hàng.
+              Cuộc trò chuyện đang chờ hỗ trợ. Vui lòng nhận xử lý để trả lời
+              khách hàng.
             </span>
           </div>
         )}
@@ -165,7 +171,9 @@ export default function ChatPanel({
       <div className="support-empty py-5">
         <i className="bi bi-chat-square-text" />
         <h5>Chưa thể hiển thị tin nhắn</h5>
-        <p>Vui lòng kiểm tra lại quyền truy cập hoặc trạng thái cuộc hội thoại.</p>
+        <p>
+          Vui lòng kiểm tra lại quyền truy cập hoặc trạng thái cuộc hội thoại.
+        </p>
       </div>
     </div>
   );

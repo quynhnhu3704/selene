@@ -14,12 +14,21 @@ export const AttachmentModel = {
 
     const now = new Date().toISOString();
     const payloads = attachments.map((att) => ({
-      attachment_id: String(att.attachmentId || att.attachment_id || crypto.randomUUID()),
+      attachment_id: String(
+        att.attachmentId || att.attachment_id || crypto.randomUUID(),
+      ),
       message_id: String(att.messageId || att.message_id),
       file_url: String(att.fileUrl || att.file_url),
       file_name: String(att.fileName || att.file_name || "file"),
-      file_type: String(att.fileType || att.file_type || "application/octet-stream"),
-      file_size: att.fileSize != null ? Number(att.fileSize) : (att.file_size != null ? Number(att.file_size) : null),
+      file_type: String(
+        att.fileType || att.file_type || "application/octet-stream",
+      ),
+      file_size:
+        att.fileSize != null
+          ? Number(att.fileSize)
+          : att.file_size != null
+            ? Number(att.file_size)
+            : null,
       created_at: att.createdAt || att.created_at || now,
     }));
 
@@ -31,7 +40,11 @@ export const AttachmentModel = {
         .select();
 
       // 2. Dự phòng: nếu table nằm trong schema 'chat'
-      if (error && error.message?.includes("relation") && error.message?.includes("does not exist")) {
+      if (
+        error &&
+        error.message?.includes("relation") &&
+        error.message?.includes("does not exist")
+      ) {
         try {
           const chatSchemaRes = await supabase
             .schema("chat")
@@ -92,7 +105,8 @@ export const AttachmentModel = {
       const stringIds = messageIds.map((id) => String(id));
       let { data, error } = await supabase
         .from("message_attachments")
-        .select(`
+        .select(
+          `
           attachment_id,
           message_id,
           file_url,
@@ -100,17 +114,23 @@ export const AttachmentModel = {
           file_type,
           file_size,
           created_at
-        `)
+        `,
+        )
         .in("message_id", stringIds)
         .order("created_at", { ascending: true });
 
       // Dự phòng nếu bảng nằm trong schema 'chat'
-      if (error && error.message?.includes("relation") && error.message?.includes("does not exist")) {
+      if (
+        error &&
+        error.message?.includes("relation") &&
+        error.message?.includes("does not exist")
+      ) {
         try {
           const chatSchemaRes = await supabase
             .schema("chat")
             .from("message_attachments")
-            .select(`
+            .select(
+              `
               attachment_id,
               message_id,
               file_url,
@@ -118,7 +138,8 @@ export const AttachmentModel = {
               file_type,
               file_size,
               created_at
-            `)
+            `,
+            )
             .in("message_id", stringIds)
             .order("created_at", { ascending: true });
           if (!chatSchemaRes.error && chatSchemaRes.data) {
@@ -129,13 +150,19 @@ export const AttachmentModel = {
       }
 
       if (error) {
-        console.warn("[AttachmentModel.findByMessageIds] Warning:", error.message);
+        console.warn(
+          "[AttachmentModel.findByMessageIds] Warning:",
+          error.message,
+        );
         return [];
       }
 
       return data || [];
     } catch (err) {
-      console.warn("[AttachmentModel.findByMessageIds] Exception:", err.message);
+      console.warn(
+        "[AttachmentModel.findByMessageIds] Exception:",
+        err.message,
+      );
       return [];
     }
   },

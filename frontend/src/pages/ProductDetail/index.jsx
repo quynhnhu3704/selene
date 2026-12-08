@@ -16,17 +16,34 @@ import ImageModal from "./ImageModal";
 import { toast } from "react-toastify";
 import { isLoggedIn } from "../../utils/auth";
 
-const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL", "4XL"];
+const SIZE_ORDER = [
+  "XXS",
+  "XS",
+  "S",
+  "M",
+  "L",
+  "XL",
+  "XXL",
+  "2XL",
+  "3XL",
+  "4XL",
+];
 
 function compareSizes(a, b) {
-  const normA = String(a || "").trim().toUpperCase();
-  const normB = String(b || "").trim().toUpperCase();
+  const normA = String(a || "")
+    .trim()
+    .toUpperCase();
+  const normB = String(b || "")
+    .trim()
+    .toUpperCase();
   const idxA = SIZE_ORDER.indexOf(normA);
   const idxB = SIZE_ORDER.indexOf(normB);
   if (idxA !== -1 && idxB !== -1) return idxA - idxB;
   if (idxA !== -1) return -1;
   if (idxB !== -1) return 1;
-  return String(a || "").localeCompare(String(b || ""), "vi", { numeric: true });
+  return String(a || "").localeCompare(String(b || ""), "vi", {
+    numeric: true,
+  });
 }
 
 function fmt(n) {
@@ -45,9 +62,10 @@ export default function ProductDetail() {
 
 function ProductDetailContent({ id }) {
   const { state } = useLocation();
-  const parentBreadcrumb = state?.from === "/yeu-thich"
-    ? { label: "Yêu thích", path: "/yeu-thich" }
-    : { label: "Sản phẩm", path: "/san-pham" };
+  const parentBreadcrumb =
+    state?.from === "/yeu-thich"
+      ? { label: "Yêu thích", path: "/yeu-thich" }
+      : { label: "Sản phẩm", path: "/san-pham" };
   const { isFavorite, toggleWishlist } = useWishlist();
   const [modal, setModal] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
@@ -130,7 +148,9 @@ function ProductDetailContent({ id }) {
       ).values(),
     ],
 
-    sizes: [...new Set((product.variants || []).map((v) => v.size))].sort(compareSizes),
+    sizes: [...new Set((product.variants || []).map((v) => v.size))].sort(
+      compareSizes,
+    ),
 
     detail: {
       sku: product.product_id,
@@ -186,7 +206,6 @@ function ProductDetailContent({ id }) {
           ]}
         />
       </div>
-
 
       {modal && (modal === "size" || PRODUCT.images.length > 0) && (
         <ImageModal
@@ -494,7 +513,8 @@ function ProductDetailContent({ id }) {
                       // Kiểm tra số lượng đã có sẵn trong giỏ hàng + số lượng muốn thêm
                       const existingInCart = cart?.items?.find(
                         (item) =>
-                          item.product?.variant_id === selectedVariant.variant_id ||
+                          item.product?.variant_id ===
+                            selectedVariant.variant_id ||
                           item.variant_id === selectedVariant.variant_id,
                       );
                       const currentInCartQty = existingInCart
@@ -507,7 +527,9 @@ function ProductDetailContent({ id }) {
                       }
 
                       if (!isLoggedIn()) {
-                        toast.warning("Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng!");
+                        toast.warning(
+                          "Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng!",
+                        );
                         return;
                       }
 
@@ -521,10 +543,12 @@ function ProductDetailContent({ id }) {
                         product_name: product.product_name,
                         image_url:
                           PRODUCT.colors?.[activeColor]?.image ||
-                          (Array.isArray(product.images) && product.images[0]) ||
+                          (Array.isArray(product.images) &&
+                            product.images[0]) ||
                           product.image_url,
                         original_price:
-                          selectedVariant.original_price || product.original_price,
+                          selectedVariant.original_price ||
+                          product.original_price,
                         discount_price:
                           selectedVariant.discount_price ||
                           selectedVariant.price ||
@@ -543,7 +567,8 @@ function ProductDetailContent({ id }) {
                       ).catch((error) => {
                         // Nếu server trả về lỗi / hết hàng -> Hoàn tác và thông báo
                         toast.error(
-                          error.response?.data?.message || "Sản phẩm bạn chọn đã hết",
+                          error.response?.data?.message ||
+                            "Sản phẩm bạn chọn đã hết",
                         );
                         console.error(
                           "Lỗi thêm giỏ hàng:",

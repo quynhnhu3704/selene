@@ -5,7 +5,8 @@ export const SupportModel = {
     const twoMonthsAgo = new Date();
     twoMonthsAgo.setMonth(twoMonthsAgo.getMonth() - 2);
 
-    const { data, error } = await supabase.from("orders")
+    const { data, error } = await supabase
+      .from("orders")
       .select("order_id, order_code, status, final_amount, created_at")
       .eq("account_id", customerId)
       .gte("created_at", twoMonthsAgo.toISOString())

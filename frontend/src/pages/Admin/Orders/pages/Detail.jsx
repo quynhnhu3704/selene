@@ -1,5 +1,9 @@
+import PermissionDenied from "../../components/PermissionDenied";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../../utils/connectionError";
 import MoneyInput from "../../components/MoneyInput";
 import AdminSaveButton from "../../components/AdminSaveButton";
 import Address from "../../../../components/common/Address";
@@ -42,10 +46,9 @@ export default function OrderDetail({ readOnly = false }) {
       ? requestedReturn
       : base;
   const user = getUser();
-  const isOwner = user?.role === "admin";
+  const isOwner = ["admin", "staff"].includes(user?.role);
   const canEdit =
-    ["admin", "staff"].includes(user?.role) &&
-    user?.permissions?.includes("order:update");
+    ["admin", "staff"].includes(user?.role);
   const editInformation = !readOnly && isOwner && canEdit;
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -79,7 +82,7 @@ export default function OrderDetail({ readOnly = false }) {
         if (isCurrentRequest) setConnectionError(isConnectionError(err));
         if (isCurrentRequest)
           setError(
-            getAdminErrorMessage(err, "Không thể tải chi tiết đơn hàng!"),
+            handleAdminError(err, "Không thể tải chi tiết đơn hàng!"),
           );
       })
       .finally(() => {
@@ -130,9 +133,7 @@ export default function OrderDetail({ readOnly = false }) {
       toast.success(result.message || "Cập nhật đơn hàng thành công!");
       navigate(back);
     } catch (err) {
-      toast.error(
-        getAdminErrorMessage(err, "Không thể cập nhật đơn hàng!"),
-      );
+      toast.error(handleAdminError(err, "Không thể cập nhật đơn hàng!"));
     } finally {
       setSaving(false);
     }
@@ -156,18 +157,20 @@ export default function OrderDetail({ readOnly = false }) {
         <Helmet>
           <title>{`${title} | Selene`}</title>
         </Helmet>
-        <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
+        <ConnectionErrorState
+          message={error}
+          onRetry={() => setRevision((value) => value + 1)}
+        />
       </>
     );
-  if (error || !order || (!readOnly && !canEdit))
+  if (!readOnly && !canEdit) return <PermissionDenied />;
+  if (error || !order)
     return (
       <>
         <Helmet>
           <title>{`${title} | Selene`}</title>
         </Helmet>
-        <div className="alert alert-danger">
-          {error || "Bạn không có quyền chỉnh sửa đơn hàng!"}
-        </div>
+        {error && <div className="alert alert-danger">{error}</div>}
         <Link to={back}>Quay lại danh sách</Link>
       </>
     );
@@ -222,12 +225,14 @@ export default function OrderDetail({ readOnly = false }) {
           )}
         </div>
       </div>
-      <form onSubmit={handleSubmit} id="edit-order-form" className={readOnly ? "adm-detail-info" : undefined}>
+      <form
+        onSubmit={handleSubmit}
+        id="edit-order-form"
+        className={readOnly ? "adm-detail-info" : undefined}
+      >
         <fieldset disabled={saving}>
           <section className="edit-section">
-            <h2 className="edit-section-title">
-              Thông tin đơn hàng
-            </h2>
+            <h2 className="edit-section-title">Thông tin đơn hàng</h2>
             <div className="row g-3 gx-4">
               <div className="col-md-6">
                 <div className="form-label">Mã đơn</div>
@@ -235,7 +240,9 @@ export default function OrderDetail({ readOnly = false }) {
               </div>
               <div className="col-md-6">
                 <div className="form-label">Ngày đặt</div>
-                <div className="adm-order-field-value">{formatDate(order.created_at)}</div>
+                <div className="adm-order-field-value">
+                  {formatDate(order.created_at)}
+                </div>
               </div>
               {fields.map(([key, label, type]) => (
                 <div
@@ -250,25 +257,31 @@ export default function OrderDetail({ readOnly = false }) {
                   </label>
                   {editInformation ? (
                     key === "recipient_address" ? (
-                    <Address
-                      required
-                      initialAddress={order.recipient_address || ""}
-                      onChange={(address) => changeField("recipient_address", address)}
-                    />
-                  ) : (
-                    <input
-                      id={key}
-                      className="form-control"
-                      type={type}
-                      placeholder={key === "recipient_name" ? "Nhập họ và tên người nhận" : "Nhập số điện thoại người nhận"}
-                      required
-                      value={order[key] || ""}
-                      pattern={
-                        key === "recipient_phone" ? "0[0-9]{9}" : undefined
-                      }
-                      onChange={(e) => changeField(key, e.target.value)}
-                    />
-                  )
+                      <Address
+                        required
+                        initialAddress={order.recipient_address || ""}
+                        onChange={(address) =>
+                          changeField("recipient_address", address)
+                        }
+                      />
+                    ) : (
+                      <input
+                        id={key}
+                        className="form-control"
+                        type={type}
+                        placeholder={
+                          key === "recipient_name"
+                            ? "Nhập họ và tên người nhận"
+                            : "Nhập số điện thoại người nhận"
+                        }
+                        required
+                        value={order[key] || ""}
+                        pattern={
+                          key === "recipient_phone" ? "0[0-9]{9}" : undefined
+                        }
+                        onChange={(e) => changeField(key, e.target.value)}
+                      />
+                    )
                   ) : (
                     <div>
                       {key === "recipient_phone"
@@ -346,9 +359,7 @@ export default function OrderDetail({ readOnly = false }) {
             </div>
           </section>
           <section className="edit-section">
-            <h2 className="edit-section-title">
-              Sản phẩm trong đơn
-            </h2>
+            <h2 className="edit-section-title">Sản phẩm trong đơn</h2>
             <div className="row g-3">
               <div className="col-12">
                 <div className="adm-table-wrap table-responsive">
@@ -400,8 +411,16 @@ export default function OrderDetail({ readOnly = false }) {
                                   </div>
                                 </Link>
                                 <div className="adm-order-options">
-                                  {item.color && <span className="adm-order-option">{item.color}</span>}
-                                  {item.size && <span className="adm-order-option">{item.size}</span>}
+                                  {item.color && (
+                                    <span className="adm-order-option">
+                                      {item.color}
+                                    </span>
+                                  )}
+                                  {item.size && (
+                                    <span className="adm-order-option">
+                                      {item.size}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -449,9 +468,7 @@ export default function OrderDetail({ readOnly = false }) {
             </div>
           </section>
           <section className="edit-section">
-            <h2 className="edit-section-title">
-              Tổng thanh toán
-            </h2>
+            <h2 className="edit-section-title">Tổng thanh toán</h2>
             <div className="row g-3 gx-4">
               <div className="col-md-4 d-flex flex-column">
                 <div className="form-label">Tiền hàng</div>
@@ -486,7 +503,9 @@ export default function OrderDetail({ readOnly = false }) {
               ))}
               <div className="col-12 text-end fw-bold">
                 Tổng tiền:{" "}
-                <span className="adm-detail-total">{fmtVND(editInformation ? total : order.final_amount)}</span>
+                <span className="adm-detail-total">
+                  {fmtVND(editInformation ? total : order.final_amount)}
+                </span>
               </div>
             </div>
           </section>

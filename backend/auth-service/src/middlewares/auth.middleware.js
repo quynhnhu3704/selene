@@ -36,9 +36,19 @@ export const verifyToken = async (req, res, next) => {
 
     next();
   } catch (error) {
-    if (error.status) return res.status(error.status).json({ status: error.status, message: error.message });
-    if (!["TokenExpiredError", "JsonWebTokenError", "NotBeforeError"].includes(error.name)) {
-      return res.status(503).json({ status: 503, message: "Không thể xác minh quyền hiện tại. Vui lòng thử lại!" });
+    if (error.status)
+      return res
+        .status(error.status)
+        .json({ status: error.status, message: error.message });
+    if (
+      !["TokenExpiredError", "JsonWebTokenError", "NotBeforeError"].includes(
+        error.name,
+      )
+    ) {
+      return res.status(503).json({
+        status: 503,
+        message: "Không thể xác minh quyền hiện tại. Vui lòng thử lại!",
+      });
     }
     // TRƯỜNG HỢP 2: Token gửi lên bị lỗi (Hết hạn hoặc không hợp lệ)
     if (error.name === "TokenExpiredError") {

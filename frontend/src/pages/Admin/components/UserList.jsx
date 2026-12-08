@@ -197,7 +197,11 @@ export default function UserList({
                   {loading ? (
                     <Loading text="Đang tải người dùng..." />
                   ) : (
-                    (error && connectionError ? <ConnectionErrorState message={error} onRetry={onRetry} /> : error) || (
+                    (error && connectionError ? (
+                      <ConnectionErrorState message={error} onRetry={onRetry} />
+                    ) : (
+                      error
+                    )) || (
                       <>
                         <EmptyState text="Không có người dùng nào để hiển thị" />
                       </>

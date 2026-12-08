@@ -1,4 +1,7 @@
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../utils/connectionError";
 // frontend/src/pages/Admin/Staffs/index.jsx
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -183,7 +186,7 @@ export default function AdminStaffs() {
         if (isCurrentRequest) {
           setConnectionError(isConnectionError(err));
           setError(
-            getAdminErrorMessage(err, "Không thể tải danh sách nhân viên!"),
+            handleAdminError(err, "Không thể tải danh sách nhân viên!"),
           );
         }
       } finally {
@@ -219,9 +222,7 @@ export default function AdminStaffs() {
       );
       toast.success(`Đã ${isLocking ? "khóa" : "mở khóa"} tài khoản ${name}`);
     } catch (err) {
-      toast.error(
-        getAdminErrorMessage(err, "Không thể cập nhật trạng thái!"),
-      );
+      toast.error(handleAdminError(err, "Không thể cập nhật trạng thái!"));
     } finally {
       setUpdatingId("");
     }
@@ -272,8 +273,8 @@ export default function AdminStaffs() {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success("Xuất Excel thành công!");
-    } catch {
-      toast.error("Không thể xuất Excel. Vui lòng thử lại!");
+    } catch (err) {
+      toast.error(handleAdminError(err, "Không thể xuất Excel. Vui lòng thử lại!"));
     } finally {
       setExporting(false);
     }

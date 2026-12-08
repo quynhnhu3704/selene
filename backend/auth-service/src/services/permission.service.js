@@ -11,9 +11,9 @@ const requirePermissionManager = async (accountId) => {
   if (
     !account ||
     account.status !== "active" ||
-    Number(account.role_id) !== 1
+    ![1, 2].includes(Number(account.role_id))
   ) {
-    throw { status: 403, message: "Chỉ chủ cửa hàng được quản lý phân quyền!" };
+    throw { status: 403, message: "Chỉ quản trị viên và nhân viên được quản lý phân quyền!" };
   }
 };
 
@@ -30,7 +30,13 @@ export const setRolePermission = async (
 ) => {
   await requirePermissionManager(accountId);
   const id = Number(roleId);
-  if (!Number.isSafeInteger(id) || id <= 0 || typeof enabled !== "boolean" || typeof permissionId !== "string" || !permissionId.trim()) {
+  if (
+    !Number.isSafeInteger(id) ||
+    id <= 0 ||
+    typeof enabled !== "boolean" ||
+    typeof permissionId !== "string" ||
+    !permissionId.trim()
+  ) {
     throw { status: 400, message: "Dữ liệu phân quyền không hợp lệ!" };
   }
   if (id === 1) {
@@ -55,7 +61,10 @@ export const setRolePermission = async (
   }
   const policy = permissionPolicy(permission.name);
   if (enabled && (!policy.enforced || (policy.owner_only && id !== 1))) {
-    throw { status: 400, message: "Quyền này chưa được tích hợp hoặc chỉ dành cho chủ cửa hàng!" };
+    throw {
+      status: 400,
+      message: "Quyền này chưa được tích hợp hoặc chỉ dành cho chủ cửa hàng!",
+    };
   }
   await PermissionModel.setRolePermission(id, permissionId, enabled);
   return { role_id: id, permission_id: permissionId, enabled };
@@ -150,15 +159,30 @@ export const updatePermission = async (permissionId, body) => {
   }
 
   if (name !== undefined || status === "active") {
-    requireImplementedPermission(name?.trim().toLowerCase() || currentPermission.name);
+    requireImplementedPermission(
+      name?.trim().toLowerCase() || currentPermission.name,
+    );
   }
 
-  if (status === "inactive" && permissionPolicy(currentPermission.name).owner_only) {
-    throw { status: 400, message: "Không thể vô hiệu hóa quyền quản trị hệ thống!" };
+  if (
+    status === "inactive" &&
+    permissionPolicy(currentPermission.name).owner_only
+  ) {
+    throw {
+      status: 400,
+      message: "Không thể vô hiệu hóa quyền quản trị hệ thống!",
+    };
   }
 
-  if (name !== undefined && name.trim().toLowerCase() !== currentPermission.name && permissionPolicy(currentPermission.name).enforced) {
-    throw { status: 400, message: "Không được đổi mã quyền đang được API sử dụng!" };
+  if (
+    name !== undefined &&
+    name.trim().toLowerCase() !== currentPermission.name &&
+    permissionPolicy(currentPermission.name).enforced
+  ) {
+    throw {
+      status: 400,
+      message: "Không được đổi mã quyền đang được API sử dụng!",
+    };
   }
 
   // 2. Tạo object dữ liệu mặc định kế thừa hoàn toàn từ bản ghi cũ
@@ -211,8 +235,14 @@ export const togglePermissionStatus = async (permissionId) => {
     throw { status: 404, message: "Không tìm thấy quyền hạn cần cập nhật!" };
   }
 
-  if (permission.status === "active" && permissionPolicy(permission.name).owner_only) {
-    throw { status: 400, message: "Không thể vô hiệu hóa quyền quản trị hệ thống!" };
+  if (
+    permission.status === "active" &&
+    permissionPolicy(permission.name).owner_only
+  ) {
+    throw {
+      status: 400,
+      message: "Không thể vô hiệu hóa quyền quản trị hệ thống!",
+    };
   }
 
   // 2. Chuyển đổi trạng thái (active <-> inactive)
@@ -231,17 +261,35 @@ export const togglePermissionStatus = async (permissionId) => {
 
 function requireImplementedPermission(name) {
   if (!permissionPolicy(name).enforced) {
-    throw { status: 400, message: "Chỉ được thêm hoặc kích hoạt quyền đã có API thực thi!" };
+    throw {
+      status: 400,
+      message: "Chỉ được thêm hoặc kích hoạt quyền đã có API thực thi!",
+    };
   }
 }
 
 function validatePermissionBody(body, partial = false) {
-  if (!body || typeof body !== "object" || Array.isArray(body) ||
-      Object.keys(body).some(key => !["name", "description", "status"].includes(key)) ||
-      (partial && !Object.keys(body).length) ||
-      ((!partial || body.name !== undefined) && (typeof body.name !== "string" || !/^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*$/.test(body.name.trim().toLowerCase()))) ||
-      (body.description !== undefined && body.description !== null && typeof body.description !== "string") ||
-      (body.status !== undefined && !["active", "inactive"].includes(body.status))) {
-    throw { status: 400, message: "Dữ liệu quyền không hợp lệ (name, description, status)!" };
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.keys(body).some(
+      (key) => !["name", "description", "status"].includes(key),
+    ) ||
+    (partial && !Object.keys(body).length) ||
+    ((!partial || body.name !== undefined) &&
+      (typeof body.name !== "string" ||
+        !/^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*$/.test(
+          body.name.trim().toLowerCase(),
+        ))) ||
+    (body.description !== undefined &&
+      body.description !== null &&
+      typeof body.description !== "string") ||
+    (body.status !== undefined && !["active", "inactive"].includes(body.status))
+  ) {
+    throw {
+      status: 400,
+      message: "Dữ liệu quyền không hợp lệ (name, description, status)!",
+    };
   }
 }

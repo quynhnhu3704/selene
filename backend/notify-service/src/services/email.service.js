@@ -214,7 +214,9 @@ export const sendOrderCancelledEmail = async (userEmail, orderData) => {
   } = orderData;
 
   const itemsHtml = buildOrderItemsHtml(items);
-  const actor = String(cancelledBy || "").trim().toLowerCase();
+  const actor = String(cancelledBy || "")
+    .trim()
+    .toLowerCase();
 
   let cancellationMessage = `Đơn hàng <strong>#${orderCode}</strong> đã được chuyển sang trạng thái <strong>Đã hủy</strong>.`;
   if (actor === "customer") {
@@ -223,7 +225,10 @@ export const sendOrderCancelledEmail = async (userEmail, orderData) => {
     cancellationMessage = `Đơn hàng <strong>#${orderCode}</strong> của bạn đã được hủy bởi quản trị viên/nhân viên Selene Shop.`;
   }
 
-  const isPaid = String(paymentStatus || "").trim().toLowerCase() === "paid";
+  const isPaid =
+    String(paymentStatus || "")
+      .trim()
+      .toLowerCase() === "paid";
   const refundNoticeHtml = isPaid
     ? `<p style="margin: 12px 0 0; font-size: 14px; line-height: 1.6; color: #b45309; background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 12px 15px;">
         Đơn hàng này đã được thanh toán. Vui lòng liên hệ bộ phận hỗ trợ hoặc hotline <strong>1900 xxxx</strong> để được hướng dẫn hoàn tiền.

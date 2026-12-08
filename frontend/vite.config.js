@@ -9,7 +9,8 @@ logger.error = (msg, options) => {
     options?.error?.code === "ECONNABORTED" ||
     options?.error?.code === "ECONNRESET" ||
     options?.error?.code === "EPIPE" ||
-    (typeof msg === "string" && (msg.includes("ECONNABORTED") || msg.includes("ECONNRESET")))
+    (typeof msg === "string" &&
+      (msg.includes("ECONNABORTED") || msg.includes("ECONNRESET")))
   ) {
     return;
   }
@@ -31,8 +32,11 @@ export default defineConfig({
         configure(proxy) {
           proxy.on("error", (error, _request, response) => {
             if (
-              ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"].includes(error.code) &&
-              response?.setHeader && !response.headersSent
+              ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"].includes(
+                error.code,
+              ) &&
+              response?.setHeader &&
+              !response.headersSent
             ) {
               response.setHeader("X-Selene-Connection-Error", "1");
             }

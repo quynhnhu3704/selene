@@ -2,7 +2,11 @@
 import { SearchHistoryModel } from "../models/searchHistory.model.js";
 
 function normalizeFilters(rawFilters) {
-  if (!rawFilters || typeof rawFilters !== "object" || Array.isArray(rawFilters)) {
+  if (
+    !rawFilters ||
+    typeof rawFilters !== "object" ||
+    Array.isArray(rawFilters)
+  ) {
     return {};
   }
 
@@ -11,7 +15,9 @@ function normalizeFilters(rawFilters) {
     if (Array.isArray(rawFilters[key])) {
       const cleaned = [
         ...new Set(
-          rawFilters[key].map((item) => String(item || "").trim()).filter(Boolean),
+          rawFilters[key]
+            .map((item) => String(item || "").trim())
+            .filter(Boolean),
         ),
       ];
       if (cleaned.length > 0) normalized[key] = cleaned;
@@ -31,8 +37,13 @@ function normalizeFilters(rawFilters) {
   return normalized;
 }
 
-export const saveSearchHistory = async (accountId, { keyword = "", filters = {} } = {}) => {
-  const cleanKeyword = String(keyword || "").trim().slice(0, 200);
+export const saveSearchHistory = async (
+  accountId,
+  { keyword = "", filters = {} } = {},
+) => {
+  const cleanKeyword = String(keyword || "")
+    .trim()
+    .slice(0, 200);
   const cleanFilters = normalizeFilters(filters);
 
   if (!cleanKeyword && Object.keys(cleanFilters).length === 0) {
@@ -42,7 +53,9 @@ export const saveSearchHistory = async (accountId, { keyword = "", filters = {} 
   const latest = await SearchHistoryModel.getLatestByAccountId(accountId);
   if (
     latest &&
-    String(latest.keyword || "").trim().toLowerCase() === cleanKeyword.toLowerCase() &&
+    String(latest.keyword || "")
+      .trim()
+      .toLowerCase() === cleanKeyword.toLowerCase() &&
     JSON.stringify(latest.filters_json || {}) === JSON.stringify(cleanFilters)
   ) {
     return latest;

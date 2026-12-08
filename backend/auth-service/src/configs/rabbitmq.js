@@ -41,18 +41,24 @@ export const connectRabbitMQ = async () => {
 
     await listenForCustomerProfileRequests();
   } catch (error) {
-    console.error("Failed to connect to RabbitMQ (Auth Service):", error.message);
+    console.error(
+      "Failed to connect to RabbitMQ (Auth Service):",
+      error.message,
+    );
   }
 };
 
 export const listenForCustomerProfileRequests = async () => {
-  if (!channel) throw new Error("RabbitMQ channel not initialized in Auth Service");
+  if (!channel)
+    throw new Error("RabbitMQ channel not initialized in Auth Service");
 
   const queueName = "rpc_customer_profile_queue";
   await channel.assertQueue(queueName, { durable: false });
   channel.prefetch(1);
 
-  console.log(`[x] Awaiting RPC requests for customer profiles on ${queueName}`);
+  console.log(
+    `[x] Awaiting RPC requests for customer profiles on ${queueName}`,
+  );
 
   channel.consume(queueName, async (msg) => {
     if (!msg) return;
@@ -61,7 +67,10 @@ export const listenForCustomerProfileRequests = async () => {
     try {
       const payload = JSON.parse(msg.content.toString());
       const accountId = payload?.account_id;
-      console.log(`[.] Auth Service received RPC request for customer profile:`, accountId);
+      console.log(
+        `[.] Auth Service received RPC request for customer profile:`,
+        accountId,
+      );
 
       if (accountId) {
         const [profile, account] = await Promise.all([
@@ -93,7 +102,7 @@ export const listenForCustomerProfileRequests = async () => {
       channel.sendToQueue(
         msg.properties.replyTo,
         Buffer.from(JSON.stringify(responseData)),
-        { correlationId: msg.properties.correlationId }
+        { correlationId: msg.properties.correlationId },
       );
     }
 

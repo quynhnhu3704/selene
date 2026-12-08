@@ -1,11 +1,20 @@
 import EmptyState from "../../components/common/EmptyState";
 // frontend\src\pages\Payment\index.jsx
 import Loading from "../../components/common/Loading";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import Breadcrumb from "../../components/layout/Breadcrumb";
 import { getOrderById } from "../../services/order.service";
+
+import promotionStyles from "../Promotions/promotions.module.css";
+import "./payment.css";
+import PaymentSuccessArtwork from "./PaymentSuccessArtwork";
 
 const fmt = (n) => Number(n || 0).toLocaleString("vi-VN") + "đ";
 
@@ -84,9 +93,9 @@ export default function Payment() {
   ].filter((item) => item.value);
   const paymentSteps = isSePay
     ? [
-        "Mở ứng dụng ngân hàng và chọn quét mã QR.",
-        "Kiểm tra số tiền cùng nội dung chuyển khoản đã được điền sẵn.",
-        "Xác nhận giao dịch; trang này sẽ tự cập nhật khi SePay xác nhận.",
+        "Mở ứng dụng ngân hàng và chọn Quét mã QR",
+        "Kiểm tra thông tin thanh toán",
+        "Xác nhận chuyển khoản để hoàn tất",
       ]
     : [
         "Mở ứng dụng ngân hàng của bạn.",
@@ -262,87 +271,44 @@ export default function Payment() {
           items={[{ label: "Trang chủ", path: "/" }, { label: "Thanh toán" }]}
         />
 
-        <div
-          style={{
-            padding: "80px 24px",
-            textAlign: "center",
-            background: "#fff",
-          }}
+        <section
+          className="payment-success"
+          aria-labelledby="payment-success-title"
         >
-          <div
-            style={{
-              width: 90,
-              height: 90,
-              borderRadius: "50%",
-              background: "#198754",
-              color: "#fff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              margin: "0 auto 24px",
-            }}
-          >
-            <i className="bi bi-check-lg" style={{ fontSize: 42 }} />
+          <div className="payment-success-content">
+            <PaymentSuccessArtwork />
+            <h2 id="payment-success-title">Thanh toán thành công!</h2>
+            <p className="payment-success-subtitle">
+              Đơn hàng của bạn đã được xác nhận
+            </p>
+            <p className="payment-success-email">
+              <i className="bi bi-envelope-fill" aria-hidden="true" />
+              <span>
+                Chúng tôi đã gửi email xác nhận đơn hàng đến hộp thư của bạn
+              </span>
+            </p>
+            <dl className="payment-success-details">
+              <div>
+                <dt>Mã đơn hàng</dt>
+                <dd>{payment.orderCode || payment.transferNote}</dd>
+              </div>
+              <div>
+                <dt>Số tiền</dt>
+                <dd className="payment-success-amount">
+                  {fmt(payment.amount)}
+                </dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              className="cart-checkout-btn shop-action-btn payment-success-button"
+              onClick={() => navigate("/tai-khoan/don-hang")}
+            >
+              <i className="bi bi-bag-check" aria-hidden="true" />
+              Xem đơn hàng
+            </button>
           </div>
-
-          <h2
-            style={{
-              fontWeight: 800,
-              marginBottom: 10,
-            }}
-          >
-            Thanh toán thành công!
-          </h2>
-
-          <p
-            style={{
-              color: "#6c757d",
-              marginBottom: 8,
-            }}
-          >
-            Đơn hàng của bạn đã được xác nhận.
-          </p>
-
-          <p
-            style={{
-              color: "#198754",
-              fontSize: 15,
-              marginBottom: 30,
-            }}
-          >
-            <i className="bi bi-envelope-check me-2" />
-            Chúng tôi đã gửi email xác nhận đơn hàng đến hộp thư của bạn.
-          </p>
-
-          <div
-            style={{
-              maxWidth: 450,
-              margin: "0 auto 30px",
-              border: "1px solid #eee",
-              borderRadius: 14,
-              padding: 20,
-              textAlign: "left",
-            }}
-          >
-            <div className="d-flex justify-content-between mb-3">
-              <span>Mã đơn hàng</span>
-              <strong>{payment.orderCode || payment.transferNote}</strong>
-            </div>
-
-            <div className="d-flex justify-content-between">
-              <span>Số tiền</span>
-              <strong>{fmt(payment.amount)}</strong>
-            </div>
-          </div>
-
-          <button
-            className="btn btn-dark rounded-pill px-5"
-            onClick={() => navigate("/tai-khoan/don-hang")}
-          >
-            <i className="bi bi-bag-check me-2" />
-            Xem đơn hàng
-          </button>
-        </div>
+        </section>
       </>
     );
   }
@@ -351,10 +317,9 @@ export default function Payment() {
     <>
       <Helmet>
         <title>
-          {`${isSePay ? "Thanh toán QR qua SePay" : "Chuyển khoản ngân hàng"} | Selene`}
+          {`${isSePay ? "Thanh toán QR SePay" : "Chuyển khoản ngân hàng"} | Selene`}
         </title>
       </Helmet>
-
 
       <Breadcrumb
         items={[
@@ -365,26 +330,16 @@ export default function Payment() {
       />
 
       <div className="payment-page">
-        <div className="d-flex align-items-center gap-3 mb-4">
-          <button
-            className="btn btn-light rounded-circle"
-            type="button"
-            onClick={() => navigate("/gio-hang")}
+        <div className="payment-heading">
+          <h1 className="adm-page-title mb-0">
+            {isSePay ? "Thanh toán QR SePay" : "Chuyển khoản ngân hàng"}
+          </h1>
+          <Link
+            to="/thanh-toan"
+            className="checkout-back-link d-inline-flex align-items-center gap-2 form-link-sm"
           >
-            <i className="bi bi-arrow-left" />
-          </button>
-
-          <div>
-            <h1 className="payment-title mb-1">
-              {isSePay ? "Thanh toán QR qua SePay" : "Chuyển khoản ngân hàng"}
-            </h1>
-
-            <div className="payment-subtitle">
-              {isSePay
-                ? "Quét mã QR bằng ứng dụng ngân hàng để thanh toán"
-                : "Chuyển khoản theo thông tin tài khoản của cửa hàng"}
-            </div>
-          </div>
+            Quay lại <i className="bi bi-arrow-right" aria-hidden="true" />
+          </Link>
         </div>
 
         <div className="row g-5 align-items-start">
@@ -394,15 +349,30 @@ export default function Payment() {
               {isSePay ? (
                 <>
                   <div className="mb-3">
-                    <span className="badge text-bg-dark px-3 py-2 rounded-pill">
-                      <i className="bi bi-qr-code me-2" />
+                    <span className="payment-qr-badge">
+                      <i className="bi bi-qr-code" />
                       SePay QR
                     </span>
                   </div>
 
                   {payment.qrUrl ? (
                     <div className="qr-wrapper mb-3">
-                      <img src={payment.qrUrl} alt="" />
+                      {[
+                        "top-left",
+                        "top-right",
+                        "bottom-left",
+                        "bottom-right",
+                      ].map((corner) => (
+                        <span
+                          key={corner}
+                          className={`qr-corner ${corner}`}
+                          aria-hidden="true"
+                        />
+                      ))}
+                      <img
+                        src={payment.qrUrl}
+                        alt="Mã QR thanh toán đơn hàng"
+                      />
                     </div>
                   ) : (
                     <p className="text-danger small mb-3">
@@ -411,36 +381,47 @@ export default function Payment() {
                     </p>
                   )}
 
-                  <div className="mb-3">
-                    <div className="text-muted small mb-2">
-                      Trạng thái thanh toán
-                    </div>
-
-                    <div className="payment-timer">
-                      <Loading text="Đang chờ SePay xác nhận..." />
+                  <div className="payment-status" role="status">
+                    <span
+                      className="payment-status-spinner"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <div className="payment-status-label">
+                        Trạng thái thanh toán
+                      </div>
+                      <strong>Đang chờ SePay xác nhận...</strong>
                     </div>
                   </div>
                 </>
               ) : (
-                <>
-                  <div
-                    className="mx-auto mb-3 d-flex align-items-center justify-content-center"
-                    style={{
-                      width: 104,
-                      height: 104,
-                      borderRadius: "50%",
-                      background: "#f8f9fa",
-                      fontSize: 42,
-                    }}
-                  >
-                    <i className="bi bi-bank" />
+                <div className="bank-transfer-confirmation">
+                  <div className="bank-transfer-artwork" aria-hidden="true">
+                    <svg viewBox="0 0 144 120" fill="none">
+                      <circle cx="64" cy="66" r="52" fill="#fce8eb" />
+                      <g
+                        stroke="#871b1b"
+                        strokeWidth="3.5"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M39 53 64 39 89 53H39ZM40 54H88V60H40ZM41 84H87V90H41ZM38 90H90" />
+                        <path d="M44 61V83M53 61V83M61 61V83M69 61V83M77 61V83M85 61V83" />
+                      </g>
+                      <path
+                        d="m99 15 5-12m3 16 9-8m-4 16 12-4"
+                        stroke="#871b1b"
+                        strokeWidth="3.5"
+                        strokeLinecap="round"
+                      />
+                    </svg>
                   </div>
-                  <h5 className="fw-bold">Đơn hàng đã được ghi nhận</h5>
-                  <p className="text-muted small mb-4">
-                    Vui lòng chuyển khoản theo thông tin bên phải để cửa hàng
-                    xác nhận giao dịch.
+                  <h5 className="bank-transfer-title">
+                    Đơn hàng đã được ghi nhận
+                  </h5>
+                  <p className="bank-transfer-description">
+                    Vui lòng chuyển khoản theo thông tin bên phải
                   </p>
-                </>
+                </div>
               )}
 
               <div
@@ -453,20 +434,31 @@ export default function Payment() {
 
                 <div className="payment-amount">{fmt(payment.amount)}</div>
               </div>
+              {!isSePay && (
+                <div className="bank-transfer-actions d-flex flex-wrap gap-3 mt-4">
+                  <Link
+                    to="/tai-khoan/don-hang"
+                    className="form-btn btn btn-dark fw-semibold px-4 d-flex align-items-center justify-content-center"
+                  >
+                    <i className="bi bi-arrow-left me-2" aria-hidden="true" />
+                    Về đơn hàng
+                  </Link>
+                  <Link
+                    to="/san-pham"
+                    className="form-btn btn btn-outline-dark btn-export fw-semibold px-4 d-flex align-items-center justify-content-center"
+                  >
+                    Tiếp tục mua sắm
+                    <i className="bi bi-arrow-right ms-2" aria-hidden="true" />
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
 
           {/* INFO */}
           <div className="col-12 col-lg-7">
             <div className="payment-card">
-              <h5
-                style={{
-                  fontWeight: 800,
-                  marginBottom: 20,
-                }}
-              >
-                Thông tin thanh toán
-              </h5>
+              <h2 className="payment-section-title">Thông tin thanh toán</h2>
 
               {paymentInformation.map((item) => (
                 <div className="payment-info" key={item.key}>
@@ -489,61 +481,41 @@ export default function Payment() {
                   </div>
 
                   <button
-                    className={`copy-btn ${
-                      copied === item.key ? "copied" : ""
-                    }`}
+                    className={promotionStyles.copy}
+                    aria-label={
+                      copied === item.key
+                        ? `Đã sao chép ${item.label}`
+                        : `Sao chép ${item.label}`
+                    }
+                    title={
+                      copied === item.key
+                        ? "Đã sao chép"
+                        : `Sao chép ${item.label}`
+                    }
                     type="button"
                     onClick={() => copyToClipboard(item.copyValue, item.key)}
                   >
-                    {copied === item.key ? "Đã sao chép" : "Sao chép"}
+                    <i
+                      className={`bi ${copied === item.key ? "bi-check-lg" : "bi-copy"}`}
+                      aria-hidden="true"
+                    />
                   </button>
                 </div>
               ))}
 
-              <div className="mt-4">
-                <h6
-                  style={{
-                    fontWeight: 800,
-                    marginBottom: 15,
-                  }}
-                >
-                  Hướng dẫn thanh toán
-                </h6>
-
-                {paymentSteps.map((text, index) => (
-                  <div
-                    key={index}
-                    className="d-flex align-items-start gap-3 mb-3"
-                  >
-                    <div
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: "50%",
-                        background: "#212529",
-                        color: "#fff",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontSize: 12,
-                        fontWeight: 800,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {index + 1}
-                    </div>
-
-                    <span
-                      style={{
-                        fontSize: 14,
-                        paddingTop: 4,
-                      }}
-                    >
-                      {text}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              <section className="payment-guide">
+                <h2 className="payment-section-title">Hướng dẫn thanh toán</h2>
+                <ol className="payment-steps">
+                  {paymentSteps.map((text, index) => (
+                    <li className="payment-step" key={text}>
+                      <span className="payment-step-number" aria-hidden="true">
+                        {index + 1}
+                      </span>
+                      <span>{text}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
 
               <div className="payment-warning mt-4">
                 <i className="bi bi-exclamation-triangle-fill me-2" />

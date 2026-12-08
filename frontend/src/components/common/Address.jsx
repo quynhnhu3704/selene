@@ -133,7 +133,9 @@ export default function Address({
 
   useEffect(() => {
     detailRef.current?.setCustomValidity(
-      required && (areaChanged || !originalAddress.current) && (!province || !ward)
+      required &&
+        (areaChanged || !originalAddress.current) &&
+        (!province || !ward)
         ? "Vui lòng chọn tỉnh/thành phố và phường/xã."
         : "",
     );

@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 import json
 import logging
 import re
@@ -9,7 +10,13 @@ from app.core.config import settings
 from app.core.prompts import CHAT_SYSTEM_PROMPT
 from app.schemas.context import PipelineContext, UserPreferenceProfile
 from app.workers.base import BaseWorker
-from app.workers.rewrite_worker import _is_non_product_label
+from app.workers.rewrite_worker import (
+    _extract_usage_labels,
+    _extract_user_measurements,
+    _extract_user_usage_context,
+    _is_non_product_label,
+    extract_all_categories,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +55,40 @@ _ACCESSORY_ADVICE_ITEM_RE = re.compile(
     r"(?:trang\s*sức|khuyên\s*tai|dây\s*chuyền|vòng\s*tay|giày|sandal|túi\s*xách|clutch|\bnón\b|\bmũ\b|mắt\s*kính|kính\s*mát)",
     re.IGNORECASE,
 )
+_SIMILAR_IMAGE_REQUEST_RE = re.compile(
+    r"(?:giống|tương\s*tự|có\s*bán\s*(?:mẫu|cái|bộ|váy|áo|quần)\s*(?:này|như\s*này)|shop\s*có\s*(?:mẫu|cái|váy|áo|quần)\s*(?:này|như\s*này))",
+    re.IGNORECASE,
+)
+_PAIRING_EXISTING_RE = re.compile(
+    r"(?:phối|\bmix\b|kết\s*hợp|mặc\s*(?:cùng|với)|hợp\s*(?:với|cùng)|đi\s*kèm|mặc\s+(?:áo|quần|váy|chân\s*váy)\s*(?:nào|gì))",
+    re.IGNORECASE,
+)
+
+
+def _upcoming_season_hint(today: date | None = None) -> str:
+    """Return a concise Vietnamese description of upcoming seasonal occasions based on current date."""
+    month = (today or date.today()).month
+    if month in (11, 12):
+        return "mùa lễ hội cuối năm sắp tới như Giáng Sinh (Noel), tiệc cuối năm và Tết Nguyên Đán"
+    if month in (1, 2):
+        return "dịp Tết Nguyên Đán, du xuân đầu năm và thời tiết mát mẻ đầu xuân"
+    if month in (3, 4):
+        return "mùa xuân hè, kỳ nghỉ lễ 30/4–1/5 và các chuyến đi chơi/du lịch sắp tới"
+    if month in (5, 6, 7, 8):
+        return "mùa hè năng động, dạo phố, đi chơi và du lịch biển"
+    return "mùa thu dịu mát, đi làm công sở, dạo phố và dịp 20/10 sắp tới"
+
+
+def _is_pairing_with_existing_garment(context: PipelineContext) -> bool:
+    """Return True when the customer wants to buy an item from the shop to pair with their own garment."""
+    msg = (context.original_message or "").strip()
+    if not msg or _SIMILAR_IMAGE_REQUEST_RE.search(msg):
+        return False
+    if context.images and (context.active_category or _PAIRING_EXISTING_RE.search(msg)):
+        return True
+    if not context.images and context.active_category and _PAIRING_EXISTING_RE.search(msg):
+        return len(extract_all_categories(msg)) >= 2
+    return False
 
 
 def _is_accessory_advice_reply(text: str) -> bool:
@@ -186,8 +227,8 @@ _CATEGORY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?<!\w)(?:áo\s*khoác|blazer)(?!\w)", re.IGNORECASE), "Áo khoác"),
     (re.compile(r"(?<!\w)áo\s*sơ\s*mi(?!\w)", re.IGNORECASE), "Áo sơ mi"),
     (re.compile(r"(?<!\w)áo\s*thun(?!\w)", re.IGNORECASE), "Áo thun"),
-    (re.compile(r"(?<!\w)quần(?!\w)", re.IGNORECASE), "Quần"),
-    (re.compile(r"(?<!\w)áo(?!\s*(?:khoác|sơ\s*mi|thun)\b)(?!\w)", re.IGNORECASE), "Áo"),
+    (re.compile(r"(?<!\w)quần(?!\s+áo\b)(?!\w)", re.IGNORECASE), "Quần"),
+    (re.compile(r"(?<!quần\s)(?<!\w)áo(?!\s*(?:khoác|sơ\s*mi|thun)\b)(?!\w)", re.IGNORECASE), "Áo"),
     (re.compile(r"(?<!\w)jumpsuit(?!\w)", re.IGNORECASE), "Jumpsuit"),
 ]
 
@@ -327,6 +368,91 @@ def _build_quick_replies(
     return chips[:4]
 
 
+_PICK_RECOMMENDED_ITEM_RE = re.compile(
+    r"(?:thích|ưng|chọn|ấn\s*tượng|quan\s*tâm)\s*(?:với\s*)?(?:mẫu|bộ|chiếc|cái|set|áo|váy|đầm|quần|chân\s*váy)[^?]{0,40}\bnào\b",
+    re.IGNORECASE,
+)
+_PAIRING_RELATION_RE = re.compile(
+    r"(?:phối\s*(?:cùng|với)|mặc\s*(?:cùng|với)|kết\s*hợp\s*(?:cùng|với)|đi\s*kèm)",
+    re.IGNORECASE,
+)
+
+
+def _is_asking_to_choose_category(focus: str, focus_cf: str, has_retrieved_items: bool) -> tuple[bool, list[str]]:
+    """Return (True, options) ONLY when the question genuinely asks the customer to pick a garment category."""
+    if _PICK_RECOMMENDED_ITEM_RE.search(focus):
+        return False, []
+    explicit_cat_phrase = any(
+        kw in focus_cf
+        for kw in (
+            "loại quần áo",
+            "loại trang phục",
+            "loại đồ",
+            "món đồ nào",
+            "kiểu đồ nào",
+            "thích mặc gì",
+            "tìm món gì",
+            "mua gì",
+            "đồ gì",
+        )
+    )
+    cat_opts = _match_ordered_options(focus, _CATEGORY_PATTERNS)
+    if explicit_cat_phrase:
+        return True, (cat_opts if len(cat_opts) >= 2 else _QUICK_REPLY_OPTIONS["category"])
+    # Avoid mistaking pairing questions ("mẫu áo nào phối cùng chân váy này") for a category-choice prompt
+    if has_retrieved_items or _PAIRING_RELATION_RE.search(focus):
+        return False, []
+    if len(cat_opts) >= 2:
+        return True, cat_opts[:4]
+    return False, []
+
+
+def _align_quick_replies_with_reply(
+    ai_reply: str,
+    chips: list[str],
+    conversation_intent: str = "new_search",
+    retrieved_items: list | None = None,
+    clarify_topic: str = "",
+) -> list[str]:
+    """Ensure LLM quick replies match the exact question asked at the end of ai_reply."""
+    if not chips or conversation_intent in ("compare", "chitchat"):
+        return chips
+    if conversation_intent == "clarify" and clarify_topic not in ("occasion", "category"):
+        return chips
+
+    focus = _extract_focus_question(ai_reply)
+    if not focus:
+        return chips
+    focus_cf = focus.casefold()
+    has_products = bool(retrieved_items)
+
+    asks_category, cat_opts = _is_asking_to_choose_category(focus, focus_cf, has_products)
+    occ_opts = _match_ordered_options(focus, _OCCASION_PATTERNS)
+    asks_occasion = len(occ_opts) >= 2 or any(
+        kw in focus_cf for kw in ("dịp nào", "mục đích", "mặc đi đâu", "hoàn cảnh")
+    )
+
+    if asks_occasion and not asks_category:
+        if not any(_match_ordered_options(chip, _OCCASION_PATTERNS) for chip in chips):
+            return (occ_opts or _QUICK_REPLY_OPTIONS["occasion"])[:4]
+
+    if asks_category and not asks_occasion:
+        if not any(_match_ordered_options(chip, _CATEGORY_PATTERNS) for chip in chips):
+            return (cat_opts or _QUICK_REPLY_OPTIONS["category"])[:4]
+
+    # When asking "bạn thích mẫu áo nào..." after showing products, strip nonsensical bare category chips (e.g. ["Áo", "Chân váy"])
+    if has_products and _PICK_RECOMMENDED_ITEM_RE.search(focus):
+        bare_category_labels = {
+            "áo", "quần", "chân váy", "váy / đầm", "váy", "đầm", "set đồ", "set bộ", "áo khoác",
+        }
+        cleaned = [c for c in chips if c.strip().casefold() not in bare_category_labels]
+        if cleaned:
+            return cleaned
+        return ["Lọc theo tầm giá", "Xem mẫu khác nhé"]
+
+    return chips
+
+
 def _build_contextual_quick_replies(
     ai_reply: str,
     retrieved_items: list,
@@ -354,22 +480,20 @@ def _build_contextual_quick_replies(
         return []
     focus_cf = focus.casefold()
 
-    # 1. Đề xuất phối đồ / kết hợp trang phục
-    if any(kw in focus_cf for kw in ("phối cùng", "áo phối", "kết hợp", "mix đồ", "phối đồ", "mặc cùng")):
+    # 1. Đề xuất phối đồ / kết hợp trang phục (chỉ khi là câu đề nghị Có/Không, không phải câu hỏi "mẫu nào")
+    if (
+        any(kw in focus_cf for kw in ("phối cùng", "áo phối", "kết hợp", "mix đồ", "phối đồ", "mặc cùng"))
+        and not _PICK_RECOMMENDED_ITEM_RE.search(focus)
+        and any(kw in focus_cf for kw in ("có muốn", "muốn mình", "gợi ý thêm", "không ạ", "chưa ạ"))
+    ):
         return ["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"]
 
     # 2. Phân tích đúng tiêu chí mà câu hỏi cuối cùng đang hỏi (tránh lan man sang tiêu chí khác)
     dimension_matches: list[tuple[str, list[str]]] = []
 
-    cat_opts = _match_ordered_options(focus, _CATEGORY_PATTERNS)
-    asks_category = any(
-        kw in focus_cf
-        for kw in ("loại trang phục", "món đồ nào", "kiểu đồ nào", "thích mặc gì", "tìm món gì", "đồ gì")
-    )
-    if len(cat_opts) >= 2:
+    asks_category, cat_opts = _is_asking_to_choose_category(focus, focus_cf, bool(retrieved_items))
+    if asks_category:
         dimension_matches.append(("category", cat_opts[:4]))
-    elif asks_category:
-        dimension_matches.append(("category", _QUICK_REPLY_OPTIONS["category"]))
 
     occ_opts = _match_ordered_options(focus, _OCCASION_PATTERNS)
     asks_occasion = any(kw in focus_cf for kw in ("dịp nào", "mục đích", "mặc đi đâu", "hoàn cảnh"))
@@ -414,6 +538,8 @@ def _build_contextual_quick_replies(
 
     if dimension_matches:
         if len(dimension_matches) == 1:
+            return dimension_matches[0][1][:4]
+        if dimension_matches[0][0] == "category" and not retrieved_items:
             return dimension_matches[0][1][:4]
         combined: list[str] = []
         for _, opts in dimension_matches[:2]:
@@ -473,6 +599,16 @@ def _format_fallback_reply(context: PipelineContext) -> str:
     if context.conversation_intent == "clarify":
         cat_phrase = f" các mẫu {context.active_category_label.lower()}" if context.active_category_label else " sản phẩm"
         topic = context.clarify_topic
+        if topic == "occasion":
+            if context.active_category_label:
+                return (
+                    f"Dạ vâng ạ! Với {context.active_category_label.lower()}, bạn dự định mặc trong hoàn cảnh nào "
+                    "(như đi làm, đi chơi, dự tiệc hay mặc hằng ngày) để Selene chọn mẫu phù hợp nhất cho bạn nhé?"
+                )
+            return (
+                "Bạn dự định mặc trang phục này trong hoàn cảnh nào "
+                "(như đi làm, đi chơi, dự tiệc hay mặc hằng ngày) để Selene tư vấn mẫu phù hợp nhất cho bạn nhé?"
+            )
         if topic == "budget":
             return f"Bạn muốn lọc{cat_phrase} trong tầm giá khoảng bao nhiêu để Selene chọn chuẩn nhất ạ?"
         if topic == "measurement":
@@ -593,10 +729,17 @@ def _format_fallback_reply(context: PipelineContext) -> str:
             f"hay chuyển sang dòng sản phẩm khác như {alt_text} không ạ?"
         )
 
-    if context.user_preferences.confidence_level in ("empty", "low") and context.is_vague_query:
+    if context.is_vague_query and not context.active_category:
+        usage_labels = _extract_usage_labels(context.original_message)
+        if usage_labels:
+            usage_text = ", ".join(usage_labels)
+            return (
+                f"Selene rất sẵn lòng tư vấn trang phục {usage_text} thật đẹp cho bạn! "
+                "Bạn đang muốn mua loại quần áo nào (như váy/đầm, áo, quần hay set đồ) để mình dễ gợi ý mẫu phù hợp nhất nhé?"
+            )
         return (
             "Selene rất sẵn lòng tư vấn trang phục phù hợp nhất cho bạn! "
-            "Bạn cho mình biết thêm bạn mặc dịp nào (đi làm, đi chơi, dự tiệc) và thích phong cách năng động hay thanh lịch, tông màu sáng hay tối nhé?"
+            "Trước tiên, bạn đang muốn mua loại quần áo nào (như váy/đầm, áo, quần hay set đồ) để mình dễ gợi ý nhé?"
         )
 
     if not context.retrieved_items:
@@ -611,8 +754,147 @@ def _format_fallback_reply(context: PipelineContext) -> str:
         price = item.discount_price or item.original_price
         price_str = f" - {int(price):,}đ".replace(",", ".") if price else ""
         category_str = f" ({item.category_name})" if item.category_name else ""
-        lines.append(f"- {name}{category_str}{price_str}")
+        stock_str = ""
+        if item.payload.get("stock_verified"):
+            if item.payload.get("in_stock") is False:
+                stock_str = " [Tạm hết hàng]"
+            elif item.payload.get("total_stock"):
+                stock_str = f" [Còn {int(item.payload['total_stock'])} sản phẩm]"
+        lines.append(f"- {name}{category_str}{price_str}{stock_str}")
+    if (
+        context.conversation_intent in ("new_search", "alternative")
+        and not context.images
+        and not _extract_user_usage_context(context.original_message, context.history)
+    ):
+        lines.append(
+            "\nBạn dự định mặc trang phục này trong dịp nào (đi làm, đi chơi, dự tiệc hay mặc hằng ngày) "
+            "để Selene tư vấn thêm mẫu phù hợp nhất nhé?"
+        )
     return "\n".join(lines)
+
+
+def _advise_size_from_measurements(measurements: dict) -> str:
+    """Return a concise Vietnamese size recommendation based on Selene's standard size chart."""
+    height_cm = measurements.get("height_cm")
+    weight_kg = measurements.get("weight_kg")
+    if weight_kg is None:
+        return ""
+    if weight_kg < 40:
+        size_label = "**Size 2** (phom nhỏ, bảng size tham khảo 40–49 kg)"
+    elif weight_kg <= 49:
+        size_label = "**Size 2** (40–49 kg)"
+    elif weight_kg <= 59:
+        size_label = "**Size 4** (50–59 kg)"
+    elif weight_kg <= 69:
+        size_label = "**Size 6** (60–69 kg)"
+    elif weight_kg <= 79:
+        size_label = "**Size 8** (70–79 kg)"
+    elif weight_kg <= 90:
+        size_label = "**Size 10** (80–90 kg)"
+    else:
+        size_label = "**Size 10** (mức lớn nhất trong bảng size chuẩn 80–90 kg — nhân viên sẽ hỗ trợ đối chiếu thêm số đo)"
+
+    weight_str = f"{int(weight_kg) if float(weight_kg).is_integer() else weight_kg}kg"
+    if height_cm:
+        h_str = f"1m{height_cm - 100:02d}" if 100 <= height_cm < 200 else f"{height_cm}cm"
+        return (
+            f"Với chiều cao **{h_str}** và cân nặng **{weight_str}**, theo bảng size Selene bạn sẽ mặc đẹp nhất {size_label} "
+            "(nếu sản phẩm có thiết kế Free size hoặc bạn thích mặc thoải mái hơn, nhân viên sẽ kiểm tra kỹ lại cho bạn khi lên đơn)."
+        )
+    return (
+        f"Với cân nặng **{weight_str}**, theo bảng size Selene bạn sẽ phù hợp {size_label} "
+        "(nếu tiện bạn có thể nhắn thêm chiều cao để mình kiểm tra kỹ hơn nhé)."
+    )
+
+
+def _format_order_confirm_reply(context: PipelineContext) -> tuple[str, list[str]]:
+    """Build the pre-handoff order review & size consultation reply + confirmation quick replies."""
+    product_names = [
+        name.strip()
+        for name in (context.active_product_names or [])
+        if str(name).strip() and not _is_non_product_label(str(name))
+    ]
+    count = len(product_names)
+    if count == 0:
+        return (
+            "Hiện danh sách sản phẩm dự kiến đặt đang trống rồi ạ. "
+            "Bạn muốn xem thêm mẫu nào khác để Selene tư vấn lại cho bạn nhé?",
+            ["Váy / Đầm", "Áo", "Quần", "Set đồ"],
+        )
+
+    oos_names: list[str] = []
+    oos_norm_keys: set[str] = set()
+    for item in context.retrieved_items or []:
+        if item.payload.get("stock_verified") and item.payload.get("in_stock") is False:
+            norm = _normalize_match_text(item.product_name or "")
+            if norm:
+                oos_norm_keys.add(norm)
+
+    def _is_oos_name(name: str) -> bool:
+        norm = _normalize_match_text(name)
+        return bool(norm and any(norm in k or k in norm for k in oos_norm_keys))
+
+    listed_lines = []
+    for idx, name in enumerate(product_names, start=1):
+        if _is_oos_name(name):
+            oos_names.append(name)
+            listed_lines.append(f"{idx}. **{name}** *(hiện tạm hết hàng)*")
+        else:
+            listed_lines.append(f"{idx}. **{name}**")
+    listed = "\n".join(listed_lines)
+    measurements = _extract_user_measurements(context.original_message, context.history)
+    size_advice = _advise_size_from_measurements(measurements)
+
+    if context.clarify_topic == "order_remove":
+        body = (
+            f"Dạ bạn muốn bỏ sản phẩm số mấy (hoặc tên mẫu nào) trong **{count} sản phẩm** dưới đây ạ?\n"
+            f"{listed}\n\n"
+            "Bạn nhắn tên hoặc số thứ tự mẫu muốn bỏ để Selene cập nhật lại danh sách ngay nhé!"
+        )
+        return body, [f"Vâng, tôi muốn đặt {count} sản phẩm trên", "Thêm sản phẩm khác"]
+
+    if context.clarify_topic == "order_add":
+        body = (
+            "Dạ bạn muốn thêm sản phẩm như thế nào ạ "
+            "(ví dụ: loại trang phục như váy/đầm, áo, quần, set đồ; màu sắc, kiểu dáng, dịp mặc hoặc tên/mã mẫu)?\n\n"
+            "Bạn nhắn nhu cầu giúp Selene để mình tìm đúng mẫu bạn cần nhé!"
+        )
+        return body, ["Váy / Đầm", "Áo", "Quần", "Set đồ"]
+
+    oos_warning = ""
+    if oos_names:
+        oos_joined = ", ".join(f"**{n}**" for n in oos_names)
+        oos_warning = (
+            f"Lưu ý: Qua kiểm tra tồn kho hiện tại, {oos_joined} đang **tạm hết hàng**. "
+            "Bạn có thể bỏ mẫu hết hàng hoặc chọn mẫu khác thay thế trước khi lên đơn nhé!\n\n"
+        )
+
+    size_section = (
+        f"{size_advice}\n\n"
+        if size_advice
+        else (
+            "Trước khi chốt đơn, bạn cho Selene xin **chiều cao và cân nặng** "
+            "(hoặc số đo nếu tiện) để mình tư vấn size chuẩn nhất cho từng món nhé!\n\n"
+        )
+    )
+    confirm_prompt = (
+        f"Nếu bạn đã ưng **{count} sản phẩm** trên và muốn đặt ngay, "
+        "bạn chỉ cần bấm xác nhận bên dưới để Selene chuyển sang nhân viên lên đơn cho bạn nhé! "
+        "(Hoặc nếu muốn **bỏ bớt / thêm sản phẩm khác**, cứ nhắn để mình cập nhật lại ngay ạ ✨)"
+    )
+    reply = (
+        f"Dạ vâng ạ! Selene đã rà soát lại lịch sử trò chuyện và tổng hợp **{count} sản phẩm** "
+        f"của shop bạn đang quan tâm để chuẩn bị lên đơn:\n"
+        f"{listed}\n\n"
+        f"{oos_warning}"
+        f"{size_section}"
+        f"{confirm_prompt}"
+    )
+    chips = [f"Vâng, tôi muốn đặt {count} sản phẩm trên"]
+    if count >= 2:
+        chips.append("Bỏ bớt sản phẩm")
+    chips.append("Thêm sản phẩm khác")
+    return reply, chips
 
 
 def _format_order_handoff_reply(context: PipelineContext) -> str:
@@ -621,10 +903,25 @@ def _format_order_handoff_reply(context: PipelineContext) -> str:
         for name in (context.active_product_names or [])
         if str(name).strip() and not _is_non_product_label(str(name))
     ]
-    if product_names:
-        products_label = ", ".join(f"**{name}**" for name in product_names)
+    measurements = _extract_user_measurements(context.original_message, context.history)
+    size_advice = _advise_size_from_measurements(measurements)
+    size_note = f"\n{size_advice}\n" if size_advice else ""
+
+    if len(product_names) == 1:
         return (
-            f"Dạ vâng ạ! Selene đã ghi nhận yêu cầu chốt đơn cho {products_label}. "
+            "Dạ vâng ạ! Selene đã xác nhận đơn hàng gồm sản phẩm sau:\n"
+            f"- **{product_names[0]}**\n"
+            f"{size_note}\n"
+            "Mình xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** để lên đơn ngay cho bạn nhé! ✨\n\n"
+            "Trong lúc chờ nhân viên tiếp nhận, bạn có thể nhắn thêm **size/màu sắc** (nếu chưa chọn), "
+            "**số điện thoại** và **địa chỉ nhận hàng** để được xử lý nhanh nhất ạ."
+        )
+    if len(product_names) > 1:
+        listed = "\n".join(f"{idx}. **{name}**" for idx, name in enumerate(product_names, start=1))
+        return (
+            f"Dạ vâng ạ! Selene đã xác nhận đơn hàng gồm **{len(product_names)} sản phẩm**:\n"
+            f"{listed}\n"
+            f"{size_note}\n"
             "Mình xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** để lên đơn ngay cho bạn nhé! ✨\n\n"
             "Trong lúc chờ nhân viên tiếp nhận, bạn có thể nhắn thêm **size/màu sắc** (nếu chưa chọn), "
             "**số điện thoại** và **địa chỉ nhận hàng** để được xử lý nhanh nhất ạ."
@@ -647,6 +944,14 @@ class ResponseWorker(BaseWorker):
         if context.conversation_intent == 'styling':
             from app.services.styling_response import respond_styling
             return await respond_styling(context, self.llm_client)
+        if context.conversation_intent == "order_confirm":
+            reply_text, confirm_chips = _format_order_confirm_reply(context)
+            context.reply = reply_text
+            if context.clarify_topic == "order_add" or not context.active_product_names:
+                context.retrieved_items = []
+            context.quick_replies = confirm_chips
+            context.source = "order-confirm"
+            return context
         if context.handoff_to_staff:
             context.reply = _format_order_handoff_reply(context)
             context.retrieved_items = []
@@ -707,7 +1012,11 @@ class ResponseWorker(BaseWorker):
                 "length": item.payload.get("length"),
                 "fit": item.payload.get("fit"),
                 "styles": item.payload.get("styles"),
+                "stock_verified": bool(item.payload.get("stock_verified", False)),
                 "in_stock": item.payload.get("in_stock"),
+                "total_stock": item.payload.get("total_stock"),
+                "available_variants": item.payload.get("available_variants"),
+                "out_of_stock_sizes": item.payload.get("out_of_stock_sizes"),
                 "is_active_in_conversation": _is_active_item(item),
                 "description": (
                     item.description
@@ -718,12 +1027,14 @@ class ResponseWorker(BaseWorker):
             }
             for item in context.retrieved_items
         ]
+        user_usage_context = _extract_user_usage_context(context.original_message, context.history)
         user_payload_dict = {
             "question": context.original_message,
             "conversation_intent": context.conversation_intent,
             "clarify_topic": context.clarify_topic or None,
             "price_filter": context.price_filter,
             "active_category": context.active_category_label or None,
+            "usage_context": user_usage_context or None,
             "category_exhausted": context.category_exhausted,
             "excluded_products": context.excluded_product_names,
             "personalization_mode": personalization_mode,
@@ -752,6 +1063,13 @@ class ResponseWorker(BaseWorker):
         ]
         messages.append({"role": "user", "content": user_payload})
 
+        is_pairing_existing = (
+            _is_pairing_with_existing_garment(context)
+            and context.conversation_intent in ("new_search", "alternative")
+            and bool(context.retrieved_items)
+            and not context.is_accessory_request
+            and not context.category_exhausted
+        )
         system_prompt = CHAT_SYSTEM_PROMPT
         if context.conversation_intent == "compare":
             system_prompt = (
@@ -777,6 +1095,7 @@ class ResponseWorker(BaseWorker):
                 f"Khách hàng đang ở bước hỏi thông tin hoặc yêu cầu lọc chưa có giá trị cụ thể (`clarify_topic`: `{context.clarify_topic}`){cat_note}.\n"
                 "- **TUYỆT ĐỐI KHÔNG** gợi ý, liệt kê hay nhắc tên bất kỳ sản phẩm nào của cửa hàng.\n"
                 "- Hãy trả lời ngắn gọn, tự nhiên, đúng trọng tâm theo `clarify_topic`:\n"
+                "  * `occasion`: ghi nhận tự nhiên loại trang phục khách vừa chọn (nếu có `active_category`), rồi CHỈ hỏi ĐÚNG 1 CÂU ngắn gọn về **hoàn cảnh / dịp sử dụng trang phục** (đi làm, đi chơi, dự tiệc, mặc hằng ngày...) để tư vấn sát nhất; TUYỆT ĐỐI KHÔNG gợi ý sản phẩm nào ở lượt này; kèm `<<QUICK_REPLIES>>[\"Đi làm / Công sở\", \"Đi chơi / Cafe\", \"Dự tiệc\", \"Mặc hằng ngày\"]<</QUICK_REPLIES>>`.\n"
                 "  * `budget`: hỏi khách muốn lọc trong tầm giá nào (kèm `<<QUICK_REPLIES>>[\"Dưới 500k\", \"500k - 1 triệu\", \"Trên 1 triệu\"]<</QUICK_REPLIES>>`).\n"
                 "  * `measurement`: mời khách nhắn chiều cao, cân nặng (hoặc số đo) để chọn size chuẩn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
                 "  * `color` / `material` / `style` / `fit_length`: hỏi lại tiêu chí tương ứng và đưa đúng 2–4 lựa chọn thuộc tiêu chí đó trong `<<QUICK_REPLIES>>`.\n"
@@ -822,13 +1141,79 @@ class ResponseWorker(BaseWorker):
                 "nếu `accessory_context.has_active_product` là `true` hãy gợi ý bước tiếp theo như `[\"Tư vấn chọn size mẫu này\", \"Lên đơn mẫu này\", \"Xem mẫu khác nhé\"]`; "
                 "nếu `accessory_context.has_active_product` là `false` (trang phục khách tự mô tả), KHÔNG gợi ý chọn size/lên đơn mẫu này (nếu vừa hỏi thêm bối cảnh mặc thì gợi ý các dịp mặc như `[\"Đi làm / Công sở\", \"Đi chơi / Cafe\", \"Dự tiệc\", \"Du lịch / Đi biển\"]`, ngược lại trả về `[]`)."
             )
-        elif context.images:
+        elif is_pairing_existing:
+            cat_lower = (context.active_category_label or "trang phục phù hợp").lower()
+            season_hint = _upcoming_season_hint()
+            if user_usage_context:
+                occasion_rule = (
+                    f"  * Gắn sát với hoàn cảnh khách đã nêu (**{user_usage_context}**) khi giải thích lý do hợp.\n"
+                )
+            else:
+                occasion_rule = (
+                    f"  * Khi khách chưa nêu dịp mặc, hãy tư vấn tự nhiên và thân thiện theo dịp/mùa sắp tới "
+                    f"(**{season_hint}**), KHÔNG nói thẳng thừng kiểu 'vì bạn chưa nêu hoàn cảnh mặc cụ thể'; "
+                    "thay vào đó khéo léo gợi ý trước rồi mời nhẹ khách nhắn thêm nếu muốn phối cho dịp khác.\n"
+                )
             system_prompt = (
                 f"{system_prompt}\n\n"
-                "Khách hàng có gửi kèm hình ảnh trang phục để hỏi shop có mẫu tương tự không. "
-                "Hãy nhận xét ngắn gọn kiểu dáng, màu sắc của trang phục trong ảnh và đối chiếu với `qdrant_results` "
-                "để gợi ý đầy đủ 5 sản phẩm giống nhất hoặc tương tự nhất đang có tại Selene (nếu `qdrant_results` có đủ 5 mẫu; "
-                "nếu ít hơn thì gợi ý hết)."
+                "CHẾ ĐỘ PHỐI ĐỒ VỚI TRANG PHỤC CÓ SẴN CỦA KHÁCH (QUAN TRỌNG):\n"
+                f"Khách hàng muốn mua **{cat_lower}** tại Selene để phối cùng trang phục có sẵn của khách.\n"
+                "Hãy trả lời đủ 2 phần ngắn gọn, tự nhiên:\n"
+                "1. **Phân tích nhẹ trang phục có sẵn của khách**: nhận xét ngắn gọn, thân thiện về kiểu dáng, màu sắc, độ dài/phom dáng dễ thấy; "
+                "nếu thiếu thông tin (chất liệu, màu sắc hay phom dáng thực tế) thì **mời nhẹ nhàng, gần gũi** khách chia sẻ thêm để Selene tư vấn sát gu hơn, "
+                "tránh diễn đạt cứng nhắc hay quá thẳng thừng.\n"
+                f"2. **Gợi ý {cat_lower} đi kèm tại shop & giải thích 2 món phối với nhau sẽ hợp như thế nào**:\n"
+                f"  * **CHỈ** gợi ý các mẫu **{cat_lower}** có trong `qdrant_results` "
+                f"(TUYỆT ĐỐI KHÔNG gợi ý sai loại trang phục khác).\n"
+                "  * Với mỗi mẫu gợi ý (`1. **TÊN SẢN PHẨM**: ...`), nêu rõ **khi phối 2 món với nhau sẽ tạo phong cách gì** "
+                "(vd: năng động trẻ trung, lịch sự/thanh lịch, nữ tính dịu dàng, sang trọng...) **và phù hợp với dịp nào**.\n"
+                f"{occasion_rule}"
+                "  * Cuối câu có thể hỏi nhẹ thêm khách thích mẫu nào hoặc muốn đổi sang dịp mặc khác.\n"
+                "  * Quy tắc `<<QUICK_REPLIES>>` PHẢI khớp với câu hỏi cuối: "
+                "nếu hỏi khách thích mẫu nào thì đưa các nút như `[\"Lọc theo tầm giá\", \"Xem mẫu khác nhé\"]` "
+                "(hoặc nút chọn dịp mặc nếu hỏi dịp mặc); TUYỆT ĐỐI KHÔNG đưa nút tên loại đồ chung chung như `[\"Áo\", \"Chân váy\"]`."
+            )
+        elif context.images:
+            if context.active_category_label:
+                cat_lower = context.active_category_label.lower()
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    f"Khách hàng có gửi kèm hình ảnh trang phục và đang hỏi tìm/tư vấn **{cat_lower}**.\n"
+                    f"- Nếu khách hỏi tìm **{cat_lower}** để phối/mặc cùng trang phục trong ảnh: nhận xét ngắn gọn trang phục trong ảnh, "
+                    f"rồi **CHỈ gợi ý các mẫu {cat_lower}** có trong `qdrant_results` phù hợp để kết hợp cùng.\n"
+                    f"- **TUYỆT ĐỐI KHÔNG** gợi ý sai loại trang phục khác (không giới thiệu chân váy/đầm/quần nếu khách đang hỏi {cat_lower}).\n"
+                    f"- Nếu khách hỏi mẫu giống ảnh: gợi ý tối đa 5 mẫu {cat_lower} giống nhất trong `qdrant_results`."
+                )
+            else:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    "Khách hàng có gửi kèm hình ảnh trang phục để hỏi shop có mẫu tương tự không. "
+                    "Hãy nhận xét ngắn gọn kiểu dáng, màu sắc của trang phục trong ảnh và đối chiếu với `qdrant_results` "
+                    "để gợi ý đầy đủ 5 sản phẩm giống nhất hoặc tương tự nhất đang có tại Selene (nếu `qdrant_results` có đủ 5 mẫu; "
+                    "nếu ít hơn thì gợi ý hết)."
+                )
+        elif (
+            context.is_vague_query
+            and not context.active_category
+            and not context.images
+        ):
+            usage_labels = _extract_usage_labels(context.original_message)
+            usage_ack = (
+                f"- Khách hàng đã nêu hoàn cảnh sử dụng (**{', '.join(usage_labels)}**), hãy ghi nhận tự nhiên hoàn cảnh đó.\n"
+                if usage_labels
+                else ""
+            )
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "CHẾ ĐỘ HỎI LÀM RÕ LOẠI QUẦN ÁO (BƯỚC 1 — HỎI LẦN LƯỢT, KHỚP VỚI NÚT GỢI Ý):\n"
+                "Câu hỏi hiện tại của khách hàng chưa rõ muốn mua **loại quần áo / trang phục nào**.\n"
+                "- **TUYỆT ĐỐI KHÔNG** gợi ý, liệt kê hay tự bịa bất kỳ sản phẩm cụ thể nào.\n"
+                f"{usage_ack}"
+                "- Hãy trả lời thân thiện, ngắn gọn và **CHỈ hỏi ĐÚNG 1 CÂU về loại quần áo khách muốn mua** "
+                "(vd: *\"Bạn đang muốn tìm loại quần áo nào như váy/đầm, áo, quần hay set đồ để Selene dễ tư vấn nhất ạ?\"*).\n"
+                "- **TUYỆT ĐỐI KHÔNG** hỏi sang dịp mặc (đi làm/đi chơi/dự tiệc), màu sắc, phong cách hay ngân sách ở lượt này "
+                "(hoàn cảnh sử dụng sẽ được hỏi ở lượt tiếp theo để tin nhắn luôn khớp 100% với nút gợi ý).\n"
+                "- Dòng cuối cùng BẮT BUỘC trả về `<<QUICK_REPLIES>>[\"Váy / Đầm\", \"Áo\", \"Quần\", \"Set đồ\"]<</QUICK_REPLIES>>`."
             )
         elif context.category_exhausted and context.active_category_label:
             cat_lower = context.active_category_label.lower()
@@ -851,6 +1236,30 @@ class ResponseWorker(BaseWorker):
                 f"LƯU Ý NGỮ CẢNH BẮT BUỘC: Khách hàng đang muốn xem các mẫu {cat_lower} khác nối tiếp lượt trước. "
                 f"Hãy mở đầu nối mạch đúng loại trang phục (vd: 'Selene gợi ý thêm cho bạn một số mẫu {cat_lower} khác:') "
                 f"và CHỈ giới thiệu các mẫu có trong `qdrant_results`, KHÔNG lặp lại các mẫu trong `excluded_products`."
+            )
+
+        if (
+            context.conversation_intent in ("new_search", "alternative")
+            and context.retrieved_items
+            and not context.is_accessory_request
+            and not context.images
+            and not is_pairing_existing
+            and not context.category_exhausted
+            and not user_usage_context
+        ):
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "LƯU Ý KHI CHƯA RÕ MỤC ĐÍCH SỬ DỤNG TRANG PHỤC (QUAN TRỌNG):\n"
+                "Khách hàng hiện CHƯA cho biết rõ **mục đích / hoàn cảnh sử dụng trang phục** "
+                "(mặc đi làm công sở, đi chơi/cafe, dự tiệc, du lịch hay mặc hằng ngày...).\n"
+                "- Vẫn **gợi ý các sản phẩm phù hợp từ `qdrant_results`** như bình thường.\n"
+                "- Ở câu hỏi cuối cùng, **BẮT BUỘC ưu tiên hỏi thêm khách về mục đích / hoàn cảnh sử dụng trang phục** "
+                "(và có thể kèm nhu cầu/phong cách chung) để tư vấn sát nhất.\n"
+                "- **TUYỆT ĐỐI KHÔNG** vội hỏi chọn chi tiết nhỏ (như chọn từng tông màu cụ thể: hồng, xanh, trắng kem..., "
+                "hay hỏi sâu từng chi tiết phom dáng/chất liệu) khi còn chưa rõ khách mặc đi đâu.\n"
+                "- Trong `<<QUICK_REPLIES>>` ở dòng cuối, ưu tiên đưa các lựa chọn về **mục đích / hoàn cảnh sử dụng** "
+                '(vd: `["Đi làm / Công sở", "Đi chơi / Cafe", "Dự tiệc", "Mặc hằng ngày"]`), '
+                "KHÔNG đưa các nút chọn chi tiết màu sắc cụ thể."
             )
 
         if prefs.signal_summary:
@@ -897,9 +1306,16 @@ class ResponseWorker(BaseWorker):
                     if context.conversation_intent in ("compare", "chitchat"):
                         context.quick_replies = []
                     elif llm_quick_replies is not None:
+                        aligned_chips = _align_quick_replies_with_reply(
+                            clean_reply,
+                            llm_quick_replies,
+                            context.conversation_intent,
+                            retrieved_items=context.retrieved_items,
+                            clarify_topic=context.clarify_topic,
+                        )
                         context.quick_replies = _ensure_single_product_accessory_quick_reply(
                             _filter_multi_product_quick_replies(
-                                llm_quick_replies,
+                                aligned_chips,
                                 len(context.retrieved_items),
                             ),
                             len(context.retrieved_items),

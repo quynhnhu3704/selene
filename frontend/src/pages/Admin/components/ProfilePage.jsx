@@ -1,5 +1,8 @@
 import ConnectionErrorState from "./ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../utils/connectionError";
 import AdminSaveButton from "./AdminSaveButton";
 // frontend/src/pages/Admin/components/ProfilePage.jsx
 import { useEffect, useState } from "react";
@@ -86,7 +89,7 @@ export default function ProfilePage({
       .catch((err) => {
         if (isCurrentRequest) setConnectionError(isConnectionError(err));
         if (isCurrentRequest)
-          setError(getAdminErrorMessage(err, "Không thể tải hồ sơ!"));
+          setError(handleAdminError(err, "Không thể tải hồ sơ!"));
       })
       .finally(() => {
         if (isCurrentRequest) setLoading(false);
@@ -123,7 +126,7 @@ export default function ProfilePage({
       toast.success(result.data.message || "Lưu thành công!");
       navigate(back);
     } catch (err) {
-      toast.error(getAdminErrorMessage(err, "Không thể lưu hồ sơ!"));
+      toast.error(handleAdminError(err, "Không thể lưu hồ sơ!"));
     } finally {
       setSaving(false);
     }
@@ -140,13 +143,20 @@ export default function ProfilePage({
         </Helmet>
       </div>
     );
-  if (error)
+  if (error !== "")
     return (
       <>
         <Helmet>
           <title>{`${title} | Selene`}</title>
         </Helmet>
-        {connectionError ? <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} /> : <div className="alert alert-danger">{error}</div>}
+        {connectionError ? (
+          <ConnectionErrorState
+            message={error}
+            onRetry={() => setRevision((value) => value + 1)}
+          />
+        ) : (
+          error && <div className="alert alert-danger">{error}</div>
+        )}
         <Link to={back}>Quay lại danh sách</Link>
       </>
     );
@@ -163,7 +173,11 @@ export default function ProfilePage({
             Quay lại
           </Link>
           {!readOnly && (
-            <AdminSaveButton type="submit" form="admin-profile-form" saving={saving}>
+            <AdminSaveButton
+              type="submit"
+              form="admin-profile-form"
+              saving={saving}
+            >
               {create ? "Thêm mới" : "Lưu thay đổi"}
             </AdminSaveButton>
           )}

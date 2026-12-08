@@ -4,7 +4,7 @@ export const CustomerModel = {
   /**
    * Lấy thông tin người dùng / khách hàng qua RabbitMQ RPC (Auth Service) theo account_id
    * Không truy vấn trực tiếp cơ sở dữ liệu của auth-service
-   * 
+   *
    * Chỉ hiển thị các trường:
    * - account_id
    * - profile_id
@@ -12,7 +12,7 @@ export const CustomerModel = {
    * - email
    * - phone_number
    * - avatar_url
-   * 
+   *
    * @param {string} accountId - ID tài khoản (customer_id của cuộc trò chuyện)
    * @param {string} fallbackName - Tên dự phòng nếu chưa tìm thấy profile
    */
@@ -43,7 +43,10 @@ export const CustomerModel = {
         };
       }
     } catch (err) {
-      console.error("[CustomerModel] Error fetching customer profile via RabbitMQ:", err.message);
+      console.error(
+        "[CustomerModel] Error fetching customer profile via RabbitMQ:",
+        err.message,
+      );
     }
 
     // Dự phòng an toàn nếu RabbitMQ không phản hồi kịp

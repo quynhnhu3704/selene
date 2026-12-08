@@ -1,3 +1,4 @@
+import { implemented } from "../../../shared/permission-policy.mjs";
 // backend\auth-service\src\models\account.model.js
 import { supabase } from "../configs/supabase.js";
 
@@ -37,6 +38,7 @@ export const AccountModel = {
 
   // Lấy danh sách quyền hạn dựa theo role_id (chỉ lấy quyền active)
   getPermissionsByRoleId: async (roleId) => {
+    if ([1, 2].includes(Number(roleId))) return [...implemented];
     const { data, error } = await supabase
       .from("role_permissions")
       .select(

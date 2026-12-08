@@ -1,5 +1,8 @@
 import ConnectionErrorState from "../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../utils/connectionError";
 import EmptyState from "../../../components/common/EmptyState";
 import fallbackAvatar from "../../../assets/images/default-avatar.png";
 // frontend/src/pages/Admin/Orders/index.jsx
@@ -60,8 +63,7 @@ export default function AdminOrders() {
   const composing = useRef(false);
   const user = getUser();
   const canEdit =
-    ["admin", "staff"].includes(user?.role) &&
-    user?.permissions?.includes("order:update");
+    ["admin", "staff"].includes(user?.role);
   const [pagination, setPagination] = useState({
     page: 1,
     limit: ORDERS_PER_PAGE,
@@ -110,7 +112,7 @@ export default function AdminOrders() {
         if (isCurrentRequest) {
           setConnectionError(isConnectionError(err));
           setError(
-            getAdminErrorMessage(err, "Không thể tải danh sách đơn hàng!"),
+            handleAdminError(err, "Không thể tải danh sách đơn hàng!"),
           );
         }
       } finally {
@@ -145,6 +147,10 @@ export default function AdminOrders() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success("Xuất dữ liệu đơn hàng thành công!");
     } catch (err) {
+      if (err.response?.status === 403) {
+        handleAdminError(err);
+        return;
+      }
       let message = "Không thể xuất dữ liệu đơn hàng!";
       try {
         message = JSON.parse(await err.response.data.text()).message || message;
@@ -178,7 +184,7 @@ export default function AdminOrders() {
             <i className="bi bi-download me-2" />
             {exporting ? "Đang xuất..." : "Xuất dữ liệu"}
           </button>
-          {user?.permissions?.includes("order:create") && (
+          {["admin", "staff"].includes(user?.role) && (
             <Link
               className="form-btn btn btn-dark fw-semibold px-4"
               to="/admin/don-hang/them-moi"
@@ -272,7 +278,10 @@ export default function AdminOrders() {
                   {loading ? (
                     <Loading text="Đang tải đơn hàng..." />
                   ) : error && connectionError ? (
-                    <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
+                    <ConnectionErrorState
+                      message={error}
+                      onRetry={() => setRevision((value) => value + 1)}
+                    />
                   ) : error ? (
                     <>
                       <p className="text-danger">{error}</p>
@@ -293,7 +302,8 @@ export default function AdminOrders() {
             ) : (
               orders.map((order, index) => {
                 const state = getOrderStatus(order.status);
-                const stt = (pagination.page - 1) * pagination.limit + index + 1;
+                const stt =
+                  (pagination.page - 1) * pagination.limit + index + 1;
                 const detail = `/admin/don-hang/${encodeURIComponent(order.order_id)}`;
                 return (
                   <tr key={order.order_id}>

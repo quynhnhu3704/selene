@@ -42,7 +42,11 @@ export default function ProfileForm({
     ["identity_card", "CCCD", "text"],
   ];
   return (
-    <form id="admin-profile-form" className={readOnly ? "adm-detail-info" : undefined} onSubmit={handleSubmit}>
+    <form
+      id="admin-profile-form"
+      className={readOnly ? "adm-detail-info" : undefined}
+      onSubmit={handleSubmit}
+    >
       <fieldset disabled={saving}>
         <div className="row g-4">
           <div className="col-lg-8">
@@ -50,10 +54,15 @@ export default function ProfileForm({
               <h2 className="edit-section-title">Thông tin cá nhân</h2>
               <div className="row g-4">
                 {fields.map(([key, label, type, required]) => (
-                  <div className={key === "address" ? "col-12" : "col-md-6"} key={key}>
+                  <div
+                    className={key === "address" ? "col-12" : "col-md-6"}
+                    key={key}
+                  >
                     <label htmlFor={key} className="form-label">
                       {label}
-                      {required && !readOnly && <span className="text-danger"> *</span>}
+                      {required && !readOnly && (
+                        <span className="text-danger"> *</span>
+                      )}
                     </label>
                     {readOnly ? (
                       <div>
@@ -67,7 +76,13 @@ export default function ProfileForm({
                             : profile[key] || "—"}
                       </div>
                     ) : key === "address" ? (
-                      <Address optional initialAddress={profile.address || ""} onChange={(address) => setProfile((previous) => ({ ...previous, address }))} />
+                      <Address
+                        optional
+                        initialAddress={profile.address || ""}
+                        onChange={(address) =>
+                          setProfile((previous) => ({ ...previous, address }))
+                        }
+                      />
                     ) : type === "date" ? (
                       <DateInput
                         id={key}
@@ -84,7 +99,11 @@ export default function ProfileForm({
                         id={key}
                         className="form-control"
                         type={type}
-                        placeholder={key === "identity_card" ? "Nhập số CCCD" : `Nhập ${label.toLowerCase()}`}
+                        placeholder={
+                          key === "identity_card"
+                            ? "Nhập số CCCD"
+                            : `Nhập ${label.toLowerCase()}`
+                        }
                         required={required}
                         value={profile[key] || ""}
                         pattern={
@@ -140,16 +159,18 @@ export default function ProfileForm({
           <div className="col-lg-4">
             <section className="edit-section">
               <h2 className="edit-section-title">Ảnh đại diện</h2>
-                <img
-                  src={avatarUrl || fallbackAvatar}
-                  alt="Ảnh đại diện"
-                  className="edit-main-img mb-3"
-                  onError={(event) => {
-                    if (event.currentTarget.getAttribute("src") !== fallbackAvatar) {
-                      event.currentTarget.src = fallbackAvatar;
-                    }
-                  }}
-                />
+              <img
+                src={avatarUrl || fallbackAvatar}
+                alt="Ảnh đại diện"
+                className="edit-main-img mb-3"
+                onError={(event) => {
+                  if (
+                    event.currentTarget.getAttribute("src") !== fallbackAvatar
+                  ) {
+                    event.currentTarget.src = fallbackAvatar;
+                  }
+                }}
+              />
               {!readOnly && (
                 <>
                   <AdminImageUpload
@@ -171,7 +192,10 @@ export default function ProfileForm({
                       } else setAvatar(file);
                     }}
                   />
-                  <div className="adm-sub mt-3 mb-0 py-0" style={{ color: "#871b1b" }}>
+                  <div
+                    className="adm-sub mt-3 mb-0 py-0"
+                    style={{ color: "#871b1b" }}
+                  >
                     (*) Tối đa 5 MB. Tải lên ảnh mới để thay thế ảnh hiện tại.
                   </div>
                 </>

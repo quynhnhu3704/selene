@@ -90,4 +90,3 @@ export const updatePromotionItemStatus = async (promotionItemId, status) => {
   );
   return res.data;
 };
-

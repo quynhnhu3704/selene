@@ -57,12 +57,23 @@ import EditProduct from "../../pages/Admin/Products/pages/Edit";
 function LegacyPromotionRedirect() {
   const { pathname, search, hash } = useLocation();
   const target = pathname
-    .replace(/^\/admin\/khuyen-mai\/san-pham(?=\/|$)/, "/admin/uu-dai/khuyen-mai")
-    .replace(/^\/admin\/khuyen-mai\/ma-giam-gia(?=\/|$)/, "/admin/uu-dai/ma-giam-gia")
+    .replace(
+      /^\/admin\/khuyen-mai\/san-pham(?=\/|$)/,
+      "/admin/uu-dai/khuyen-mai",
+    )
+    .replace(
+      /^\/admin\/khuyen-mai\/ma-giam-gia(?=\/|$)/,
+      "/admin/uu-dai/ma-giam-gia",
+    )
     .replace(/^\/admin\/khuyen-mai\/don-hang\/?$/, "/admin/uu-dai/ma-giam-gia")
     .replace(/^\/admin\/khuyen-mai\/?$/, "/admin/uu-dai/khuyen-mai");
 
-  return <Navigate to={`${target === pathname ? "/admin/uu-dai/khuyen-mai" : target}${search}${hash}`} replace />;
+  return (
+    <Navigate
+      to={`${target === pathname ? "/admin/uu-dai/khuyen-mai" : target}${search}${hash}`}
+      replace
+    />
+  );
 }
 
 export default function AppRouter() {
@@ -140,7 +151,10 @@ export default function AppRouter() {
         <Route path="danh-muc" element={<AdminCategories />} />
         <Route path="phan-quyen" element={<AdminPermissions />} />
         <Route path="danh-muc/them-moi" element={<CreateCategory />} />
-        <Route path="danh-muc/:categoryId" element={<CategoryPage readOnly />} />
+        <Route
+          path="danh-muc/:categoryId"
+          element={<CategoryPage readOnly />}
+        />
         <Route path="danh-muc/:categoryId/sua" element={<EditCategory />} />
 
         {/* ===== KHUYẾN MÃI & ƯU ĐÃI ===== */}
@@ -158,18 +172,12 @@ export default function AppRouter() {
           element={<EditPromotion />}
         />
         <Route path="uu-dai/ma-giam-gia" element={<OrderDiscounts />} />
-        <Route
-          path="uu-dai/ma-giam-gia/them-moi"
-          element={<CreateVoucher />}
-        />
+        <Route path="uu-dai/ma-giam-gia/them-moi" element={<CreateVoucher />} />
         <Route
           path="uu-dai/ma-giam-gia/:voucherId/sua"
           element={<EditVoucher />}
         />
-        <Route
-          path="khuyen-mai/*"
-          element={<LegacyPromotionRedirect />}
-        />
+        <Route path="khuyen-mai/*" element={<LegacyPromotionRedirect />} />
       </Route>
 
       {/* 404 */}

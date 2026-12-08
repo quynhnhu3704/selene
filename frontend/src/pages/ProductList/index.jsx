@@ -434,7 +434,6 @@ export default function ProductList() {
         }
       } catch (error) {
         console.error(error);
-
       } finally {
         if (isMounted) {
           setFilterLoading(false);
@@ -756,7 +755,6 @@ export default function ProductList() {
               </>
             )}
           </div>
-
         </aside>
 
         {/* ══════════ MAIN ══════════ */}

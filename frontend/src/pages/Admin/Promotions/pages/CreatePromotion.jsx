@@ -4,4 +4,3 @@ import PromotionPage from "../components/PromotionPage";
 export default function CreatePromotion() {
   return <PromotionPage create />;
 }
-

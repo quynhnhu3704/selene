@@ -4,4 +4,3 @@ import VoucherPage from "../components/VoucherPage";
 export default function CreateVoucher() {
   return <VoucherPage create />;
 }
-

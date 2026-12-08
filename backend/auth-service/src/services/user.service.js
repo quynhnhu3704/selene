@@ -11,8 +11,16 @@ const generateId = () => {
 
 // xử lý ảnh
 const uploadAvatar = async (prefix, identifier, avatarFile) => {
-  const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-  if (!avatarFile?.buffer || !extensions[avatarFile.mimetype] || avatarFile.buffer.length > 5 * 1024 * 1024) {
+  const extensions = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+  };
+  if (
+    !avatarFile?.buffer ||
+    !extensions[avatarFile.mimetype] ||
+    avatarFile.buffer.length > 5 * 1024 * 1024
+  ) {
     const error = new Error("Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.");
     error.status = 400;
     throw error;
@@ -631,7 +639,15 @@ export const toggleAccountStatus = async (accountId) => {
 
 // Lọc và sắp xếp người dùng trước khi phân trang
 export const getAdminUsers = async (
-  { role, q = "", status = "", sort = "newest", page = 1, limit = 12, include_order_counts = true },
+  {
+    role,
+    q = "",
+    status = "",
+    sort = "newest",
+    page = 1,
+    limit = 12,
+    include_order_counts = true,
+  },
   exportAll = false,
   authorization,
 ) => {
@@ -673,7 +689,8 @@ export const getAdminUsers = async (
   const [profiles, counts] = await Promise.all([
     UserProfileModel.getAdminProfiles(ROLE_IDS[role]),
     role === "customer" &&
-    (![false, "false"].includes(include_order_counts) || sort.startsWith("orders_"))
+    (![false, "false"].includes(include_order_counts) ||
+      sort.startsWith("orders_"))
       ? getOrderCounts(authorization)
       : {},
   ]);

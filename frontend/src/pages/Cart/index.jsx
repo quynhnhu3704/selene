@@ -216,16 +216,19 @@ export default function Cart() {
           items={[{ label: "Trang chủ", path: "/" }, { label: "Giỏ hàng" }]}
         />
         <div className="cart-empty">
-          <EmptyState className="text-center" text="Không có sản phẩm nào để hiển thị" />
+          <EmptyState
+            className="text-center"
+            text="Không có sản phẩm nào để hiển thị"
+          />
           <div className="mt-4">
-          <Link
-            to="/san-pham"
-            className="d-inline-flex align-items-center gap-2 form-link-sm"
-            style={{ fontSize: 15 }}
-          >
-            <i className="bi bi-arrow-left" />
-            Khám phá sản phẩm
-          </Link>
+            <Link
+              to="/san-pham"
+              className="d-inline-flex align-items-center gap-2 form-link-sm"
+              style={{ fontSize: 15 }}
+            >
+              <i className="bi bi-arrow-left" />
+              Khám phá sản phẩm
+            </Link>
           </div>
         </div>
       </>
@@ -238,7 +241,6 @@ export default function Cart() {
         <title>Giỏ hàng | Selene</title>
       </Helmet>
 
-
       <Breadcrumb
         items={[{ label: "Trang chủ", path: "/" }, { label: "Giỏ hàng" }]}
       />
@@ -247,7 +249,10 @@ export default function Cart() {
         <div className="cart-page-heading">
           <h1 className="adm-page-title">Giỏ hàng</h1>
           {loading ? (
-            <span className="cart-placeholder cart-skeleton-count" aria-hidden="true" />
+            <span
+              className="cart-placeholder cart-skeleton-count"
+              aria-hidden="true"
+            />
           ) : (
             <span className="cart-sub">({cart.total_quantity} sản phẩm)</span>
           )}
@@ -265,23 +270,29 @@ export default function Cart() {
                 </div>
               ) : (
                 <>
-              <label className="cart-check-all">
-                <input
-                  type="checkbox"
-                  className="form-check-input"
-                  checked={allSelected}
-                  onChange={toggleAll}
-                  disabled={loading || availableCartItems.length === 0}
-                />
-                Chọn tất cả {availableCartItems.length > 0 && `(${availableCartItems.length})`}
-              </label>
+                  <label className="cart-check-all">
+                    <input
+                      type="checkbox"
+                      className="form-check-input"
+                      checked={allSelected}
+                      onChange={toggleAll}
+                      disabled={loading || availableCartItems.length === 0}
+                    />
+                    Chọn tất cả{" "}
+                    {availableCartItems.length > 0 &&
+                      `(${availableCartItems.length})`}
+                  </label>
 
-              {!loading && cartItems.length > 0 && (
-                <button className="cart-del-sel" onClick={handleDeleteAll} title="Xoá toàn bộ giỏ hàng">
-                  <span>Xóa tất cả ({cartItems.length})</span>
-                  <i className="bi bi-trash" aria-hidden="true" />
-                </button>
-              )}
+                  {!loading && cartItems.length > 0 && (
+                    <button
+                      className="cart-del-sel"
+                      onClick={handleDeleteAll}
+                      title="Xoá toàn bộ giỏ hàng"
+                    >
+                      <span>Xóa tất cả ({cartItems.length})</span>
+                      <i className="bi bi-trash" aria-hidden="true" />
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -305,18 +316,29 @@ export default function Cart() {
                         <input
                           type="checkbox"
                           className="form-check-input cart-item-check"
-                          checked={!itemOutOfStock && selected.includes(item.cart_item_id)}
+                          checked={
+                            !itemOutOfStock &&
+                            selected.includes(item.cart_item_id)
+                          }
                           onChange={() => toggleOne(item.cart_item_id)}
                           disabled={itemOutOfStock}
-                          title={itemOutOfStock ? "Sản phẩm đã hết hàng" : undefined}
+                          title={
+                            itemOutOfStock ? "Sản phẩm đã hết hàng" : undefined
+                          }
                         />
 
                         {/* image */}
                         <div className="cart-item-img-wrap">
                           {itemOutOfStock && (
-                            <span className="cart-item-badge-out">Hết hàng</span>
+                            <span className="cart-item-badge-out">
+                              Hết hàng
+                            </span>
                           )}
-                          <ProductLink productId={item.product.product_id} target="_blank" rel="noopener noreferrer">
+                          <ProductLink
+                            productId={item.product.product_id}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
                             <img
                               src={item.product.image_url || "/placeholder.jpg"}
                               alt={item.product.product_name}
@@ -357,10 +379,12 @@ export default function Cart() {
                           </div>
                           {!itemOutOfStock &&
                             item.product?.stock_quantity !== undefined &&
-                            item.quantity > Number(item.product.stock_quantity) && (
+                            item.quantity >
+                              Number(item.product.stock_quantity) && (
                               <div className="cart-item-out-warning text-danger mt-1">
                                 <i className="bi bi-exclamation-triangle me-1" />
-                                Số lượng vượt quá tồn kho (kho còn {item.product.stock_quantity} sp)
+                                Số lượng vượt quá tồn kho (kho còn{" "}
+                                {item.product.stock_quantity} sp)
                               </div>
                             )}
                         </div>
@@ -385,7 +409,9 @@ export default function Cart() {
                         </div>
 
                         {/* qty stepper */}
-                        <div className={`cart-qty${itemOutOfStock ? " disabled" : ""}`}>
+                        <div
+                          className={`cart-qty${itemOutOfStock ? " disabled" : ""}`}
+                        >
                           <button
                             className="cart-qty-btn"
                             onClick={() => handleDecrease(item)}
@@ -405,11 +431,13 @@ export default function Cart() {
                             disabled={
                               itemOutOfStock ||
                               (item.product?.stock_quantity !== undefined &&
-                                item.quantity >= Number(item.product.stock_quantity))
+                                item.quantity >=
+                                  Number(item.product.stock_quantity))
                             }
                             title={
                               item.product?.stock_quantity !== undefined &&
-                              item.quantity >= Number(item.product.stock_quantity)
+                              item.quantity >=
+                                Number(item.product.stock_quantity)
                                 ? "Đã đạt số lượng tồn kho tối đa"
                                 : "Tăng số lượng"
                             }
@@ -454,16 +482,19 @@ export default function Cart() {
             {/* back link */}
             <div className="mt-4">
               {loading ? (
-                <div className="cart-placeholder cart-skeleton-back" aria-hidden="true" />
+                <div
+                  className="cart-placeholder cart-skeleton-back"
+                  aria-hidden="true"
+                />
               ) : (
-              <Link
-                to="/san-pham"
-                className="d-inline-flex align-items-center gap-2 form-link-sm"
-                style={{ fontSize: 15 }}
-              >
-                <i className="bi bi-arrow-left" />
-                Tiếp tục mua sắm
-              </Link>
+                <Link
+                  to="/san-pham"
+                  className="d-inline-flex align-items-center gap-2 form-link-sm"
+                  style={{ fontSize: 15 }}
+                >
+                  <i className="bi bi-arrow-left" />
+                  Tiếp tục mua sắm
+                </Link>
               )}
             </div>
           </div>
@@ -473,8 +504,13 @@ export default function Cart() {
             <div className="cart-summary">
               <div className="cart-summary-title">
                 {loading ? (
-                  <div className="cart-placeholder cart-skeleton-summary-title" aria-hidden="true" />
-                ) : "Tóm tắt đơn hàng"}
+                  <div
+                    className="cart-placeholder cart-skeleton-summary-title"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  "Tóm tắt đơn hàng"
+                )}
               </div>
 
               {loading ? (

@@ -1,12 +1,20 @@
 import { ACTIVITY_STATUSES, getActivityStatus } from "../activityStatus";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
-import { isConnectionError, getAdminErrorMessage } from "../../../../utils/connectionError";
+import {
+  isConnectionError,
+  handleAdminError,
+} from "../../../../utils/connectionError";
 import AdminSelect from "../../components/AdminSelect";
 import { DateInput } from "../../../../components/common/DatePicker";
 import AdminSaveButton from "../../components/AdminSaveButton";
 // frontend/src/pages/Admin/Promotions/components/VoucherPage.jsx
 import { useEffect, useState, useMemo } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { toast } from "react-toastify";
 import Loading from "../../../../components/common/Loading";
@@ -15,11 +23,7 @@ import {
   createAdminVoucher,
   updateAdminVoucher,
 } from "../../../../services/voucher.service";
-import {
-  ORDER_DISCOUNT_STATUSES,
-  fmtVND,
-  formatDate,
-} from "../mockData";
+import { ORDER_DISCOUNT_STATUSES, fmtVND, formatDate } from "../mockData";
 
 const formatDateForInput = (dateVal) => {
   if (!dateVal) return "";
@@ -112,6 +116,11 @@ export default function VoucherPage({ create = false }) {
         }
       } catch (apiErr) {
         if (!isCurrentRequest) return;
+        if (apiErr.response?.status === 403) {
+          setError(handleAdminError(apiErr));
+          setLoading(false);
+          return;
+        }
         if (isConnectionError(apiErr)) {
           setConnectionError(true);
           setError("Không thể tải thông tin mã giảm giá!");
@@ -137,9 +146,11 @@ export default function VoucherPage({ create = false }) {
                 ? "fixed_amount"
                 : voucherData.discount_type || "percentage",
           discount_value: voucherData.discount_value ?? "",
-          min_order_value: voucherData.min_order_value ?? voucherData.min_order ?? 0,
+          min_order_value:
+            voucherData.min_order_value ?? voucherData.min_order ?? 0,
           max_discount_amount: voucherData.max_discount_amount ?? 0,
-          total_quantity: voucherData.total_quantity ?? voucherData.max_usage ?? 0,
+          total_quantity:
+            voucherData.total_quantity ?? voucherData.max_usage ?? 0,
           per_user_limit: voucherData.per_user_limit ?? 1,
           status:
             voucherData.status === "locked"
@@ -192,7 +203,10 @@ export default function VoucherPage({ create = false }) {
       toast.warning("Mức giảm phải lớn hơn 0!");
       return;
     }
-    if (form.discount_type === "percentage" && Number(form.discount_value) > 100) {
+    if (
+      form.discount_type === "percentage" &&
+      Number(form.discount_value) > 100
+    ) {
       toast.warning("Mức giảm phần trăm không được vượt quá 100%!");
       return;
     }
@@ -216,7 +230,11 @@ export default function VoucherPage({ create = false }) {
     const payload = {
       code: form.code.toUpperCase().replace(/\s+/g, ""),
       name: form.name.trim(),
-      description: (form.description?.trim() || conditionDescription || "").trim(),
+      description: (
+        form.description?.trim() ||
+        conditionDescription ||
+        ""
+      ).trim(),
       discount_type: form.discount_type,
       discount_value: Number(form.discount_value),
       min_order_value: Number(form.min_order_value || 0),
@@ -240,7 +258,9 @@ export default function VoucherPage({ create = false }) {
       toast.success(res?.message || "Lưu mã giảm giá thành công!");
       navigate(back);
     } catch (err) {
-      toast.error(getAdminErrorMessage(err, "Đã xảy ra lỗi khi lưu mã giảm giá!"));
+      toast.error(
+        handleAdminError(err, "Đã xảy ra lỗi khi lưu mã giảm giá!"),
+      );
     } finally {
       setSaving(false);
     }
@@ -249,17 +269,26 @@ export default function VoucherPage({ create = false }) {
   // Preview badge calculation
   const previewBadge = useMemo(() => {
     if (form.discount_type === "percentage") {
-      return form.discount_value !== "" ? `Giảm ${form.discount_value}%` : "Chưa có mức giảm";
+      return form.discount_value !== ""
+        ? `Giảm ${form.discount_value}%`
+        : "Chưa có mức giảm";
     }
     if (form.discount_type === "free_shipping") {
       return "Miễn phí vận chuyển";
     }
-    return form.discount_value !== "" ? `Giảm ${fmtVND(form.discount_value)}` : "Chưa có mức giảm";
+    return form.discount_value !== ""
+      ? `Giảm ${fmtVND(form.discount_value)}`
+      : "Chưa có mức giảm";
   }, [form.discount_type, form.discount_value]);
 
   // Auto-generate condition description sentence
   const conditionDescription = useMemo(() => {
-    const { discount_type, discount_value, max_discount_amount, min_order_value } = form;
+    const {
+      discount_type,
+      discount_value,
+      max_discount_amount,
+      min_order_value,
+    } = form;
 
     const hasDiscount = discount_value !== "" && Number(discount_value) > 0;
     const hasMinOrder = min_order_value !== "" && Number(min_order_value) > 0;
@@ -321,15 +350,21 @@ export default function VoucherPage({ create = false }) {
         <title>{`${title} | Selene`}</title>
       </Helmet>
 
-
       {/* ── PAGE HEADER (ĐÃ XÓA TIÊU ĐỀ PHỤ) ── */}
       <div className="adm-form-head adm-page-head">
         <div className="adm-page-title">{title}</div>
         <div className="d-flex gap-2">
-          <Link to={back} className="form-btn btn btn-outline-dark fw-semibold px-3">
+          <Link
+            to={back}
+            className="form-btn btn btn-outline-dark fw-semibold px-3"
+          >
             <i className="bi bi-arrow-left me-1" /> Quay lại
           </Link>
-          <AdminSaveButton onClick={handleSubmit} disabled={loading || Boolean(error)} saving={saving}>
+          <AdminSaveButton
+            onClick={handleSubmit}
+            disabled={loading || error !== ""}
+            saving={saving}
+          >
             {create ? "Thêm mã giảm giá" : "Lưu thay đổi"}
           </AdminSaveButton>
         </div>
@@ -343,8 +378,11 @@ export default function VoucherPage({ create = false }) {
           <Loading text="Đang tải mã giảm giá..." />
         </div>
       ) : error && connectionError ? (
-        <ConnectionErrorState message={error} onRetry={() => setRevision((value) => value + 1)} />
-      ) : error ? (
+        <ConnectionErrorState
+          message={error}
+          onRetry={() => setRevision((value) => value + 1)}
+        />
+      ) : error === null ? null : error ? (
         <div className="bg-white rounded-3 p-4 border text-center py-5">
           <div className="text-danger fs-1 mb-2">
             <i className="bi bi-exclamation-circle" />
@@ -376,7 +414,10 @@ export default function VoucherPage({ create = false }) {
                       placeholder="VD: GIAM50K"
                       value={form.code}
                       onChange={(e) =>
-                        handleChange("code", e.target.value.toUpperCase().replace(/\s+/g, ""))
+                        handleChange(
+                          "code",
+                          e.target.value.toUpperCase().replace(/\s+/g, ""),
+                        )
                       }
                       required
                       disabled={saving}
@@ -384,9 +425,7 @@ export default function VoucherPage({ create = false }) {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label className="form-label">
-                      Trạng thái hoạt động
-                    </label>
+                    <label className="form-label">Trạng thái hoạt động</label>
                     <AdminSelect
                       aria-label="Trạng thái hoạt động"
                       value={getActivityStatus(form.status)}
@@ -394,11 +433,14 @@ export default function VoucherPage({ create = false }) {
                       disabled={saving}
                     >
                       {ACTIVITY_STATUSES.map(({ key, label }) => (
-                        <option key={key} value={key}>{label}</option>
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
                       ))}
                     </AdminSelect>
                     <div className="adm-sub text-danger mt-2">
-                      (*) Thời gian và lượt sử dụng quyết định tình trạng áp dụng.
+                      (*) Thời gian và lượt sử dụng quyết định tình trạng áp
+                      dụng.
                     </div>
                   </div>
 
@@ -407,16 +449,20 @@ export default function VoucherPage({ create = false }) {
                       <label className="form-label mb-0">
                         Tên mã giảm giá <span className="text-danger">*</span>
                       </label>
-                      {conditionDescription && form.name !== conditionDescription && (
-                        <button
-                          type="button"
-                          className="form-link-sm border-0 bg-transparent p-0"
-                          onClick={() => handleChange("name", conditionDescription)}
-                          title="Điền tự động từ mô tả điều kiện"
-                        >
-                          <i className="bi bi-magic me-1" /> Dùng mô tả điều kiện làm tên
-                        </button>
-                      )}
+                      {conditionDescription &&
+                        form.name !== conditionDescription && (
+                          <button
+                            type="button"
+                            className="form-link-sm border-0 bg-transparent p-0"
+                            onClick={() =>
+                              handleChange("name", conditionDescription)
+                            }
+                            title="Điền tự động từ mô tả điều kiện"
+                          >
+                            <i className="bi bi-magic me-1" /> Dùng mô tả điều
+                            kiện làm tên
+                          </button>
+                        )}
                     </div>
                     <input
                       type="text"
@@ -434,9 +480,7 @@ export default function VoucherPage({ create = false }) {
               {/* KHỐI 2: CHIẾT KHẤU & ĐIỀU KIỆN */}
               <div className="edit-section">
                 <div className="edit-section-title">
-                  <span>
-                    Mức giảm & Điều kiện áp dụng
-                  </span>
+                  <span>Mức giảm & Điều kiện áp dụng</span>
                 </div>
 
                 <div className="row g-3 gx-4">
@@ -445,11 +489,15 @@ export default function VoucherPage({ create = false }) {
                     <AdminSelect
                       aria-label="Loại giảm giá"
                       value={form.discount_type}
-                      onChange={(e) => handleChange("discount_type", e.target.value)}
+                      onChange={(e) =>
+                        handleChange("discount_type", e.target.value)
+                      }
                       disabled={saving}
                     >
                       <option value="percentage">Phần trăm (%)</option>
-                      <option value="fixed_amount">Số tiền cố định (VNĐ)</option>
+                      <option value="fixed_amount">
+                        Số tiền cố định (VNĐ)
+                      </option>
                       <option value="free_shipping">Ưu đãi vận chuyển</option>
                     </AdminSelect>
                   </div>
@@ -470,7 +518,9 @@ export default function VoucherPage({ create = false }) {
                           max="100"
                           placeholder="VD: 20"
                           value={form.discount_value}
-                          onChange={(e) => handleChange("discount_value", e.target.value)}
+                          onChange={(e) =>
+                            handleChange("discount_value", e.target.value)
+                          }
                           required
                           disabled={saving}
                         />
@@ -479,8 +529,17 @@ export default function VoucherPage({ create = false }) {
                           type="text"
                           className="form-control"
                           placeholder="VD: 50.000"
-                          value={form.discount_value === "" ? "" : formatNumberVND(form.discount_value)}
-                          onChange={(e) => handleCurrencyChange("discount_value", e.target.value)}
+                          value={
+                            form.discount_value === ""
+                              ? ""
+                              : formatNumberVND(form.discount_value)
+                          }
+                          onChange={(e) =>
+                            handleCurrencyChange(
+                              "discount_value",
+                              e.target.value,
+                            )
+                          }
                           required
                           disabled={saving}
                         />
@@ -492,14 +551,16 @@ export default function VoucherPage({ create = false }) {
                   </div>
 
                   <div className="col-12 col-md-4">
-                    <label className="form-label">
-                      Giảm tối đa (VNĐ)
-                    </label>
+                    <label className="form-label">Giảm tối đa (VNĐ)</label>
                     <div className="input-group">
                       <input
                         type="text"
                         className="form-control"
-                        placeholder={form.discount_type === "percentage" ? "VD: 200.000" : "Không áp dụng"}
+                        placeholder={
+                          form.discount_type === "percentage"
+                            ? "VD: 200.000"
+                            : "Không áp dụng"
+                        }
                         disabled={form.discount_type !== "percentage" || saving}
                         value={
                           form.discount_type !== "percentage"
@@ -508,39 +569,48 @@ export default function VoucherPage({ create = false }) {
                               ? ""
                               : formatNumberVND(form.max_discount_amount)
                         }
-                        onChange={(e) => handleCurrencyChange("max_discount_amount", e.target.value)}
+                        onChange={(e) =>
+                          handleCurrencyChange(
+                            "max_discount_amount",
+                            e.target.value,
+                          )
+                        }
                       />
-                      <span className="input-group-text text-muted">
-                        đ
-                      </span>
+                      <span className="input-group-text text-muted">đ</span>
                     </div>
                   </div>
 
                   <div className="col-12 col-md-6">
                     <label className="form-label">
-                      Đơn hàng tối thiểu (VNĐ) <span className="text-danger">*</span>
+                      Đơn hàng tối thiểu (VNĐ){" "}
+                      <span className="text-danger">*</span>
                     </label>
                     <div className="input-group">
                       <input
                         type="text"
                         className="form-control"
                         placeholder="VD: 200.000"
-                        value={form.min_order_value === "" ? "" : formatNumberVND(form.min_order_value)}
-                        onChange={(e) => handleCurrencyChange("min_order_value", e.target.value)}
+                        value={
+                          form.min_order_value === ""
+                            ? ""
+                            : formatNumberVND(form.min_order_value)
+                        }
+                        onChange={(e) =>
+                          handleCurrencyChange(
+                            "min_order_value",
+                            e.target.value,
+                          )
+                        }
                         required
                         disabled={saving}
                       />
-                      <span className="input-group-text text-muted">
-                        đ
-                      </span>
+                      <span className="input-group-text text-muted">đ</span>
                     </div>
                   </div>
 
                   <div className="col-12 col-md-6">
                     <div className="d-flex justify-content-between align-items-center mb-2">
-                      <label className="form-label mb-0">
-                        Mô tả điều kiện
-                      </label>
+                      <label className="form-label mb-0">Mô tả điều kiện</label>
                       {isCustomDesc && conditionDescription && (
                         <button
                           type="button"
@@ -551,7 +621,8 @@ export default function VoucherPage({ create = false }) {
                           }}
                           title="Đặt lại theo câu điều kiện tự động tạo"
                         >
-                          <i className="bi bi-arrow-counterclockwise me-1" /> Tự động
+                          <i className="bi bi-arrow-counterclockwise me-1" /> Tự
+                          động
                         </button>
                       )}
                     </div>
@@ -559,7 +630,10 @@ export default function VoucherPage({ create = false }) {
                       <input
                         type="text"
                         className="form-control"
-                        placeholder={conditionDescription || "VD: Giảm 20% tối đa 150k cho đơn từ 700k"}
+                        placeholder={
+                          conditionDescription ||
+                          "VD: Giảm 20% tối đa 150k cho đơn từ 700k"
+                        }
                         value={form.description}
                         onChange={(e) => {
                           setIsCustomDesc(true);
@@ -572,7 +646,9 @@ export default function VoucherPage({ create = false }) {
                           type="button"
                           className="btn btn-outline-dark px-3"
                           onClick={() => {
-                            navigator.clipboard.writeText(form.description || conditionDescription);
+                            navigator.clipboard.writeText(
+                              form.description || conditionDescription,
+                            );
                             toast.info("Đã sao chép mô tả điều kiện!");
                           }}
                           title="Sao chép mô tả điều kiện"
@@ -588,9 +664,7 @@ export default function VoucherPage({ create = false }) {
               {/* KHỐI 3: THỜI GIAN & LƯỢT DÙNG */}
               <div className="edit-section">
                 <div className="edit-section-title">
-                  <span>
-                    Thời gian hiệu lực & Lượt phát hành
-                  </span>
+                  <span>Thời gian hiệu lực & Lượt phát hành</span>
                 </div>
 
                 <div className="row g-3 gx-4">
@@ -602,7 +676,9 @@ export default function VoucherPage({ create = false }) {
                       className="form-control"
                       value={form.start_date}
                       placeholderText="Chọn ngày bắt đầu"
-                      onChange={(e) => handleChange("start_date", e.target.value)}
+                      onChange={(e) =>
+                        handleChange("start_date", e.target.value)
+                      }
                       required
                       disabled={saving}
                     />
@@ -624,7 +700,8 @@ export default function VoucherPage({ create = false }) {
 
                   <div className="col-12 col-md-6">
                     <label className="form-label">
-                      Tổng số lượng phát hành <span className="text-danger">*</span>
+                      Tổng số lượng phát hành{" "}
+                      <span className="text-danger">*</span>
                     </label>
                     <input
                       type="number"
@@ -632,7 +709,9 @@ export default function VoucherPage({ create = false }) {
                       min="1"
                       placeholder="VD: 100"
                       value={form.total_quantity}
-                      onChange={(e) => handleChange("total_quantity", e.target.value)}
+                      onChange={(e) =>
+                        handleChange("total_quantity", e.target.value)
+                      }
                       required
                       disabled={saving}
                     />
@@ -640,7 +719,8 @@ export default function VoucherPage({ create = false }) {
 
                   <div className="col-12 col-md-6">
                     <label className="form-label">
-                      Giới hạn / Mỗi khách hàng <span className="text-danger">*</span>
+                      Giới hạn / Mỗi khách hàng{" "}
+                      <span className="text-danger">*</span>
                     </label>
                     <input
                       type="number"
@@ -648,14 +728,15 @@ export default function VoucherPage({ create = false }) {
                       min="1"
                       placeholder="VD: 1"
                       value={form.per_user_limit}
-                      onChange={(e) => handleChange("per_user_limit", e.target.value)}
+                      onChange={(e) =>
+                        handleChange("per_user_limit", e.target.value)
+                      }
                       required
                       disabled={saving}
                     />
                   </div>
                 </div>
               </div>
-
             </div>
 
             {/* ══════ CỘT PHẢI: XEM TRƯỚC VOUCHER (ĐÃ XÓA PHẦN XÁC NHẬN THÔNG TIN) ══════ */}
@@ -672,17 +753,16 @@ export default function VoucherPage({ create = false }) {
                 </div>
 
                 {/* VOUCHER CARD SIMULATION */}
-                <div
-                  className="adm-promotion-preview"
-                >
+                <div className="adm-promotion-preview">
                   <div className="d-flex justify-content-between align-items-start gap-2">
                     <div style={{ minWidth: 0 }}>
-                      <div className="fw-bold text-dark text-truncate" title={form.name}>
+                      <div
+                        className="fw-bold text-dark text-truncate"
+                        title={form.name}
+                      >
                         {form.name || "Tên mã giảm giá..."}
                       </div>
-                      <div
-                        className="adm-promotion-preview-value fw-bold my-1"
-                      >
+                      <div className="adm-promotion-preview-value fw-bold my-1">
                         {previewBadge}
                       </div>
                     </div>
@@ -723,22 +803,23 @@ export default function VoucherPage({ create = false }) {
                   </div>
 
                   <div className="d-flex justify-content-between align-items-center gap-2 mt-3 pt-2 border-top">
-                    <span
-                      className="adm-name text-uppercase px-2 py-1 bg-white border rounded"
-                    >
+                    <span className="adm-name text-uppercase px-2 py-1 bg-white border rounded">
                       {form.code || "VOUCHERCODE"}
                     </span>
                     <span
                       className={`adm-status rounded-pill text-${
-                        ORDER_DISCOUNT_STATUSES.find((s) => s.key === form.status)?.color ||
-                        "secondary"
+                        ORDER_DISCOUNT_STATUSES.find(
+                          (s) => s.key === form.status,
+                        )?.color || "secondary"
                       } bg-${
-                        ORDER_DISCOUNT_STATUSES.find((s) => s.key === form.status)?.color ||
-                        "secondary"
+                        ORDER_DISCOUNT_STATUSES.find(
+                          (s) => s.key === form.status,
+                        )?.color || "secondary"
                       }-subtle`}
                     >
-                      {ORDER_DISCOUNT_STATUSES.find((s) => s.key === form.status)?.label ||
-                        form.status}
+                      {ORDER_DISCOUNT_STATUSES.find(
+                        (s) => s.key === form.status,
+                      )?.label || form.status}
                     </span>
                   </div>
                 </div>

@@ -104,7 +104,10 @@ export const handleUpdateItemQuantity = async (req, res) => {
       data: result,
     });
   } catch (error) {
-    console.error("Lỗi tại handleUpdateItemQuantity Controller:", error.message);
+    console.error(
+      "Lỗi tại handleUpdateItemQuantity Controller:",
+      error.message,
+    );
     const statusCode =
       error.message &&
       (error.message.includes("Không thể") ||

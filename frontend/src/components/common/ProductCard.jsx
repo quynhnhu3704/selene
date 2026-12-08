@@ -24,11 +24,7 @@ export default function ProductCard({ product }) {
           <span className="pl-badge-out-of-stock">Hết hàng</span>
         )}
         <ProductLink productId={product.product_id}>
-          <ProductImage
-            src={product.image_url}
-            alt=""
-            loading="lazy"
-          />
+          <ProductImage src={product.image_url} alt="" loading="lazy" />
           {product.second_image_url && (
             <img
               key={product.second_image_url}
@@ -61,10 +57,7 @@ export default function ProductCard({ product }) {
       </div>
 
       <div className="pl-pinfo">
-        <ProductLink
-          className="pl-pname"
-          productId={product.product_id}
-        >
+        <ProductLink className="pl-pname" productId={product.product_id}>
           {product.product_name}
         </ProductLink>
 
