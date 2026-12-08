@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-// Cấu hình transporter với Google SMTP
+// Cấu hình transporter với Google SMTP (dùng fallback khi chạy local)
 const transporter = nodemailer.createTransport({
   host: process.env.EMAIL_HOST || "smtp.gmail.com",
   port: parseInt(process.env.EMAIL_PORT) || 465,
@@ -13,6 +13,45 @@ const transporter = nodemailer.createTransport({
     pass: process.env.EMAIL_PASS,
   },
 });
+
+const sendMail = async ({ to, subject, html }) => {
+  const resendApiKey = process.env.RESEND_API_KEY;
+
+  if (resendApiKey) {
+    const from =
+      process.env.RESEND_FROM || "Selene Shop <onboarding@resend.dev>";
+
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject,
+        html,
+      }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(
+        `Resend API error (${response.status}): ${data?.message || JSON.stringify(data)}`,
+      );
+    }
+
+    return { response: `Resend ID: ${data.id}`, ...data };
+  }
+
+  return transporter.sendMail({
+    from: `"Selene Shop" <${process.env.EMAIL_USER}>`,
+    to,
+    subject,
+    html,
+  });
+};
 
 /**
  * Định dạng tiền tệ VND
@@ -188,7 +227,7 @@ export const sendOrderSuccessEmail = async (userEmail, orderData) => {
   };
 
   try {
-    const info = await transporter.sendMail(mailOptions);
+    const info = await sendMail(mailOptions);
     console.log("Email sent: " + info.response);
     return info;
   } catch (error) {
@@ -346,7 +385,7 @@ export const sendOrderCancelledEmail = async (userEmail, orderData) => {
   };
 
   try {
-    const info = await transporter.sendMail(mailOptions);
+    const info = await sendMail(mailOptions);
     console.log("Cancellation email sent: " + info.response);
     return info;
   } catch (error) {
