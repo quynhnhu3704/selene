@@ -111,6 +111,7 @@ const formatMessageRow = (msg, attachments = [], defaultSenderRole = null, react
     message_type: messageType,
     content: displayContent,
     ...(styling.outfits ? styling : {}),
+    ...(styling.reply_product ? { reply_product: styling.reply_product } : {}),
     file_url: fileUrl,
     file_name: fileName,
     file_size: fileSize,
@@ -210,8 +211,13 @@ const populateReplyMessages = async (formattedMessages = []) => {
 
   // 3. Gán object reply_to vào từng tin nhắn
   formattedMessages.forEach((m) => {
-    m.reply_to = m.reply_to_message_id
+    const baseReply = m.reply_to_message_id
       ? replyMap[String(m.reply_to_message_id)] || null
+      : null;
+    m.reply_to = baseReply
+      ? m.reply_product
+        ? { ...baseReply, reply_product: m.reply_product }
+        : baseReply
       : null;
   });
 
@@ -404,6 +410,7 @@ export const MessageModel = {
    */
   create: async ({
     stylingMetadata = null,
+    replyProduct = null,
     messageId,
     conversationId,
     senderId,
@@ -475,7 +482,8 @@ export const MessageModel = {
       message_type: finalMessageType,
       content: encodeStyling(content || defaultContent,
         stylingMetadata?.styling_state ? { ...stylingMetadata, styling_state: { ...stylingMetadata.styling_state, session_id: String(conversationId) } } : stylingMetadata,
-        senderType),
+        senderType,
+        replyProduct),
       reply_to_message_id: replyToMessageId || null,
       status: status || "sent",
       created_at: now,

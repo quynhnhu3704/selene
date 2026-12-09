@@ -35,9 +35,102 @@ _REPLY_PRODUCT_PREFIX_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _ORDINAL_PRODUCT_PATTERN = re.compile(
-    r"(?:mẫu|cái|bộ|sản\s*phẩm|chiếc)\s*(?:đầu\s*tiên|đầu\b|(?:thứ\s*|số\s*)?([1-9]\d*)(?:\b))",
+    r"(?:(?:mẫu|cái|bộ|sản\s*phẩm|sp|chiếc)\s*(?:đầu\s*tiên|đầu\b|(?:thứ\s*|số\s*)?([1-9]\d*)(?:\b))|(?:thứ|số)\s*([1-9]\d*)(?:\b))",
     re.IGNORECASE,
 )
+_ORDINAL_GROUP_PATTERN = re.compile(
+    r"(?:"
+    r"(?:mẫu|cái|bộ|sản\s*phẩm|sp|chiếc)\s*(?:(?:đầu\s*tiên|đầu\b)|(?:(?:thứ|số)\s*)?[1-9]\d*\b)"
+    r"|(?:thứ|số)\s*[1-9]\d*\b"
+    r")"
+    r"(?:\s*(?:,|và|với|hay|hoặc|&|/)\s*(?:(?:mẫu|cái|bộ|sản\s*phẩm|sp|chiếc)\s*)?(?:(?:đầu\s*tiên|đầu\b)|(?:(?:thứ|số)\s*)?[1-9]\d*\b))*",
+    re.IGNORECASE,
+)
+_FIRST_TWO_PRODUCTS_PATTERN = re.compile(
+    r"\b(?:2|hai)\s+(?:mẫu|sản\s*phẩm|sp|cái|bộ)\s+đầu(?:\s*tiên)?\b",
+    re.IGNORECASE,
+)
+_ORDINAL_TOKEN_PATTERN = re.compile(r"đầu\s*tiên|đầu\b|([1-9]\d*)", re.IGNORECASE)
+_NON_ORDINAL_NUMBER_SPAN_PATTERN = re.compile(
+    r"\b(?:size|sz)\s*\d+\b"
+    r"|\b1m\d{1,2}\b"
+    r"|\b\d+(?:[.,]\d+)?\s*(?:kg|cm|mm|ký|cân|k|tr|triệu|nghìn|ngàn|đ|vnd|giờ|phút|ngày|tuần|tháng)\b"
+    r"|\b(?:eo|ngực|hông|vòng\s*\d|cao|nặng|ngày|tháng|năm|lúc|giờ|tầm|khoảng|dưới|trên)\s*\d+\b"
+    r"|\b\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{2,4})?\b"
+    r"|\b\d+\s+(?:mẫu|cái|chiếc|bộ|sản\s*phẩm|sp|áo|quần|váy|đầm|set|màu|size|tầng|lớp|túi|khuy|nút|dây|vòng)\b",
+    re.IGNORECASE,
+)
+_PURE_BARE_ORDINAL_PATTERN = re.compile(
+    r"^\s*(?:chọn|lấy|xem|tư\s*vấn|so\s*sánh|phân\s*vân|lưỡng\s*lự|lưng\s*lự|đắn\s*đo|chốt|đặt|mua|về|giữa)?\s*"
+    r"([1-9]\d*(?:\s*(?:,|và|với|hay|hoặc|&)\s*[1-9]\d*)*)"
+    r"\s*(?:đi|nhé|nha|ạ|nhỉ|nha\s*shop|shop\s*ơi|giúp\s*(?:mình|em|tôi)|với)?\s*[?!.]*$",
+    re.IGNORECASE,
+)
+_ACTION_BARE_ORDINAL_PATTERN = re.compile(
+    r"(?:tư\s*vấn(?:\s*(?:kỹ|chi\s*tiết|rõ|thêm)\s*hơn)?(?:\s*(?:về|cho\s*(?:mình|em|tôi)))?"
+    r"|so\s*sánh|phân\s*vân(?:\s*giữa)?|lưỡng\s*lự(?:\s*giữa)?|lưng\s*lự(?:\s*giữa)?|đắn\s*đo(?:\s*giữa)?"
+    r"|giữa|chọn(?:\s*giúp)?|nên\s+(?:chọn|mặc|lấy)|xem(?:\s*(?:kỹ|chi\s*tiết|rõ|thêm))?|chi\s*tiết|thông\s*tin(?:\s*về)?"
+    r"|lấy|chốt(?:\s*đơn)?|lên\s*đơn|đặt(?:\s*(?:mua|hàng))?|mua)\s+"
+    r"([1-9]\d*(?:\s*(?:,|và|với|hay|hoặc|&)\s*[1-9]\d*)*)\b",
+    re.IGNORECASE,
+)
+_PAIR_BARE_ORDINAL_PATTERN = re.compile(
+    r"\b([1-9]\d*)\s*(?:và|với|hay|hoặc|&)\s*([1-9]\d*)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_ordinal_indices(text: str, total: int) -> list[int]:
+    """Extract 0-based product indices referenced in text, including bare numbers like '4', '4 và 5', 'số 4'."""
+    if not text or total <= 0:
+        return []
+    indices: list[int] = []
+    seen: set[int] = set()
+
+    def _add_idx(idx: int) -> None:
+        if 0 <= idx < total and idx not in seen:
+            seen.add(idx)
+            indices.append(idx)
+
+    if _FIRST_TWO_PRODUCTS_PATTERN.search(text):
+        for idx in range(min(2, total)):
+            _add_idx(idx)
+
+    for group_match in _ORDINAL_GROUP_PATTERN.finditer(text):
+        span_start = group_match.start()
+        prefix = text[max(0, span_start - 6) : span_start]
+        if re.search(r"\b(?:2|hai)\s+$", prefix, re.IGNORECASE) and "đầu" in group_match.group(0).casefold():
+            continue
+        for tok in _ORDINAL_TOKEN_PATTERN.finditer(group_match.group(0)):
+            num_str = tok.group(1)
+            _add_idx(int(num_str) - 1 if num_str else 0)
+
+    if indices:
+        return indices
+
+    # Mask non-ordinal numbers (sizes, weights, heights, prices, dates, quantities) before checking bare numbers
+    sanitized = _NON_ORDINAL_NUMBER_SPAN_PATTERN.sub(" ", text)
+
+    pure_match = _PURE_BARE_ORDINAL_PATTERN.match(sanitized)
+    if pure_match:
+        for num_str in re.findall(r"[1-9]\d*", pure_match.group(1)):
+            _add_idx(int(num_str) - 1)
+        if indices:
+            return indices
+
+    for act_match in _ACTION_BARE_ORDINAL_PATTERN.finditer(sanitized):
+        for num_str in re.findall(r"[1-9]\d*", act_match.group(1)):
+            _add_idx(int(num_str) - 1)
+    if indices:
+        return indices
+
+    for pair_match in _PAIR_BARE_ORDINAL_PATTERN.finditer(sanitized):
+        n1, n2 = int(pair_match.group(1)), int(pair_match.group(2))
+        if 1 <= n1 <= total and 1 <= n2 <= total and n1 != n2:
+            _add_idx(n1 - 1)
+            _add_idx(n2 - 1)
+
+    return indices
 
 # Canonical category rules aligned with Qdrant product_type values (product_sync_worker.py)
 _CATEGORY_CANONICAL_RULES: list[tuple[re.Pattern[str], str, str]] = [
@@ -144,12 +237,12 @@ _ALTERNATIVE_FILLER_PATTERN = re.compile(
 _FOLLOWUP_HINT_PATTERN = re.compile(
     r"(?:^\[Về\s+sản\s+phẩm:"
     r"|^(?:vậy|thế|còn|nếu|nhưng|mà|cho\s+hỏi|hỏi\s+thêm)?\s*(?:nếu\s+)?(?:\d+\s*kg|\d+\s*cm|1m\d{1,2}|size\b|màu\b|giá\b|mẫu\s*(?:này|đó)|cái\s*(?:này|đó)|sản\s*phẩm\s*(?:này|đó)|nó\b)"
-    r"|tư\s*vấn\s*(?:kỹ|chi\s*tiết)\s*hơn"
+    r"|tư\s*vấn\s*(?:kỹ|chi\s*tiết|rõ|thêm)\s*hơn"
     r"|tư\s*vấn\s*chọn\s*size|chọn\s*size\s*giúp|mặc\s*size\s*nào|vừa\s*size\s*nào"
     r"|lên\s*đơn|chốt\s*(?:đơn|mẫu)|đặt\s*(?:hàng|mua)"
     r"|(?:cao\s*1m\d{1,2}|1m\d{1,2}\s*(?:nặng\s*)?\d+\s*kg|\d+\s*kg\s*(?:mặc|vừa|size))"
     r"|gợi\s*ý\s*(?:cách\s*)?phối\s*đồ|phối\s*(?:với|cùng)\s*(?:gì|đồ\s*gì)"
-    r"|(?:mẫu|cái|bộ)\s*(?:đầu\s*tiên|đầu\b|thứ\s*[1-9]\d*|số\s*[1-9]\d*))",
+    r"|(?:mẫu|cái|bộ|sản\s*phẩm|sp|chiếc)\s*(?:đầu\s*tiên|đầu\b|(?:thứ\s*|số\s*)?[1-9]\d*\b))",
     re.IGNORECASE,
 )
 
@@ -200,7 +293,13 @@ _USAGE_CONTEXT_RULES: list[tuple[re.Pattern[str], str]] = [
 ]
 
 _COMPARE_HINT_PATTERN = re.compile(
-    r"(?:so\s*sánh|nên\s+(?:chọn|mặc)\s+(?:bộ|mẫu|cái|màu|váy|áo|đầm)\s*nào|(?:bộ|mẫu|cái|màu)\s+nào\s+(?:hợp|đẹp|tốt|ổn)\s*hơn|chọn\s+giúp|giữa\s+.+\s+(?:và|với|hay)\s+)",
+    r"(?:so\s*sánh"
+    r"|phân\s*vân|lưỡng\s*lự|lưng\s*lự|đắn\s*đo|khó\s*chọn|(?:chưa|không)\s*biết\s*(?:nên\s*)?chọn"
+    r"|(?:chọn|lấy)\s*(?:1|một)\s*trong\s*(?:2|hai)"
+    r"|nên\s+(?:chọn|mặc|lấy)\s+(?:(?:bộ|mẫu|cái|màu|sản\s*phẩm|váy|áo|đầm|quần|chân\s*váy)\s*nào|[1-9]\d*\s+(?:hay|hoặc)\s+[1-9]\d*\b)"
+    r"|(?:bộ|mẫu|cái|màu|sản\s*phẩm|váy|áo|đầm|quần|chân\s*váy)\s+nào\s+(?:hợp|đẹp|tốt|ổn|phù\s*hợp)\s*hơn"
+    r"|\b[1-9]\d*\s+(?:hay|hoặc|và|với)\s+[1-9]\d*\s+(?:(?:cái|mẫu|sản\s*phẩm)\s+nào\s+)?(?:hợp|đẹp|tốt|ổn|phù\s*hợp|ok)"
+    r"|chọn\s+giúp|giữa\s+.+\s+(?:và|với|hay)\s+)",
     re.IGNORECASE,
 )
 
@@ -326,7 +425,12 @@ _ORDER_HANDOFF_EXCLUDE_PATTERN = re.compile(
     r"chưa\s*(?:chốt|đặt|mua|lấy|lên\s*đơn)"
     r"|không\s*(?:chốt|đặt|mua|lấy|lên\s*đơn)"
     r"|đừng\s*(?:chốt|đặt|lên\s*đơn)"
-    r"|hủy\s*đơn"
+    r"|(?:hủy|huỷ)\s*đơn"
+    r"|chính\s*sách|hoàn\s*tiền|đổi\s*trả|trả\s*hàng"
+    r"|(?:phương|hình)\s*thức\s*thanh\s*toán"
+    r"|thanh\s*toán\s*(?:bằng|qua|như\s*thế\s*nào|thế\s*nào|ra\s*sao|gồm)"
+    r"|chuyển\s*khoản\s*(?:ngân\s*hàng\s*)?(?:như\s*thế\s*nào|thế\s*nào|ra\s*sao|được\s*không)"
+    r"|\bsepay\b|\bvietqr\b"
     r"|thôi\s*(?:không|chưa)"
     r"|(?:đã|mới|vừa)\s*(?:đặt|mua|chốt|lên\s*đơn)"
     r"|(?:đặt\s*hàng|đặt\s*mua|mua|chốt\s*đơn)\s*rồi"
@@ -437,9 +541,18 @@ _ACTIVE_ITEM_REF_PATTERN = re.compile(
 )
 _POLICY_INFO_PATTERN = re.compile(
     r"(?:phí\s*ship|tiền\s*ship|ship\s*bao\s*nhiêu|giao\s*hàng\s*(?:mất|bao\s*lâu)|"
-    r"chính\s*sách\s*(?:đổi|trả|bảo\s*hành)|đổi\s*trả|đổi\s*size|bảo\s*hành|"
-    r"cách\s*(?:đặt\s*hàng|mua\s*hàng|thanh\s*toán)|phương\s*thức\s*thanh\s*toán|"
-    r"địa\s*chỉ\s*shop|cửa\s*hàng\s*ở\s*đâu|giờ\s*mở\s*cửa|mấy\s*giờ\s*(?:mở|đóng)\s*cửa)",
+    r"chính\s*sách(?:\s*(?:đổi|trả|hoàn\s*tiền|thanh\s*toán|(?:hủy|huỷ)\s*đơn|bảo\s*hành))?|"
+    r"đổi\s*trả|đổi\s*hàng|trả\s*hàng|đổi\s*size|mặc\s*không\s*vừa|không\s*vừa\s*có\s*đổi|"
+    r"hàng\s*lỗi|hoàn\s*tiền|bảo\s*hành|"
+    r"cách\s*(?:đặt\s*hàng|mua\s*hàng|thanh\s*toán|(?:hủy|huỷ)\s*đơn)|"
+    r"(?:phương|hình)\s*thức\s*thanh\s*toán|"
+    r"thanh\s*toán\s*(?:bằng|qua|như\s*thế\s*nào|thế\s*nào|ra\s*sao|gồm|cod|ngân\s*hàng|chuyển\s*khoản|qr|vietqr|sepay)|"
+    r"chuyển\s*khoản\s*(?:ngân\s*hàng(?:\s*(?:như\s*thế\s*nào|thế\s*nào|ra\s*sao|được\s*không))?|như\s*thế\s*nào|thế\s*nào|ra\s*sao|được\s*không)|"
+    r"trả\s*tiền\s*khi\s*nhận\s*hàng|\bsepay\b|\bvietqr\b|\bcod\b|"
+    r"(?:hủy|huỷ)\s*đơn(?:\s*hàng)?|tự\s*(?:hủy|huỷ)|"
+    r"(?:kiểm\s*tra|tra\s*cứu|xem\s*lại)\s*đơn(?:\s*hàng)?|"
+    r"địa\s*chỉ\s*shop|cửa\s*hàng\s*ở\s*đâu|giờ\s*mở\s*cửa|mấy\s*giờ\s*(?:mở|đóng)\s*cửa|"
+    r"(?:gặp|chuyển|nói\s*chuyện\s*với|liên\s*hệ)\s*(?:nhân\s*viên|tư\s*vấn\s*viên|cskh|hỗ\s*trợ))",
     re.IGNORECASE,
 )
 _GENERAL_ADVICE_PATTERN = re.compile(
@@ -796,10 +909,20 @@ def _is_shop_product_bold_candidate(cleaned: str, before_context: str) -> bool:
     return upper_ratio >= 0.6
 
 
+_NUMBERED_LINE_PRODUCT_PATTERN = re.compile(
+    r"^\s*([1-9]\d*)[\.\)]\s*(?:\*\*)?([^:\n*]{4,90}?)(?:\*\*)?(?:\s*:|\s-\s*\d|\s\(|\s*$)",
+    re.MULTILINE,
+)
+
+
 def _extract_products_from_text(text: str, limit: int | None = None) -> list[str]:
     found: list[str] = []
     if not text:
         return found
+    for _, raw_name in _NUMBERED_LINE_PRODUCT_PATTERN.findall(text):
+        cleaned = " ".join(raw_name.split()).strip(" :.-")
+        if len(cleaned) >= 4 and not _is_non_product_label(cleaned) and not _CUSTOMER_OWNED_LABEL_RE.search(cleaned):
+            found.append(cleaned)
     for match in _BOLD_PRODUCT_PATTERN.finditer(text):
         cleaned = " ".join(match.group(1).split()).strip(" :.-")
         before = text[max(0, match.start() - 40) : match.start()]
@@ -1175,11 +1298,8 @@ def _match_products_by_ref(cleaned: str, products: list[str]) -> list[str]:
     if not cleaned or not products:
         return []
     matched: list[str] = []
-    for ord_match in _ORDINAL_PRODUCT_PATTERN.finditer(cleaned):
-        idx_str = ord_match.group(1)
-        idx = int(idx_str) - 1 if idx_str else 0
-        if 0 <= idx < len(products):
-            matched.append(products[idx])
+    for idx in _extract_ordinal_indices(cleaned, len(products)):
+        matched.append(products[idx])
 
     if not matched and not _HAS_MEASUREMENT_VALUE_PATTERN.search(cleaned):
         for num_match in re.finditer(
@@ -1297,11 +1417,8 @@ def _extract_explicit_products_in_message(
             matched.append(target)
 
     if last_assistant_products:
-        for ord_match in _ORDINAL_PRODUCT_PATTERN.finditer(text):
-            idx_str = ord_match.group(1)
-            idx = int(idx_str) - 1 if idx_str else 0
-            if 0 <= idx < len(last_assistant_products):
-                matched.append(last_assistant_products[idx])
+        for idx in _extract_ordinal_indices(text, len(last_assistant_products)):
+            matched.append(last_assistant_products[idx])
 
     text_cf = text.casefold()
     for prod in known_products:
@@ -1454,14 +1571,32 @@ def _resolve_followup_products(
                     return [target]
         return []
 
-    ord_match = _ORDINAL_PRODUCT_PATTERN.search(cleaned)
-    if ord_match:
-        idx_str = ord_match.group(1)
-        idx = int(idx_str) - 1 if idx_str else 0
-        if 0 <= idx < len(recent_products):
-            return [recent_products[idx]]
+    known_products = _extract_shown_products_from_history(history, limit=15)
+    explicit = _extract_explicit_products_in_message(cleaned, recent_products, known_products)
+    if explicit:
+        return explicit[:4]
 
     return recent_products[:4]
+
+
+def _resolve_compare_products(
+    cleaned: str,
+    history: list[dict[str, str]],
+) -> list[str]:
+    """Identify the 2+ shop products from history that the customer is comparing or hesitating between."""
+    recent_products = _extract_recent_products_from_history(history, limit=5)
+    known_products = _extract_shown_products_from_history(history, limit=15)
+    explicit = _extract_explicit_products_in_message(cleaned, recent_products, known_products)
+    if len(explicit) >= 2:
+        return explicit[:4]
+    if len(recent_products) >= 2:
+        if len(explicit) == 1:
+            other = next((p for p in recent_products if p.casefold() != explicit[0].casefold()), None)
+            return [explicit[0], other] if other else recent_products[:2]
+        return recent_products[:2]
+    if len(known_products) >= 2:
+        return known_products[:2]
+    return explicit
 
 
 def _parse_rewrite_output(
@@ -1510,7 +1645,13 @@ def _parse_rewrite_output(
                     else []
                 )
                 return intent, (False if intent == "clarify" else is_vague), active_products, (
-                    [] if intent in ("compare", "chitchat", "order_handoff", "clarify") else (queries or [fallback_query])
+                    []
+                    if intent in ("chitchat", "order_handoff", "clarify")
+                    else (
+                        []
+                        if intent == "compare" and not active_products
+                        else (queries or active_products or [fallback_query])
+                    )
                 )
         except json.JSONDecodeError:
             pass
@@ -1575,6 +1716,7 @@ class RewriteWorker(BaseWorker):
         )
         history_cat_key, history_cat_label = _extract_recent_category_from_history(context.history)
         is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned))
+        is_compare_hint = bool(_COMPARE_HINT_PATTERN.search(cleaned))
         clarify_topic = _detect_clarify_or_info_request(cleaned, has_images=bool(context.images))
         is_accessory_clarification_reply = _is_answering_accessory_clarification(cleaned, context.history)
         is_accessory_hint = bool(_ACCESSORY_HINT_PATTERN.search(cleaned)) or is_accessory_clarification_reply
@@ -1593,8 +1735,18 @@ class RewriteWorker(BaseWorker):
             context.accessory_outfit_description = ""
             context.accessory_usage_context = ""
 
+        recent_products_for_ref = _extract_recent_products_from_history(context.history, limit=5)
+        has_ordinal_ref = bool(
+            recent_products_for_ref
+            and _extract_ordinal_indices(cleaned, len(recent_products_for_ref))
+        )
         is_followup_hint = (
-            bool(_FOLLOWUP_HINT_PATTERN.search(cleaned) or is_accessory_hint or is_order_handoff)
+            bool(
+                _FOLLOWUP_HINT_PATTERN.search(cleaned)
+                or has_ordinal_ref
+                or is_accessory_hint
+                or is_order_handoff
+            )
             and not is_alternative_hint
         )
         fallback_active = (
@@ -1763,6 +1915,29 @@ class RewriteWorker(BaseWorker):
                 context.rewritten_query = context.rewritten_queries[0]
                 return context
 
+            # 2b. Khách phân vân / lưỡng lự / nhờ so sánh giữa 2+ sản phẩm
+            if is_compare_hint:
+                compare_products = (
+                    _resolve_compare_products(cleaned, context.history)
+                    if not context.images
+                    else []
+                )
+                context.conversation_intent = "compare"
+                context.active_category = msg_cat_key or history_cat_key
+                context.active_category_label = msg_cat_label or history_cat_label
+                context.active_product_names = compare_products
+                context.excluded_product_names = []
+                context.is_vague_query = False
+                context.rewritten_queries = (
+                    _dedupe_preserve_order(compare_products, query_count)
+                    if compare_products
+                    else []
+                )
+                context.rewritten_query = (
+                    context.rewritten_queries[0] if context.rewritten_queries else ""
+                )
+                return context
+
             # 3. Hỏi tiếp về sản phẩm đang tư vấn (size, cân nặng, mẫu số 2, [Về sản phẩm: ...])
             if fallback_active:
                 resolved_key = msg_cat_key or extract_primary_category(fallback_active[0])[0] or history_cat_key
@@ -1919,6 +2094,9 @@ class RewriteWorker(BaseWorker):
         if is_alternative_hint and intent == "new_search" and (not msg_cat_key or msg_cat_key == history_cat_key):
             intent = "alternative"
 
+        if is_compare_hint and intent in ("new_search", "followup") and not is_alternative_hint:
+            intent = "compare"
+
         if not active_products and fallback_active and intent not in ("alternative", "chitchat"):
             active_products = fallback_active
             if intent == "new_search":
@@ -2009,6 +2187,19 @@ class RewriteWorker(BaseWorker):
             return context
 
         if intent in ("compare", "chitchat"):
+            if intent == "compare" and not context.images:
+                compare_products = active_products or _resolve_compare_products(cleaned, context.history)
+                if compare_products:
+                    context.conversation_intent = "compare"
+                    context.active_category = msg_cat_key or history_cat_key
+                    context.active_category_label = msg_cat_label or history_cat_label
+                    context.is_vague_query = False
+                    context.active_product_names = compare_products
+                    context.excluded_product_names = []
+                    context.category_exhausted = False
+                    context.rewritten_queries = _dedupe_preserve_order(compare_products, query_count)
+                    context.rewritten_query = context.rewritten_queries[0]
+                    return context
             context.conversation_intent = intent
             context.active_category = ""
             context.active_category_label = ""

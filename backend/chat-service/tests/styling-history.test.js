@@ -52,3 +52,36 @@ test('ordinary user and support messages retain plain text storage', async () =>
   assert.equal(created.content, 'Ordinary support text');
   assert.equal((await MessageModel.findById('m2')).outfits, undefined);
 });
+
+test('reply_product metadata persists on user replies and attaches to reply_to on reload', async () => {
+  const taggedProduct = {
+    product_id: 'prod-123',
+    product_name: 'Quần Short Jean Nữ Cạp Cao',
+    image_url: 'https://cdn.example.com/short-jean.jpg',
+    original_price: 450000,
+    discount_price: 390000,
+  };
+  const created = await MessageModel.create({
+    messageId: 'm3',
+    conversationId: 'real-conversation',
+    content: 'mẫu này đi',
+    senderType: 'user',
+    replyToMessageId: 'm1',
+    replyProduct: taggedProduct,
+  });
+  assert.match(rows[2].content, /selene_reply_product_v1/);
+  assert.equal(created.content, 'mẫu này đi');
+  assert.equal(created.reply_product.product_id, 'prod-123');
+  assert.equal(created.reply_product.product_name, 'Quần Short Jean Nữ Cạp Cao');
+
+  const reloaded = await MessageModel.findById('m3');
+  assert.equal(reloaded.content, 'mẫu này đi');
+  assert.equal(reloaded.reply_product.discount_price, 390000);
+
+  const history = await MessageModel.findByConversation('real-conversation');
+  const replyRow = history.messages.find((m) => m.message_id === 'm3');
+  assert.equal(replyRow.content, 'mẫu này đi');
+  assert.equal(replyRow.reply_to.message_id, 'm1');
+  assert.equal(replyRow.reply_to.reply_product.product_id, 'prod-123');
+  assert.equal(replyRow.reply_to.reply_product.image_url, 'https://cdn.example.com/short-jean.jpg');
+});

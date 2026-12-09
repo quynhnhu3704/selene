@@ -420,8 +420,41 @@ export default function MessageList({
     }
   };
 
+  const extractReplyProduct = (replyObj, parentMsg = null) => {
+    const raw =
+      replyObj?.reply_product ||
+      replyObj?._replyProduct ||
+      parentMsg?.reply_product ||
+      null;
+    if (!raw || typeof raw !== "object") return null;
+    const productId = String(raw.product_id || raw.id || "").trim();
+    const productName = String(raw.product_name || raw.name || "").trim();
+    if (!productId && !productName) return null;
+    const imageUrl =
+      raw.image_url ||
+      (Array.isArray(raw.image_urls) ? raw.image_urls[0] : raw.image_urls) ||
+      raw.payload?.image_url ||
+      null;
+    const currentPrice = Number(raw.discount_price ?? raw.original_price ?? 0);
+    const originalPrice = Number(raw.original_price ?? 0);
+    return {
+      product_id: productId,
+      product_name: productName,
+      image_url: imageUrl,
+      currentPrice: Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : 0,
+      originalPrice: Number.isFinite(originalPrice) && originalPrice > 0 ? originalPrice : 0,
+      hasDiscount: originalPrice > currentPrice && currentPrice > 0,
+    };
+  };
+
   const getReplyText = (replyObj) => {
     if (!replyObj) return "";
+    const replyProduct = extractReplyProduct(replyObj);
+    if (replyProduct) {
+      return replyProduct.currentPrice > 0
+        ? `${replyProduct.product_name} (${replyProduct.currentPrice.toLocaleString("vi-VN")} đ)`
+        : replyProduct.product_name;
+    }
     if (replyObj.message_type === "image") {
       return replyObj.content && replyObj.content !== "[Hình ảnh]"
         ? `[Hình ảnh] ${replyObj.content}`
@@ -687,34 +720,87 @@ export default function MessageList({
                     </div>
                   )}
                   {/* Hiển thị trích dẫn tin nhắn gốc nếu đây là tin nhắn reply */}
-                  {message.reply_to && (
-                    <div
-                      className="support-reply-quote"
-                      onClick={() =>
-                        scrollToMessage(
-                          message.reply_to.message_id,
-                          message.reply_to,
-                        )
-                      }
-                      title="Nhấp để cuộn đến tin nhắn được trả lời"
-                    >
-                      <div className="support-reply-quote-sender">
-                        <svg
-                          width="11"
-                          height="11"
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                          className="me-1"
+                  {message.reply_to &&
+                    (() => {
+                      const quotedProduct = extractReplyProduct(
+                        message.reply_to,
+                        message,
+                      );
+                      return (
+                        <div
+                          className={`support-reply-quote${quotedProduct ? " is-product" : ""}`}
+                          onClick={() =>
+                            scrollToMessage(
+                              message.reply_to.message_id,
+                              message.reply_to,
+                            )
+                          }
+                          title="Nhấp để cuộn đến tin nhắn được trả lời"
                         >
-                          <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
-                        </svg>
-                        <span>{getReplySenderName(message.reply_to)}</span>
-                      </div>
-                      <div className="support-reply-quote-text">
-                        {getReplyText(message.reply_to)}
-                      </div>
-                    </div>
-                  )}
+                          <div className="support-reply-quote-sender">
+                            <svg
+                              width="11"
+                              height="11"
+                              viewBox="0 0 24 24"
+                              fill="currentColor"
+                              className="me-1"
+                            >
+                              <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
+                            </svg>
+                            <span>
+                              {quotedProduct
+                                ? `${getReplySenderName(message.reply_to)} · Sản phẩm`
+                                : getReplySenderName(message.reply_to)}
+                            </span>
+                          </div>
+                          {quotedProduct ? (
+                            <div className="support-reply-product">
+                              <div className="support-reply-product-thumb">
+                                <ProductImage
+                                  src={quotedProduct.image_url}
+                                  alt={quotedProduct.product_name}
+                                />
+                              </div>
+                              <div className="support-reply-product-info">
+                                <div className="support-reply-product-name">
+                                  {quotedProduct.product_name}
+                                </div>
+                                {quotedProduct.currentPrice > 0 && (
+                                  <div className="support-reply-product-price-row">
+                                    <span className="support-reply-product-price">
+                                      {quotedProduct.currentPrice.toLocaleString("vi-VN")}{" "}
+                                      đ
+                                    </span>
+                                    {quotedProduct.hasDiscount && (
+                                      <span className="support-reply-product-original">
+                                        {quotedProduct.originalPrice.toLocaleString("vi-VN")}{" "}
+                                        đ
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                              {quotedProduct.product_id && (
+                                <Link
+                                  to={`/san-pham/${encodeURIComponent(quotedProduct.product_id)}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="support-reply-product-link"
+                                  title="Xem chi tiết sản phẩm"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <i className="bi bi-box-arrow-up-right" />
+                                </Link>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="support-reply-quote-text">
+                              {getReplyText(message.reply_to)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                   {/* Hiển thị các tệp tin không phải ảnh khi tin nhắn có nhiều attachments (ảnh đã tách lên trên) */}
                   {attachmentsList &&

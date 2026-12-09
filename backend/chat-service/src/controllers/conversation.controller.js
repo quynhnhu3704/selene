@@ -2,6 +2,19 @@ import { ConversationService } from "../services/conversation.service.js";
 import { MessageService } from "../services/message.service.js";
 import { notifyConversation } from "../socket.js";
 
+const parseJsonField = (raw) => {
+  if (!raw) return null;
+  if (typeof raw === "object") return raw;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
 // Lấy danh sách các cuộc trò chuyện
 export const getConversations = async (req, res, next) => {
   try {
@@ -194,6 +207,7 @@ export const sendTextMessage = async (req, res, next) => {
 
     const result = await MessageService.sendTextMessage(user, {
       styling_metadata: req.body.styling_metadata,
+      reply_product: parseJsonField(req.body.reply_product || req.body.replyProduct),
       conversation_id: conversationId,
       customer_id: customer_id || customerId,
       content,
@@ -358,6 +372,7 @@ export const sendAttachmentMessage = async (req, res, next) => {
       message_type: message_type || messageType,
       content: content || caption,
       reply_to_message_id: reply_to_message_id || replyToMessageId,
+      reply_product: parseJsonField(req.body.reply_product || req.body.replyProduct),
       sender_type: sender_type || senderType || "user",
     });
 
@@ -556,6 +571,7 @@ export const replyMessage = async (req, res, next) => {
 
     const result = await MessageService.replyMessage(user, {
       reply_to_message_id: messageId,
+      reply_product: parseJsonField(req.body.reply_product || req.body.replyProduct),
       conversation_id: conversationId,
       content: content || caption,
       message_type: message_type || messageType,
