@@ -187,6 +187,14 @@ export const sendAttachmentMessage = async (payload) => {
   if (payload.customer_id) formData.append("customer_id", payload.customer_id);
   if (payload.reply_to_message_id)
     formData.append("reply_to_message_id", payload.reply_to_message_id);
+  if (payload.reply_product) {
+    formData.append(
+      "reply_product",
+      typeof payload.reply_product === "string"
+        ? payload.reply_product
+        : JSON.stringify(payload.reply_product),
+    );
+  }
   if (payload.sender_type) formData.append("sender_type", payload.sender_type);
   if (payload.message_type)
     formData.append("message_type", payload.message_type);
@@ -267,8 +275,11 @@ export const replyMessage = async (messageIdOrPayload, data = {}) => {
       if (val !== undefined && val !== null) {
         if (key === "files" && Array.isArray(val)) {
           val.forEach((f) => formData.append("files", f));
-        } else if (key === "attachments" && typeof val !== "string") {
-          formData.append("attachments", JSON.stringify(val));
+        } else if (
+          (key === "attachments" || key === "reply_product") &&
+          typeof val !== "string"
+        ) {
+          formData.append(key, JSON.stringify(val));
         } else {
           formData.append(key, val);
         }

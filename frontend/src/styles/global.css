@@ -569,6 +569,86 @@
   opacity: 0.88;
   line-height: 1.35;
 }
+.support-reply-quote.is-product {
+  padding: 7px 10px;
+}
+.support-reply-product {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+  min-width: 0;
+}
+.support-reply-product-thumb {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+.support-reply-product-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.support-reply-product-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.support-reply-product-name {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.support-reply-product-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.support-reply-product-price {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #9b2c3b;
+}
+.support-message-row.own .support-reply-product-price {
+  color: #fde68a;
+}
+.support-reply-product-original {
+  font-size: 10.5px;
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.support-reply-product-link {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  opacity: 0.78;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.support-reply-product-link:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.08);
+}
+.support-message-row.own .support-reply-product-link:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
 
 /* Flash highlight animation when clicking on a reply quote */
 @keyframes bubblePulse {
@@ -7407,6 +7487,87 @@ body p.empty-state-text {
   font-size: 11.5px;
   line-height: 1.35;
 }
+.selene-chatbot .chatbot-reply-quote.is-product {
+  padding: 6px 9px;
+}
+.selene-chatbot .chatbot-reply-product {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+  min-width: 0;
+}
+.selene-chatbot .chatbot-reply-product-thumb {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+.selene-chatbot .chatbot-reply-product-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.selene-chatbot .chatbot-reply-product-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.selene-chatbot .chatbot-reply-product-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.selene-chatbot .chatbot-reply-product-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.selene-chatbot .chatbot-reply-product-price {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9b2c3b;
+}
+.selene-chatbot .bubble.user .chatbot-reply-product-price {
+  color: #fde68a;
+}
+.selene-chatbot .chatbot-reply-product-original {
+  font-size: 10px;
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+.selene-chatbot .chatbot-reply-product-link {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  opacity: 0.8;
+  font-size: 11px;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.selene-chatbot .chatbot-reply-product-link:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.08);
+}
+.selene-chatbot .bubble.user .chatbot-reply-product-link:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
 
 /* Thanh hiển thị tin nhắn đang Reply phía trên ô nhập liệu */
 .selene-chatbot .chatbot-reply-banner {
@@ -7420,6 +7581,56 @@ body p.empty-state-text {
   border-left: 3.5px solid #0084ff;
   gap: 10px;
   animation: chatbotReplySlide 0.18s ease-out;
+}
+.selene-chatbot .chatbot-reply-banner.is-product {
+  align-items: center;
+  padding: 7px 10px;
+}
+.selene-chatbot .chatbot-reply-banner-product {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+}
+.selene-chatbot .chatbot-reply-banner-thumb {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+.selene-chatbot .chatbot-reply-banner-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.selene-chatbot .chatbot-reply-banner-product-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.3;
+}
+.selene-chatbot .chatbot-reply-banner-product-price {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #9b2c3b;
+  line-height: 1.25;
+}
+.selene-chatbot .chatbot-reply-banner-product-original {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: #64748b;
+  text-decoration: line-through;
 }
 @keyframes chatbotReplySlide {
   from {

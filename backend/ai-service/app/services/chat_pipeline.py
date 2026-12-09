@@ -125,10 +125,16 @@ class ChatPipeline:
             and context.clarify_topic != "order_add"
             and bool(context.active_product_names)
         )
+        should_retrieve_compare = (
+            context.conversation_intent == "compare"
+            and bool(context.active_product_names)
+            and bool(context.rewritten_queries)
+        )
         should_retrieve = (
             not context.handoff_to_staff
             and (
                 should_retrieve_order_confirm
+                or should_retrieve_compare
                 or context.conversation_intent
                 not in ("compare", "chitchat", "order_handoff", "order_confirm", "clarify")
             )

@@ -28,6 +28,17 @@ _UNCLOSED_QUICK_REPLY_TAG_RE = re.compile(
     r"<<QUICK_REPLIES>>[\s\S]*$",
     flags=re.IGNORECASE,
 )
+_HANDOFF_TAG_RE = re.compile(
+    r"<<HANDOFF_TO_STAFF>>",
+    flags=re.IGNORECASE,
+)
+_UNCOVERED_POLICY_OR_STAFF_RE = re.compile(
+    r"(?:phí\s*ship|tiền\s*ship|ship\s*bao\s*nhiêu|giao\s*hàng\s*(?:mất|bao\s*lâu)|"
+    r"bảo\s*hành|địa\s*chỉ\s*shop|cửa\s*hàng\s*ở\s*đâu|giờ\s*mở\s*cửa|mấy\s*giờ\s*(?:mở|đóng)\s*cửa|"
+    r"(?:kiểm\s*tra|tra\s*cứu|xem\s*lại)\s*đơn(?:\s*hàng)?|"
+    r"(?:gặp|chuyển|nói\s*chuyện\s*với|liên\s*hệ)\s*(?:nhân\s*viên|tư\s*vấn\s*viên|cskh|hỗ\s*trợ))",
+    flags=re.IGNORECASE,
+)
 _MEASUREMENT_PREMISE_RE = re.compile(
     r"^\s*(?:với|theo|dựa trên|dựa vào)?\s*(?:chiều cao|cân nặng|số đo|thông số)[^,?]*,\s*",
     flags=re.IGNORECASE,
@@ -283,6 +294,25 @@ def _sanitize_quick_replies(items: list) -> list[str]:
         if len(result) >= 4:
             break
     return result
+
+
+def _extract_handoff_flag(raw_reply: str) -> tuple[str, bool]:
+    """Detect and strip <<HANDOFF_TO_STAFF>> tag from an LLM reply."""
+    text = (raw_reply or "").strip()
+    if not text:
+        return "", False
+    if _HANDOFF_TAG_RE.search(text):
+        cleaned = _HANDOFF_TAG_RE.sub("", text).strip()
+        return cleaned, True
+    return text, False
+
+
+def _format_support_handoff_reply() -> str:
+    return (
+        "Với thắc mắc này để đảm bảo thông tin chính xác nhất, "
+        "Selene xin phép chuyển cuộc trò chuyện sang cho **nhân viên hỗ trợ Selene** "
+        "để kiểm tra và hỗ trợ trực tiếp cho bạn ngay nhé! ✨"
+    )
 
 
 def _extract_quick_replies_from_reply(raw_reply: str) -> tuple[str, list[str] | None]:
@@ -632,10 +662,51 @@ def _format_fallback_reply(context: PipelineContext) -> str:
                 "Nếu bạn muốn chọn size chính xác, cứ nhắn chiều cao và cân nặng để Selene tư vấn nhé!"
             )
         if topic == "policy":
-            return (
-                "Về chính sách giao hàng, đổi trả hoặc hướng dẫn đặt hàng, bạn có thể nhắn trực tiếp thắc mắc cụ thể "
-                "(hoặc để lại số điện thoại để nhân viên Selene hỗ trợ chi tiết nhất cho bạn nhé!)."
-            )
+            msg_cf = (context.original_message or "").casefold()
+            sections: list[str] = []
+            if any(
+                kw in msg_cf
+                for kw in ("đổi", "trả hàng", "hoàn tiền", "hàng lỗi", "không vừa", "tem mác")
+            ):
+                sections.append(
+                    "**Chính sách đổi trả & hoàn tiền tại Selene:**\n"
+                    "- **Đổi / trả hàng**: Hỗ trợ đổi, trả miễn phí tại nhà nếu không hài lòng hoặc mặc không vừa "
+                    "(điều kiện: giữ sản phẩm và tem mác đầy đủ, liên hệ bộ phận hỗ trợ để được hướng dẫn).\n"
+                    "- **Hàng lỗi**: Cam kết hoàn tiền 100% khi hàng bị lỗi.\n"
+                    "- **Hoàn tiền đơn đã thanh toán bị hủy**: Khi đơn đã thanh toán bị hủy bởi admin/nhân viên, "
+                    "hệ thống sẽ gửi email hướng dẫn bạn liên hệ bộ phận hỗ trợ / hotline để được hoàn tiền."
+                )
+            if any(
+                kw in msg_cf
+                for kw in ("thanh toán", "chuyển khoản", "cod", "sepay", "vietqr", "qr", "trả tiền")
+            ):
+                sections.append(
+                    "**Chính sách thanh toán tại Selene** (hỗ trợ 3 phương thức):\n"
+                    "- **COD (Thanh toán khi nhận hàng)**: Đơn tạo ở trạng thái chờ xác nhận và gửi email xác nhận ngay.\n"
+                    "- **Chuyển khoản ngân hàng**: Đơn ở trạng thái chưa thanh toán, bạn chuyển khoản kèm mã tham chiếu đơn hàng để cửa hàng kiểm tra.\n"
+                    "- **Thanh toán QR qua SePay**: Quét mã VietQR với nội dung chuyển khoản bắt buộc là mã đơn hàng; "
+                    "hệ thống tự động xác nhận đã thanh toán khi nhận đủ số tiền và gửi email xác nhận."
+                )
+            if any(kw in msg_cf for kw in ("hủy đơn", "tự hủy", "huỷ đơn", "tự huỷ")):
+                sections.append(
+                    "**Chính sách hủy đơn hàng tại Selene:**\n"
+                    "- Khách hàng chỉ được tự hủy đối với đơn thanh toán **COD** và chỉ khi đơn đang ở trạng thái **Chờ xác nhận**.\n"
+                    "- Đơn thanh toán qua **Chuyển khoản ngân hàng** hoặc **SePay (QR)** không được phép tự hủy "
+                    "(vui lòng liên hệ bộ phận hỗ trợ / hotline nếu cần xử lý).\n"
+                    "- Khi hủy đơn thành công, hệ thống tự động hoàn lại tồn kho và gửi email thông báo hủy đơn."
+                )
+            if sections:
+                if _UNCOVERED_POLICY_OR_STAFF_RE.search(msg_cf):
+                    context.handoff_to_staff = True
+                    context.handoff_reason = "unclear_or_policy_support"
+                    sections.append(
+                        "Với các thông tin còn lại chưa rõ, Selene xin phép chuyển cuộc trò chuyện sang cho "
+                        "**nhân viên hỗ trợ Selene** để kiểm tra và tư vấn chính xác nhất cho bạn nhé! ✨"
+                    )
+                return "\n\n".join(sections)
+            context.handoff_to_staff = True
+            context.handoff_reason = "unclear_or_policy_support"
+            return _format_support_handoff_reply()
         return "Bạn cho Selene biết thêm tiêu chí hoặc câu hỏi cụ thể để mình hỗ trợ chuẩn xác nhất nhé!"
 
     if context.conversation_intent == "chitchat":
@@ -953,7 +1024,10 @@ class ResponseWorker(BaseWorker):
             context.source = "order-confirm"
             return context
         if context.handoff_to_staff:
-            context.reply = _format_order_handoff_reply(context)
+            if context.handoff_reason == "order_intent":
+                context.reply = _format_order_handoff_reply(context)
+            else:
+                context.reply = _format_support_handoff_reply()
             context.retrieved_items = []
             context.quick_replies = []
             context.source = "handoff"
@@ -970,9 +1044,12 @@ class ResponseWorker(BaseWorker):
 
         if not self.llm_client.is_configured():
             context.reply = _format_fallback_reply(context)
-            context.source = "qdrant-fallback"
-            if context.is_accessory_request:
+            context.source = "handoff" if context.handoff_to_staff else "qdrant-fallback"
+            if context.is_accessory_request or context.handoff_to_staff:
                 context.retrieved_items = []
+            if context.handoff_to_staff:
+                context.quick_replies = []
+                return context
             context.quick_replies = _ensure_single_product_accessory_quick_reply(
                 _build_contextual_quick_replies(
                     context.reply,
@@ -1074,13 +1151,17 @@ class ResponseWorker(BaseWorker):
         if context.conversation_intent == "compare":
             system_prompt = (
                 f"{system_prompt}\n\n"
-                "CHẾ ĐỘ SO SÁNH (QUAN TRỌNG):\n"
-                "Khách hàng đang nhờ so sánh hoặc chọn giữa nhiều mẫu/màu trang phục (trong ảnh hoặc trong câu hỏi). "
+                "CHẾ ĐỘ SO SÁNH / TƯ VẤN KHI KHÁCH PHÂN VÂN (QUAN TRỌNG):\n"
+                "Khách hàng đang so sánh hoặc phân vân, lưỡng lự giữa các sản phẩm đã được tư vấn (hoặc các mẫu/màu trong ảnh). "
                 "Hãy thực hiện đúng các bước sau:\n"
-                "- Nhận diện đầy đủ từng mẫu/màu theo thứ tự rõ ràng (ví dụ: Mẫu/Màu 1 bên trái, Mẫu/Màu 2 bên phải...).\n"
-                "- Nêu **ưu điểm** và **nhược điểm (điểm cần cân nhắc) một cách tinh tế, khéo léo, lịch sự** cho từng mẫu/màu "
-                "dựa trên đúng bối cảnh/dịp khách hỏi (ví dụ: đi biển, đi tiệc, khai trương, tôn da, độ nổi bật, sự thoải mái...).\n"
-                "- Kết luận nhẹ nhàng, rõ ràng nên chọn mẫu/màu nào phù hợp nhất và lý do.\n"
+                "- Gọi tên đầy đủ, chính xác từng sản phẩm/mẫu/màu đang được cân nhắc theo thứ tự rõ ràng.\n"
+                "- Với **từng sản phẩm**, hãy trình bày tách bạch và rõ ràng:\n"
+                "  * **Ưu điểm**: điểm mạnh nổi bật về phom dáng, chất liệu, màu sắc, phong cách, mức giá hoặc độ ứng dụng.\n"
+                "  * **Khuyết điểm (điểm cần cân nhắc)**: nêu một cách tinh tế, khách quan, lịch sự (dựa trên dữ liệu `qdrant_results` nếu có, không tự bịa).\n"
+                "- **BẮT BUỘC gắn chặt phần phân tích ưu/khuyết điểm với đúng nhu cầu và mục đích sử dụng của khách hàng** "
+                "(dịp mặc, môi trường đi làm/đi chơi/dự tiệc, sự thoải mái, tôn dáng, thời tiết, ngân sách...). "
+                "Nếu khách chưa nêu rõ mục đích sử dụng, hãy đối chiếu theo các hoàn cảnh mặc phổ biến nhất của từng mẫu và hỏi nhẹ thêm mục đích chính để chốt giúp khách.\n"
+                "- Kết luận rõ ràng, nhẹ nhàng: **nên chọn sản phẩm nào cho nhu cầu nào** (hoặc mẫu nào phù hợp nhất với mục đích khách đã nêu và lý do).\n"
                 "- TUYỆT ĐỐI KHÔNG gợi ý thêm sản phẩm mới của cửa hàng."
             )
         elif context.conversation_intent == "clarify":
@@ -1100,7 +1181,8 @@ class ResponseWorker(BaseWorker):
                 "  * `measurement`: mời khách nhắn chiều cao, cân nặng (hoặc số đo) để chọn size chuẩn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
                 "  * `color` / `material` / `style` / `fit_length`: hỏi lại tiêu chí tương ứng và đưa đúng 2–4 lựa chọn thuộc tiêu chí đó trong `<<QUICK_REPLIES>>`.\n"
                 "  * `size_guide`: trình bày rõ bảng size chuẩn của Selene và mời khách gửi số đo nếu cần tư vấn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
-                "  * `policy` / `general_advice`: trả lời ngắn gọn, hữu ích đúng câu hỏi chung (không bịa chính sách nếu không có trong ngữ cảnh), kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`."
+                "  * `policy`: trả lời chính xác, rõ ràng, thân thiện dựa trên mục **Chính sách chính thức của cửa hàng Selene** ở trên (đổi trả & hoàn tiền, thanh toán, hủy đơn hàng). Nếu câu hỏi thuộc nội dung chưa có trong chính sách trên, cần tra cứu/xử lý đơn hàng cụ thể hoặc chưa rõ: KHÔNG tự bịa, hãy thông báo lịch sự rằng Selene xin phép chuyển sang **nhân viên hỗ trợ Selene** và thêm thẻ `<<HANDOFF_TO_STAFF>>` ở cuối câu trả lời; kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
+                "  * `general_advice`: trả lời ngắn gọn, hữu ích đúng câu hỏi chung (nếu chưa rõ hoặc cần nhân viên kiểm tra, chuyển sang nhân viên kèm `<<HANDOFF_TO_STAFF>>`), kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`."
             )
         elif context.conversation_intent == "chitchat":
             system_prompt = (
@@ -1287,9 +1369,17 @@ class ResponseWorker(BaseWorker):
                 timeout=settings.response_timeout,
             )
             if ai_reply:
-                clean_reply, llm_quick_replies = _extract_quick_replies_from_reply(ai_reply)
+                ai_reply_no_handoff, handoff_requested = _extract_handoff_flag(ai_reply)
+                clean_reply, llm_quick_replies = _extract_quick_replies_from_reply(ai_reply_no_handoff)
                 if clean_reply:
                     context.reply = clean_reply
+                    if handoff_requested:
+                        context.handoff_to_staff = True
+                        context.handoff_reason = "unclear_or_policy_support"
+                        context.retrieved_items = []
+                        context.quick_replies = []
+                        context.source = "handoff"
+                        return context
                     context.source = settings.llm_provider.lower()
                     # Đồng bộ danh sách products trả về với những sản phẩm AI thực sự nhắc tới trong câu trả lời
                     if context.conversation_intent in ("compare", "chitchat", "clarify") or context.is_accessory_request:
@@ -1346,9 +1436,12 @@ class ResponseWorker(BaseWorker):
             logger.error("ResponseWorker LLM error: %r", exc)
 
         context.reply = _format_fallback_reply(context)
-        context.source = "qdrant-fallback"
-        if context.is_accessory_request:
+        context.source = "handoff" if context.handoff_to_staff else "qdrant-fallback"
+        if context.is_accessory_request or context.handoff_to_staff:
             context.retrieved_items = []
+        if context.handoff_to_staff:
+            context.quick_replies = []
+            return context
         context.quick_replies = _ensure_single_product_accessory_quick_reply(
             _build_contextual_quick_replies(
                 context.reply,

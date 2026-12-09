@@ -41,6 +41,7 @@ export const MessageService = {
       customer_id,
       content,
       reply_to_message_id = null,
+      reply_product = null,
       sender_type = "user",
       styling_metadata = null,
       files = null,
@@ -69,6 +70,7 @@ export const MessageService = {
         customer_id,
         content,
         reply_to_message_id,
+        reply_product,
         sender_type,
         files,
         file,
@@ -263,6 +265,7 @@ export const MessageService = {
     const messageId = crypto.randomUUID();
     const createdMessage = await MessageModel.create({
       stylingMetadata: styling_metadata,
+      replyProduct: reply_product,
       messageId,
       conversationId: conversation.conversation_id,
       senderId:
@@ -271,6 +274,7 @@ export const MessageService = {
       messageType: "text",
       content: cleanContent,
       replyToMessageId: reply_to_message_id || null,
+      replyProduct: reply_product,
       status: "sent",
     });
 
@@ -332,6 +336,7 @@ export const MessageService = {
             content: parentMsg.content,
             attachments: parentMsg.attachments || [],
             created_at: parentMsg.created_at,
+            ...(createdMessage.reply_product ? { reply_product: createdMessage.reply_product } : {}),
           };
         }
       } catch (err) {
@@ -358,6 +363,7 @@ export const MessageService = {
       message_type: "text",
       content: createdMessage.content,
       ...(createdMessage.outfits ? { outfits: createdMessage.outfits, products: createdMessage.products, styling_state: createdMessage.styling_state, quick_replies: createdMessage.quick_replies } : {}),
+      ...(createdMessage.reply_product ? { reply_product: createdMessage.reply_product } : {}),
       attachments: [],
       reply_to_message_id: createdMessage.reply_to_message_id || null,
       reply_to: replyToData,
@@ -418,6 +424,7 @@ export const MessageService = {
       content = "",
       caption = "",
       reply_to_message_id = null,
+      reply_product = null,
       sender_type = "user",
     } = {},
   ) => {
@@ -695,6 +702,7 @@ export const MessageService = {
       fileSize: firstAtt?.file_size || null,
       fileType: firstAtt?.file_type || null,
       replyToMessageId: reply_to_message_id || null,
+      replyProduct: reply_product,
       status: "sent",
     });
 
@@ -756,6 +764,7 @@ export const MessageService = {
             content: parentMsg.content,
             attachments: parentMsg.attachments || [],
             created_at: parentMsg.created_at,
+            ...(createdMessage.reply_product ? { reply_product: createdMessage.reply_product } : {}),
           };
         }
       } catch (err) {
@@ -781,6 +790,7 @@ export const MessageService = {
           : "staff",
       message_type: finalMessageType,
       content: createdMessage.content,
+      ...(createdMessage.reply_product ? { reply_product: createdMessage.reply_product } : {}),
       attachments: savedAtts,
       file_url: mainAtt?.file_url || null,
       file_name: mainAtt?.file_name || null,
@@ -810,6 +820,7 @@ export const MessageService = {
     user,
     {
       reply_to_message_id,
+      reply_product = null,
       content = "",
       caption = "",
       message_type = null,
@@ -1053,6 +1064,7 @@ export const MessageService = {
       fileSize: firstAtt?.file_size || null,
       fileType: firstAtt?.file_type || null,
       replyToMessageId: parentMessage.message_id,
+      replyProduct: reply_product,
       status: "sent",
     });
 
@@ -1107,6 +1119,7 @@ export const MessageService = {
       content: parentMessage.content,
       attachments: parentMessage.attachments || [],
       created_at: parentMessage.created_at,
+      ...(createdMessage.reply_product ? { reply_product: createdMessage.reply_product } : {}),
     };
 
     const savedAtts = createdMessage.attachments || [];
@@ -1124,6 +1137,7 @@ export const MessageService = {
           : "staff",
       message_type: finalMessageType,
       content: createdMessage.content,
+      ...(createdMessage.reply_product ? { reply_product: createdMessage.reply_product } : {}),
       attachments: savedAtts,
       file_url: mainAtt?.file_url || null,
       file_name: mainAtt?.file_name || null,
@@ -1157,6 +1171,7 @@ export const MessageService = {
       content = "",
       caption = "",
       reply_to_message_id = null,
+      reply_product = null,
       sender_type = "user",
     } = {},
   ) => {
@@ -1414,6 +1429,7 @@ export const MessageService = {
         senderType,
         messageType: finalMessageType,
         stylingMetadata: msg.styling_metadata,
+        replyProduct: msg.reply_product || null,
         content: cleanContent,
         attachments: finalAttachments,
         fileUrl: firstAtt?.file_url || null,
@@ -1443,6 +1459,7 @@ export const MessageService = {
         message_type: createdMessage.message_type || finalMessageType,
         content: createdMessage.content,
         ...(createdMessage.outfits ? { outfits: createdMessage.outfits, products: createdMessage.products, styling_state: createdMessage.styling_state, quick_replies: createdMessage.quick_replies } : {}),
+        ...(createdMessage.reply_product ? { reply_product: createdMessage.reply_product } : {}),
         attachments: savedAtts,
         file_url: mainAtt?.file_url || null,
         file_name: mainAtt?.file_name || null,

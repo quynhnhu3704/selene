@@ -30,17 +30,61 @@ export function stylingMetadata(value) {
   return result;
 }
 
-export function encodeStyling(content, metadata, senderType) {
+export function sanitizeReplyProduct(value) {
+  if (!value || typeof value !== 'object') return null;
+  const productId = String(value.product_id || value.id || '').trim().slice(0, 100);
+  const productName = String(value.product_name || value.name || '').trim().slice(0, 200);
+  if (!productId && !productName) return null;
+  const rawImage = typeof value.image_url === 'string'
+    ? value.image_url
+    : Array.isArray(value.image_urls) && typeof value.image_urls[0] === 'string'
+      ? value.image_urls[0]
+      : typeof value.payload?.image_url === 'string'
+        ? value.payload.image_url
+        : null;
+  const trimmedImage = rawImage ? rawImage.trim() : '';
+  const imageUrl = trimmedImage && !/data:image|;base64,/i.test(trimmedImage) && /^(https?:\/\/|\/)/i.test(trimmedImage)
+    ? trimmedImage.slice(0, 1000)
+    : null;
+  const toPrice = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const result = {
+    id: productId,
+    product_id: productId,
+    product_name: productName,
+    image_url: imageUrl,
+    original_price: toPrice(value.original_price),
+    discount_price: toPrice(value.discount_price),
+  };
+  if (JSON.stringify(result).length > 2000) return null;
+  return result;
+}
+
+export function encodeStyling(content, metadata, senderType, replyProduct = null) {
   const safe = senderType === 'ai' ? stylingMetadata(metadata) : null;
-  return safe ? JSON.stringify({ selene_styling_v1: true, text: content, metadata: safe }) : content;
+  if (safe) return JSON.stringify({ selene_styling_v1: true, text: content, metadata: safe });
+  const safeReplyProduct = sanitizeReplyProduct(replyProduct);
+  if (safeReplyProduct) {
+    return JSON.stringify({ selene_reply_product_v1: true, text: content, reply_product: safeReplyProduct });
+  }
+  return content;
 }
 
 export function decodeStyling(content, senderType) {
-  if (senderType !== 'ai' || typeof content !== 'string' || !content.startsWith('{')) return { content };
+  if (typeof content !== 'string' || !content.startsWith('{')) return { content };
   try {
     const parsed = JSON.parse(content);
-    if (parsed.selene_styling_v1 === true && typeof parsed.text === 'string') {
+    if (senderType === 'ai' && parsed.selene_styling_v1 === true && typeof parsed.text === 'string') {
       return { content: parsed.text, ...(stylingMetadata(parsed.metadata) || {}) };
+    }
+    if (parsed.selene_reply_product_v1 === true && typeof parsed.text === 'string') {
+      const safeReplyProduct = sanitizeReplyProduct(parsed.reply_product);
+      return safeReplyProduct
+        ? { content: parsed.text, reply_product: safeReplyProduct }
+        : { content: parsed.text };
     }
   } catch { /* Legacy plain text remains unchanged. */ }
   return { content };

@@ -552,6 +552,56 @@ class RetrievalWorker(BaseWorker):
 
         items = [_build_retrieved_item(hit) for hit in matched_hits]
         items = await self._verify_and_enrich_items(items, filter_out_of_stock=False)
+        context.active_product_ids = [item.product_id or item.id for item in items]
+        context.retrieved_items = items
+        context.matched = bool(items)
+        return context
+
+    async def _retrieve_compare_products(self, context: PipelineContext) -> PipelineContext:
+        """Fetch exact product details (with stock & descriptions) for products being compared."""
+        target_names = [
+            name.strip() for name in (context.active_product_names or []) if str(name).strip()
+        ]
+        if not target_names:
+            context.retrieved_items = []
+            context.matched = False
+            return context
+
+        try:
+            query_vectors = await asyncio.wait_for(
+                self.embedding_client.embed_batch(target_names, task="retrieval.query"),
+                timeout=settings.embedding_timeout + 2,
+            )
+        except Exception as exc:
+            logger.warning("Compare product lookup embedding skipped: %r", exc)
+            context.retrieved_items = []
+            context.matched = False
+            return context
+
+        ranked_lists = await asyncio.gather(
+            *(
+                asyncio.to_thread(
+                    self.qdrant_client.search,
+                    query_vector=vec,
+                    limit=10,
+                )
+                for vec in query_vectors
+            )
+        )
+
+        matched_hits: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+        for name, ranked in zip(target_names, ranked_lists):
+            for hit in ranked:
+                key = _hit_dedup_key(hit)
+                if key not in seen_keys and _matches_active_name(hit, [name]):
+                    seen_keys.add(key)
+                    matched_hits.append(dict(hit))
+                    break
+
+        items = [_build_retrieved_item(hit) for hit in matched_hits]
+        items = await self._verify_and_enrich_items(items, filter_out_of_stock=False)
+        context.active_product_ids = [item.product_id or item.id for item in items]
         context.retrieved_items = items
         context.matched = bool(items)
         return context
@@ -568,6 +618,8 @@ class RetrievalWorker(BaseWorker):
                 return context
         if context.conversation_intent == "order_confirm":
             return await self._retrieve_order_confirm_products(context)
+        if context.conversation_intent == "compare" and context.active_product_names:
+            return await self._retrieve_compare_products(context)
         queries = context.rewritten_queries or (
             [context.rewritten_query] if context.rewritten_query else [context.original_message]
         )
@@ -654,16 +706,24 @@ class RetrievalWorker(BaseWorker):
                 for h in pinned_hits
             ]
             pinned_id_set = set(context.active_product_ids)
-            remaining_hits = [h for h in rrf_hits if _hit_dedup_key(h) not in pinned_keys]
-            final_limit = max(context.top_k, len(pinned_hits) + 1)
-            candidate_hits = (pinned_hits + remaining_hits)[: max(final_limit * 2, 12)]
-            candidate_items = [_build_retrieved_item(hit) for hit in candidate_hits]
-            items = await self._verify_and_enrich_items(
-                candidate_items,
-                filter_out_of_stock=True,
-                pinned_ids=pinned_id_set,
-            )
-            items = items[:final_limit]
+            if len(context.active_product_names) >= 2 and len(pinned_hits) >= len(context.active_product_names):
+                candidate_items = [_build_retrieved_item(hit) for hit in pinned_hits]
+                items = await self._verify_and_enrich_items(
+                    candidate_items,
+                    filter_out_of_stock=False,
+                    pinned_ids=pinned_id_set,
+                )
+            else:
+                remaining_hits = [h for h in rrf_hits if _hit_dedup_key(h) not in pinned_keys]
+                final_limit = max(context.top_k, len(pinned_hits) + 1)
+                candidate_hits = (pinned_hits + remaining_hits)[: max(final_limit * 2, 12)]
+                candidate_items = [_build_retrieved_item(hit) for hit in candidate_hits]
+                items = await self._verify_and_enrich_items(
+                    candidate_items,
+                    filter_out_of_stock=True,
+                    pinned_ids=pinned_id_set,
+                )
+                items = items[:final_limit]
         elif context.conversation_intent == "alternative":
             context.active_product_ids = []
             excluded = context.excluded_product_names or context.active_product_names

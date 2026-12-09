@@ -794,9 +794,51 @@ function Chatbot() {
     }
   }, [replyingTo]);
 
+  // Chuẩn hóa thông tin sản phẩm được tag trong reply (nếu có)
+  const extractReplyProduct = (replyObj, parentMsg = null) => {
+    const raw =
+      replyObj?.reply_product ||
+      replyObj?._replyProduct ||
+      parentMsg?.reply_product ||
+      null;
+    if (!raw || typeof raw !== "object") return null;
+    const productId = String(raw.product_id || raw.id || "").trim();
+    const productName = String(raw.product_name || raw.name || "").trim();
+    if (!productId && !productName) return null;
+    const imageUrl =
+      raw.image_url ||
+      (Array.isArray(raw.image_urls) ? raw.image_urls[0] : raw.image_urls) ||
+      raw.payload?.image_url ||
+      (Array.isArray(raw.payload?.image_urls)
+        ? raw.payload.image_urls[0]
+        : raw.payload?.image_urls) ||
+      null;
+    const currentPrice = Number(raw.discount_price ?? raw.original_price ?? 0);
+    const originalPrice = Number(raw.original_price ?? 0);
+    return {
+      id: productId,
+      product_id: productId,
+      product_name: productName,
+      image_url: imageUrl,
+      original_price: Number.isFinite(originalPrice) && originalPrice > 0 ? originalPrice : null,
+      discount_price:
+        raw.discount_price != null && Number.isFinite(Number(raw.discount_price))
+          ? Number(raw.discount_price)
+          : null,
+      currentPrice: Number.isFinite(currentPrice) && currentPrice > 0 ? currentPrice : 0,
+      hasDiscount: originalPrice > currentPrice && currentPrice > 0,
+    };
+  };
+
   // Trích xuất text xem trước của tin nhắn reply
   const getReplyPreview = (msg) => {
     if (!msg) return "";
+    const replyProduct = extractReplyProduct(msg);
+    if (replyProduct) {
+      return replyProduct.currentPrice > 0
+        ? `${replyProduct.product_name} (${replyProduct.currentPrice.toLocaleString("vi-VN")} đ)`
+        : replyProduct.product_name;
+    }
     if (msg.message_type === "image") {
       return msg.content && msg.content !== "[Hình ảnh]"
         ? `[Hình ảnh] ${msg.content}`
@@ -811,7 +853,14 @@ function Chatbot() {
     if (msg.attachments && msg.attachments.length > 0) {
       return `[Tệp đính kèm] ${msg.attachments[0].file_name || ""}`;
     }
-    return msg.content || msg.text || "Tin nhắn";
+    const rawText = String(msg.content || msg.text || "")
+      .replace(/<<QUICK_REPLIES>>[\s\S]*?(?:<<\/QUICK_REPLIES>>|$)/gi, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*\n]+)\*/g, "$1")
+      .replace(/`([^`\n]+)`/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+    return rawText || "Tin nhắn";
   };
 
   // Xác định tên người gửi của tin nhắn được reply
@@ -1482,6 +1531,11 @@ function Chatbot() {
             content: String(m.content || m.text || "").slice(0, 2000),
             created_at: m.created_at || new Date().toISOString(),
             reply_to_guest_message_id: m.reply_to_message_id || null,
+            reply_product:
+              m.reply_product ||
+              m.reply_to?.reply_product ||
+              m.reply_to?._replyProduct ||
+              null,
             attachments: normalizedAttachments,
           };
         })
@@ -1764,6 +1818,17 @@ function Chatbot() {
     const filesToSend = isOverride ? [] : [...selectedFiles];
     const previewsToSend = isOverride ? [] : [...filePreviews];
     const replying = replyingTo;
+    const replyProductObj = extractReplyProduct(replying);
+    const replyProductPayload = replyProductObj
+      ? {
+          id: replyProductObj.product_id,
+          product_id: replyProductObj.product_id,
+          product_name: replyProductObj.product_name,
+          image_url: replyProductObj.image_url,
+          original_price: replyProductObj.original_price,
+          discount_price: replyProductObj.discount_price,
+        }
+      : null;
 
     const isReplyingToStaff =
       replying?.sender_role === "staff" || replying?.sender_role === "admin";
@@ -1875,7 +1940,12 @@ function Chatbot() {
         message_type: optimisticMessageType,
         attachments: optimisticAttachments,
         reply_to_message_id: replying?.message_id || null,
-        reply_to: replying || null,
+        reply_product: replyProductPayload,
+        reply_to: replying
+          ? replyProductPayload
+            ? { ...replying, reply_product: replyProductPayload }
+            : replying
+          : null,
         created_at: new Date().toISOString(),
       };
       localPreviewMeta = {
@@ -1946,7 +2016,12 @@ function Chatbot() {
           file_type: img.mime_type,
         })),
         reply_to_message_id: replying?.message_id || null,
-        reply_to: replying || null,
+        reply_product: replyProductPayload,
+        reply_to: replying
+          ? replyProductPayload
+            ? { ...replying, reply_product: replyProductPayload }
+            : replying
+          : null,
         created_at: new Date().toISOString(),
       };
       const historyPayload = (messagesRef.current || messages)
@@ -2097,6 +2172,9 @@ function Chatbot() {
             filesToSend.forEach((f) => formData.append("files", f));
             if (text) formData.append("content", text);
             formData.append("reply_to_message_id", replying.message_id);
+            if (replyProductPayload) {
+              formData.append("reply_product", JSON.stringify(replyProductPayload));
+            }
             if (conversationIdRef.current) {
               formData.append("conversation_id", conversationIdRef.current);
             }
@@ -2105,6 +2183,7 @@ function Chatbot() {
             res = await replyMessage(replying.message_id, {
               content: text,
               conversation_id: conversationIdRef.current || undefined,
+              ...(replyProductPayload ? { reply_product: replyProductPayload } : {}),
             });
           }
         } else if (hasFiles) {
@@ -2740,31 +2819,84 @@ function Chatbot() {
                           className={`bubble ${isCustomer ? "user" : "bot"}${hasReactions ? " has-reactions" : ""}`}
                         >
                           {/* Trích dẫn tin nhắn reply nếu có */}
-                          {msg.reply_to && (
-                            <div
-                              className="chatbot-reply-quote"
-                              onClick={() =>
-                                scrollToMessage(msg.reply_to.message_id)
-                              }
-                              title="Bấm để cuộn đến tin nhắn gốc"
-                            >
-                              <div className="chatbot-reply-quote-sender">
-                                <svg
-                                  width="10"
-                                  height="10"
-                                  viewBox="0 0 24 24"
-                                  fill="currentColor"
-                                  className="me-1"
+                          {msg.reply_to &&
+                            (() => {
+                              const quotedProduct = extractReplyProduct(
+                                msg.reply_to,
+                                msg,
+                              );
+                              return (
+                                <div
+                                  className={`chatbot-reply-quote${quotedProduct ? " is-product" : ""}`}
+                                  onClick={() =>
+                                    scrollToMessage(msg.reply_to.message_id)
+                                  }
+                                  title="Bấm để cuộn đến tin nhắn gốc"
                                 >
-                                  <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
-                                </svg>
-                                <span>{getReplySenderName(msg.reply_to)}</span>
-                              </div>
-                              <div className="chatbot-reply-quote-text">
-                                {getReplyPreview(msg.reply_to)}
-                              </div>
-                            </div>
-                          )}
+                                  <div className="chatbot-reply-quote-sender">
+                                    <svg
+                                      width="10"
+                                      height="10"
+                                      viewBox="0 0 24 24"
+                                      fill="currentColor"
+                                      className="me-1"
+                                    >
+                                      <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
+                                    </svg>
+                                    <span>
+                                      {quotedProduct
+                                        ? `${getReplySenderName(msg.reply_to)} · Sản phẩm`
+                                        : getReplySenderName(msg.reply_to)}
+                                    </span>
+                                  </div>
+                                  {quotedProduct ? (
+                                    <div className="chatbot-reply-product">
+                                      <div className="chatbot-reply-product-thumb">
+                                        <ProductImage
+                                          src={quotedProduct.image_url}
+                                          alt={quotedProduct.product_name}
+                                        />
+                                      </div>
+                                      <div className="chatbot-reply-product-info">
+                                        <div className="chatbot-reply-product-name">
+                                          {quotedProduct.product_name}
+                                        </div>
+                                        {quotedProduct.currentPrice > 0 && (
+                                          <div className="chatbot-reply-product-price-row">
+                                            <span className="chatbot-reply-product-price">
+                                              {quotedProduct.currentPrice.toLocaleString("vi-VN")}{" "}
+                                              đ
+                                            </span>
+                                            {quotedProduct.hasDiscount && (
+                                              <span className="chatbot-reply-product-original">
+                                                {quotedProduct.original_price.toLocaleString("vi-VN")}{" "}
+                                                đ
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                      {quotedProduct.product_id && (
+                                        <Link
+                                          to={`/san-pham/${encodeURIComponent(quotedProduct.product_id)}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="chatbot-reply-product-link"
+                                          title="Xem chi tiết sản phẩm"
+                                          onClick={(e) => e.stopPropagation()}
+                                        >
+                                          <i className="bi bi-box-arrow-up-right" />
+                                        </Link>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="chatbot-reply-quote-text">
+                                      {getReplyPreview(msg.reply_to)}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                           {isStaff && !showExternalStaffBadge && (
                             <span className="sender-badge">
@@ -3124,6 +3256,7 @@ function Chatbot() {
                               ...msg,
                               content: `${product.product_name} (${currentPrice.toLocaleString("vi-VN")} đ)`,
                               _replyProduct: product,
+                              reply_product: product,
                             };
 
                             return (
@@ -3499,39 +3632,97 @@ function Chatbot() {
           )}
 
           {/* Thanh hiển thị tin nhắn đang được Reply */}
-          {replyingTo && (
-            <div className="chatbot-reply-banner">
-              <div className="chatbot-reply-banner-body">
-                <div className="chatbot-reply-banner-title">
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="#0084ff"
-                    className="me-1"
-                    style={{ display: "inline-block", verticalAlign: "-2px" }}
-                  >
-                    <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
-                  </svg>
-                  <span>Trả lời</span>
-                </div>
+          {replyingTo &&
+            (() => {
+              const bannerProduct = extractReplyProduct(replyingTo);
+              return (
                 <div
-                  className="chatbot-reply-banner-text"
-                  title={getReplyPreview(replyingTo)}
+                  className={`chatbot-reply-banner${bannerProduct ? " is-product" : ""}`}
                 >
-                  {getReplyPreview(replyingTo)}
+                  {bannerProduct ? (
+                    <div className="chatbot-reply-banner-product">
+                      <div className="chatbot-reply-banner-thumb">
+                        <ProductImage
+                          src={bannerProduct.image_url}
+                          alt={bannerProduct.product_name}
+                        />
+                      </div>
+                      <div className="chatbot-reply-banner-body">
+                        <div className="chatbot-reply-banner-title">
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="#0084ff"
+                            className="me-1"
+                            style={{
+                              display: "inline-block",
+                              verticalAlign: "-2px",
+                            }}
+                          >
+                            <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
+                          </svg>
+                          <span>Trả lời sản phẩm</span>
+                        </div>
+                        <div
+                          className="chatbot-reply-banner-product-name"
+                          title={bannerProduct.product_name}
+                        >
+                          {bannerProduct.product_name}
+                        </div>
+                        {bannerProduct.currentPrice > 0 && (
+                          <div className="chatbot-reply-banner-product-price">
+                            <span>
+                              {bannerProduct.currentPrice.toLocaleString("vi-VN")}{" "}
+                              đ
+                            </span>
+                            {bannerProduct.hasDiscount && (
+                              <span className="chatbot-reply-banner-product-original">
+                                {bannerProduct.original_price.toLocaleString("vi-VN")}{" "}
+                                đ
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="chatbot-reply-banner-body">
+                      <div className="chatbot-reply-banner-title">
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="#0084ff"
+                          className="me-1"
+                          style={{
+                            display: "inline-block",
+                            verticalAlign: "-2px",
+                          }}
+                        >
+                          <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
+                        </svg>
+                        <span>Trả lời</span>
+                      </div>
+                      <div
+                        className="chatbot-reply-banner-text"
+                        title={getReplyPreview(replyingTo)}
+                      >
+                        {getReplyPreview(replyingTo)}
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="chatbot-reply-banner-close"
+                    onClick={() => setReplyingTo(null)}
+                    title="Hủy trả lời (Esc)"
+                  >
+                    <i className="bi bi-x-lg" />
+                  </button>
                 </div>
-              </div>
-              <button
-                type="button"
-                className="chatbot-reply-banner-close"
-                onClick={() => setReplyingTo(null)}
-                title="Hủy trả lời (Esc)"
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-          )}
+              );
+            })()}
 
           <div className="chatbot-input-area">
             <input
