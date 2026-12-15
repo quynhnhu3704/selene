@@ -7,6 +7,58 @@ import Address from "../../../../components/common/Address";
 import defaultAvatar from "../../../../assets/images/default-avatar.png";
 import DatePicker from "../../../../components/common/DatePicker";
 
+const BODY_NUMERIC_FIELDS = [
+  {
+    name: "height",
+    label: "Chiều cao",
+    unit: "cm",
+    placeholder: "Nhập chiều cao (cm)",
+  },
+  {
+    name: "weight",
+    label: "Cân nặng",
+    unit: "kg",
+    placeholder: "Nhập cân nặng (kg)",
+  },
+  {
+    name: "bust",
+    label: "Vòng ngực",
+    unit: "cm",
+    placeholder: "Nhập vòng ngực (cm)",
+  },
+  {
+    name: "waist",
+    label: "Vòng eo",
+    unit: "cm",
+    placeholder: "Nhập vòng eo (cm)",
+  },
+  {
+    name: "hip",
+    label: "Vòng mông",
+    unit: "cm",
+    placeholder: "Nhập vòng mông (cm)",
+  },
+];
+
+const BODY_SHAPE_OPTIONS = [
+  "Đồng hồ cát",
+  "Quả lê",
+  "Quả táo",
+  "Hình chữ nhật",
+  "Tam giác ngược",
+];
+
+const SKIN_TONE_OPTIONS = [
+  "Trắng sáng",
+  "Trắng hồng",
+  "Trung bình",
+  "Vàng ấm",
+  "Ngăm",
+];
+
+const toInputString = (value) =>
+  value !== undefined && value !== null ? String(value) : "";
+
 export default function InfoPanel({ profile, setProfile }) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
@@ -17,13 +69,22 @@ export default function InfoPanel({ profile, setProfile }) {
     dob: "",
     identity_card: "",
     address: "",
+    height: "",
+    weight: "",
+    body_shape: "",
+    bust: "",
+    waist: "",
+    hip: "",
+    skin_tone: "",
   });
   const isStaff = [1, 2].includes(Number(profile?.role_id));
   const [errors, setErrors] = useState({});
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState(defaultAvatar);
-  const [genderOpen, setGenderOpen] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState(null);
   const genderRef = useRef(null);
+  const bodyShapeRef = useRef(null);
+  const skinToneRef = useRef(null);
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const phoneRegex = /^0\d{9}$/;
   const getRoleName = (roleId) => {
@@ -65,13 +126,13 @@ export default function InfoPanel({ profile, setProfile }) {
     }));
   };
 
-  const handleGenderSelect = (gender) => {
+  const handleSelectField = (field, value) => {
     setForm((prev) => ({
       ...prev,
-      gender,
+      [field]: value,
     }));
 
-    setGenderOpen(false);
+    setOpenDropdown(null);
   };
 
   const handleAvatarChange = (e) => {
@@ -92,6 +153,13 @@ export default function InfoPanel({ profile, setProfile }) {
       dob: profile.dob || "",
       identity_card: profile.identity_card || "",
       address: profile.address || "",
+      height: toInputString(profile.height),
+      weight: toInputString(profile.weight),
+      body_shape: profile.body_shape || "",
+      bust: toInputString(profile.bust),
+      waist: toInputString(profile.waist),
+      hip: toInputString(profile.hip),
+      skin_tone: profile.skin_tone || "",
     });
     setAvatarPreview(profile?.avatar_url || defaultAvatar);
     setAvatarFile(null);
@@ -138,6 +206,15 @@ export default function InfoPanel({ profile, setProfile }) {
       newErrors.identity_card = "CCCD phải gồm 12 chữ số";
     }
 
+    for (const { name, label } of BODY_NUMERIC_FIELDS) {
+      const raw = toInputString(form[name]).trim();
+      if (!raw) continue;
+      const num = Number(raw);
+      if (!Number.isFinite(num) || num <= 0) {
+        newErrors[name] = `${label} phải là số dương hợp lệ`;
+      }
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -153,6 +230,13 @@ export default function InfoPanel({ profile, setProfile }) {
       data.append("phone_number", form.phone_number.trim());
       data.append("gender", form.gender);
       data.append("dob", form.dob);
+      data.append("height", toInputString(form.height).trim());
+      data.append("weight", toInputString(form.weight).trim());
+      data.append("body_shape", form.body_shape);
+      data.append("bust", toInputString(form.bust).trim());
+      data.append("waist", toInputString(form.waist).trim());
+      data.append("hip", toInputString(form.hip).trim());
+      data.append("skin_tone", form.skin_tone);
       if (isStaff) {
         data.append("identity_card", form.identity_card.trim());
         data.append("address", form.address.trim());
@@ -213,11 +297,15 @@ export default function InfoPanel({ profile, setProfile }) {
     resetForm();
   }
 
-  // Thêm
+  // Đóng dropdown khi click ra ngoài
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (genderRef.current && !genderRef.current.contains(e.target)) {
-        setGenderOpen(false);
+      const refs = [genderRef, bodyShapeRef, skinToneRef];
+      const clickedInside = refs.some(
+        (ref) => ref.current && ref.current.contains(e.target),
+      );
+      if (!clickedInside) {
+        setOpenDropdown(null);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -381,21 +469,25 @@ export default function InfoPanel({ profile, setProfile }) {
                   <button
                     type="button"
                     className="form-control text-start d-flex justify-content-between align-items-center"
-                    onClick={() => setGenderOpen((prev) => !prev)}
+                    onClick={() =>
+                      setOpenDropdown((prev) =>
+                        prev === "gender" ? null : "gender",
+                      )
+                    }
                   >
                     <span>{form.gender || "-- Chưa cập nhật --"}</span>
                     <i
-                      className={`bi ${genderOpen ? "bi-caret-up" : "bi-caret-down"}`}
+                      className={`bi ${openDropdown === "gender" ? "bi-caret-up" : "bi-caret-down"}`}
                     />
                   </button>
 
-                  {genderOpen && (
+                  {openDropdown === "gender" && (
                     <ul className="dropdown-menu show w-100 mt-1 shadow-sm">
                       <li>
                         <button
                           type="button"
                           className="dropdown-item fw-normal"
-                          onClick={() => handleGenderSelect("")}
+                          onClick={() => handleSelectField("gender", "")}
                         >
                           -- Chưa cập nhật --
                         </button>
@@ -404,7 +496,7 @@ export default function InfoPanel({ profile, setProfile }) {
                         <button
                           type="button"
                           className="dropdown-item fw-normal"
-                          onClick={() => handleGenderSelect("Nam")}
+                          onClick={() => handleSelectField("gender", "Nam")}
                         >
                           Nam
                         </button>
@@ -413,7 +505,7 @@ export default function InfoPanel({ profile, setProfile }) {
                         <button
                           type="button"
                           className="dropdown-item fw-normal"
-                          onClick={() => handleGenderSelect("Nữ")}
+                          onClick={() => handleSelectField("gender", "Nữ")}
                         >
                           Nữ
                         </button>
@@ -422,7 +514,7 @@ export default function InfoPanel({ profile, setProfile }) {
                         <button
                           type="button"
                           className="dropdown-item fw-normal"
-                          onClick={() => handleGenderSelect("Khác")}
+                          onClick={() => handleSelectField("gender", "Khác")}
                         >
                           Khác
                         </button>
@@ -504,6 +596,152 @@ export default function InfoPanel({ profile, setProfile }) {
               </div>
             </>
           )}
+        </div>
+
+        <hr className="my-3" />
+        <h6 className="fw-semibold mb-2">Số đo &amp; đặc điểm cơ thể</h6>
+
+        <div className="info-grid">
+          {BODY_NUMERIC_FIELDS.map(({ name, label, unit, placeholder }) => (
+            <div className="info-field" key={name}>
+              <span className="info-field-label">
+                {label} ({unit})
+              </span>
+              <div className="info-field-val">
+                {editing ? (
+                  <>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      name={name}
+                      placeholder={placeholder}
+                      className={`form-control ${errors[name] ? "is-invalid" : ""}`}
+                      value={form[name]}
+                      onChange={handleChange}
+                    />
+                    {errors[name] && (
+                      <div className="invalid-feedback d-block">
+                        {errors[name]}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <span>
+                    {form[name] ? `${form[name]} ${unit}` : <Empty />}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+
+          {/* Dáng người */}
+          <div className="info-field">
+            <span className="info-field-label">Dáng người</span>
+            <div className="info-field-val">
+              {editing ? (
+                <div className="dropdown w-100" ref={bodyShapeRef}>
+                  <button
+                    type="button"
+                    className="form-control text-start d-flex justify-content-between align-items-center"
+                    onClick={() =>
+                      setOpenDropdown((prev) =>
+                        prev === "body_shape" ? null : "body_shape",
+                      )
+                    }
+                  >
+                    <span>{form.body_shape || "-- Chưa cập nhật --"}</span>
+                    <i
+                      className={`bi ${openDropdown === "body_shape" ? "bi-caret-up" : "bi-caret-down"}`}
+                    />
+                  </button>
+
+                  {openDropdown === "body_shape" && (
+                    <ul className="dropdown-menu show w-100 mt-1 shadow-sm">
+                      <li>
+                        <button
+                          type="button"
+                          className="dropdown-item fw-normal"
+                          onClick={() => handleSelectField("body_shape", "")}
+                        >
+                          -- Chưa cập nhật --
+                        </button>
+                      </li>
+                      {BODY_SHAPE_OPTIONS.map((option) => (
+                        <li key={option}>
+                          <button
+                            type="button"
+                            className="dropdown-item fw-normal"
+                            onClick={() =>
+                              handleSelectField("body_shape", option)
+                            }
+                          >
+                            {option}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : (
+                <span>{form.body_shape || <Empty />}</span>
+              )}
+            </div>
+          </div>
+
+          {/* Tông da */}
+          <div className="info-field">
+            <span className="info-field-label">Tông da</span>
+            <div className="info-field-val">
+              {editing ? (
+                <div className="dropdown w-100" ref={skinToneRef}>
+                  <button
+                    type="button"
+                    className="form-control text-start d-flex justify-content-between align-items-center"
+                    onClick={() =>
+                      setOpenDropdown((prev) =>
+                        prev === "skin_tone" ? null : "skin_tone",
+                      )
+                    }
+                  >
+                    <span>{form.skin_tone || "-- Chưa cập nhật --"}</span>
+                    <i
+                      className={`bi ${openDropdown === "skin_tone" ? "bi-caret-up" : "bi-caret-down"}`}
+                    />
+                  </button>
+
+                  {openDropdown === "skin_tone" && (
+                    <ul className="dropdown-menu show w-100 mt-1 shadow-sm">
+                      <li>
+                        <button
+                          type="button"
+                          className="dropdown-item fw-normal"
+                          onClick={() => handleSelectField("skin_tone", "")}
+                        >
+                          -- Chưa cập nhật --
+                        </button>
+                      </li>
+                      {SKIN_TONE_OPTIONS.map((option) => (
+                        <li key={option}>
+                          <button
+                            type="button"
+                            className="dropdown-item fw-normal"
+                            onClick={() =>
+                              handleSelectField("skin_tone", option)
+                            }
+                          >
+                            {option}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : (
+                <span>{form.skin_tone || <Empty />}</span>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* ── ACTIONS ── */}
