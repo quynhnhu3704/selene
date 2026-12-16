@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -12,8 +13,10 @@ from app.clients.embedding_client import EmbeddingClient
 from app.clients.qdrant_client import QdrantStoreClient
 from app.core.config import settings
 from app.schemas.context import PipelineContext, RetrievedItem, UserPreferenceProfile
+from app.services.collaborative_service import CollaborativeService
+from app.services.ranking_service import _hit_text_blob, _matches_explicit_color, dynamic_rerank
 from app.workers.base import BaseWorker
-from app.workers.rewrite_worker import extract_primary_category
+from app.workers.rewrite_worker import extract_explicit_substyle, extract_primary_category
 
 logger = logging.getLogger(__name__)
 
@@ -86,12 +89,78 @@ def _matches_active_name(hit: dict[str, Any], active_names: list[str]) -> bool:
     return False
 
 
-def _matches_category(hit: dict[str, Any], target_category: str) -> bool:
+_HIT_LONG_PANTS_RE = re.compile(
+    r"(?<!\w)(?:quần\s*(?:dài|tây|âu|suông|ống\s*rộng|ống\s*suông|công\s*sở)|quần\s+suông)(?!\w)",
+    re.IGNORECASE,
+)
+_HIT_SHORT_PANTS_RE = re.compile(
+    r"(?<!\w)(?:quần\s*(?:short|sooc|đùi|ngắn))(?!\w)",
+    re.IGNORECASE,
+)
+_HIT_SKIRT_RE = re.compile(r"(?<!\w)chân\s*váy(?!\w)", re.IGNORECASE)
+
+_extract_explicit_substyle = extract_explicit_substyle
+
+
+def _hit_text_blob(hit: dict[str, Any]) -> str:
+    payload = hit.get("payload") or {}
+    return " ".join(
+        str(payload.get(k) or "")
+        for k in ("product_name", "name", "title", "description", "text", "content")
+    )
+
+
+def _matches_substyle(hit: dict[str, Any], target_category: str, substyle: str) -> bool:
+    """Check whether a Qdrant hit matches an explicit substyle (e.g. long pants vs shorts inside a set or pants)."""
+    if not substyle:
+        return True
+    blob = _hit_text_blob(hit)
+    if target_category == "quan_dai":
+        if substyle == "quan_dai":
+            return not _HIT_SHORT_PANTS_RE.search(blob)
+        if substyle == "quan_short":
+            return bool(_HIT_SHORT_PANTS_RE.search(blob))
+        return True
+    if target_category == "set_bo":
+        if substyle == "quan_dai":
+            return bool(_HIT_LONG_PANTS_RE.search(blob)) and not _HIT_SHORT_PANTS_RE.search(blob)
+        if substyle == "quan_short":
+            return bool(_HIT_SHORT_PANTS_RE.search(blob))
+        if substyle == "chan_vay":
+            return bool(_HIT_SKIRT_RE.search(blob))
+    return True
+
+
+def _substyle_fallback_query(active_category: str, active_category_label: str, substyle: str) -> str:
+    if active_category == "set_bo":
+        if substyle == "quan_dai":
+            return "Set bộ thiết kế áo và quần dài ống suông"
+        if substyle == "quan_short":
+            return "Set bộ thiết kế áo và quần short ống rộng"
+        if substyle == "chan_vay":
+            return "Set bộ thiết kế áo và chân váy midi"
+    if active_category == "quan_dai" and substyle == "quan_dai":
+        return "Quần dài ống suông cạp cao nữ thiết kế"
+    if active_category_label:
+        return f"{active_category_label} nữ thiết kế thanh lịch"
+    return ""
+
+
+def _matches_category(
+    hit: dict[str, Any],
+    target_category: str,
+    *,
+    strict_quan_dai: bool = False,
+) -> bool:
     """Check whether a Qdrant hit belongs to the target canonical category key."""
     if not target_category:
         return True
     payload = hit.get("payload") or {}
-    allowed = {"quan_dai", "quan_short"} if target_category == "quan_dai" else {target_category}
+    allowed = (
+        {"quan_dai", "quan_short"}
+        if target_category == "quan_dai" and not strict_quan_dai
+        else {target_category}
+    )
 
     product_name = str(
         payload.get("product_name") or payload.get("name") or payload.get("title") or ""
@@ -172,86 +241,55 @@ def _rrf_merge(
     return results
 
 
+def _hit_matches_colors(hit: dict[str, Any], explicit_colors: set[str]) -> bool:
+    """Return True if a Qdrant hit matches any requested color in payload colors or text."""
+    if not explicit_colors:
+        return True
+    payload = hit.get("payload") or {}
+    item_colors = {str(c).strip().casefold() for c in (payload.get("colors") or []) if c}
+    blob_cf = _hit_text_blob(hit).casefold()
+    return _matches_explicit_color(item_colors, blob_cf, explicit_colors)
+
+
+def _item_matches_colors(item: RetrievedItem, explicit_colors: set[str]) -> bool:
+    """Return True if an enriched RetrievedItem matches any requested color."""
+    if not explicit_colors:
+        return True
+    payload = item.payload or {}
+    item_colors = {str(c).strip().casefold() for c in (payload.get("colors") or []) if c}
+    blob_cf = " ".join(
+        str(part or "")
+        for part in (
+            item.product_name,
+            item.description,
+            item.text,
+            item.category_name,
+            payload.get("product_name"),
+            payload.get("description"),
+            payload.get("text"),
+        )
+    ).casefold()
+    return _matches_explicit_color(item_colors, blob_cf, explicit_colors)
+
+
 def _personalize_rerank(
     hits: list[dict[str, Any]],
     prefs: UserPreferenceProfile,
     explicit_override_traits: dict[str, list[str]],
     conversation_intent: str,
     active_category: str = "",
+    cf_scores: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Boost hits matching user preferences and demote avoided traits unless explicitly requested."""
-    if (
-        not hits
-        or conversation_intent not in ("new_search", "alternative")
-        or prefs.confidence_level not in ("medium", "high")
-    ):
-        return hits
-
-    explicit_lengths = set(explicit_override_traits.get("lengths") or [])
-    explicit_fits = set(explicit_override_traits.get("fits") or [])
-    pref_categories_cf = [c.casefold() for c in prefs.preferred_categories if c]
-    pref_colors_cf = {c.casefold() for c in prefs.preferred_colors if c}
-    pref_styles = set(prefs.preferred_styles)
-    pref_lengths = set(prefs.preferred_lengths)
-    pref_fits = set(prefs.preferred_fits)
-    avoided_lengths = set(prefs.avoided_traits.get("lengths") or []) - explicit_lengths
-    avoided_fits = set(prefs.avoided_traits.get("fits") or []) - explicit_fits
-
-    rescored: list[tuple[float, int, dict[str, Any]]] = []
-    for idx, hit in enumerate(hits):
-        payload = hit.get("payload") or {}
-        base_score = float(hit.get("score", 0.0))
-        delta = 0.0
-
-        item_length = str(payload.get("length") or "").strip()
-        item_fit = str(payload.get("fit") or "").strip()
-        item_styles = set(payload.get("styles") or [])
-        item_cat = str(payload.get("category_name") or payload.get("category") or "").casefold()
-        item_colors = {str(c).strip().casefold() for c in (payload.get("colors") or []) if c}
-
-        if item_length and not explicit_lengths:
-            if item_length in pref_lengths:
-                delta += 0.18
-            elif item_length in avoided_lengths:
-                delta -= 0.35
-
-        if item_fit and not explicit_fits:
-            if item_fit in pref_fits:
-                delta += 0.15
-            elif item_fit in avoided_fits:
-                delta -= 0.25
-
-        if pref_styles and item_styles.intersection(pref_styles):
-            delta += 0.15
-
-        if active_category:
-            # Khi hội thoại đang bám sát một loại sản phẩm cụ thể (vd: Áo khoác),
-            # không để sở thích danh mục cũ (vd: Set bộ) kéo sản phẩm lệch loại lên trên.
-            if _matches_category(hit, active_category):
-                delta += 0.15
-            else:
-                delta -= 0.20
-        elif item_cat and any(cat in item_cat or item_cat in cat for cat in pref_categories_cf):
-            delta += 0.12
-
-        if pref_colors_cf and item_colors.intersection(pref_colors_cf):
-            delta += 0.10
-
-        price = payload.get("discount_price") or payload.get("price") or payload.get("original_price")
-        if prefs.price_range and price is not None:
-            try:
-                p_val = float(price)
-                if prefs.price_range["min"] <= p_val <= prefs.price_range["max"]:
-                    delta += 0.10
-            except (TypeError, ValueError):
-                pass
-
-        adjusted = dict(hit)
-        adjusted["score"] = max(0.0, base_score + delta)
-        rescored.append((adjusted["score"], -idx, adjusted))
-
-    rescored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-    return [entry[2] for entry in rescored]
+    """Delegate to dynamic multi-signal ranking engine."""
+    return dynamic_rerank(
+        hits=hits,
+        prefs=prefs,
+        explicit_override_traits=explicit_override_traits,
+        conversation_intent=conversation_intent,
+        active_category=active_category,
+        cf_scores=cf_scores,
+        context_signals=prefs.context_signals,
+    )
 
 
 def _summarize_inventory(row: dict[str, Any]) -> dict[str, Any]:
@@ -350,9 +388,11 @@ class RetrievalWorker(BaseWorker):
         self,
         embedding_client: EmbeddingClient,
         qdrant_client: QdrantStoreClient,
+        collaborative_service: CollaborativeService | None = None,
     ) -> None:
         self.embedding_client = embedding_client
         self.qdrant_client = qdrant_client
+        self.collaborative_service = collaborative_service or CollaborativeService()
         prod_url = settings.product_supabase_url.strip()
         prod_key = (
             settings.product_supabase_service_role_key.strip()
@@ -650,10 +690,27 @@ class RetrievalWorker(BaseWorker):
             return context
 
         context.category_exhausted = False
-        personalize_active = (
-            context.conversation_intent in ("new_search", "alternative")
-            and context.user_preferences.confidence_level in ("medium", "high")
-        )
+        personalize_active = context.conversation_intent in ("new_search", "alternative")
+        cf_scores: dict[str, float] = {}
+        if personalize_active:
+            seed_ids = list(
+                dict.fromkeys(
+                    list(context.user_preferences.purchased_product_ids or [])
+                    + list(context.user_preferences.feedback_liked_ids or [])
+                    + list((context.guest_context or {}).get("wishlist_ids") or [])
+                )
+            )
+            if seed_ids or context.user_id:
+                try:
+                    cf_scores = await asyncio.wait_for(
+                        self.collaborative_service.recommend_for_user(
+                            seed_product_ids=seed_ids,
+                            target_user_id=context.user_id,
+                        ),
+                        timeout=2.0,
+                    )
+                except Exception as exc:
+                    logger.debug("Collaborative filtering skipped: %r", exc)
         need_wider_pool = (
             context.conversation_intent == "alternative"
             or bool(context.active_category)
@@ -687,6 +744,7 @@ class RetrievalWorker(BaseWorker):
                 context.explicit_override_traits,
                 context.conversation_intent,
                 active_category=context.active_category,
+                cf_scores=cf_scores,
             )
 
         pinned_hits: list[dict[str, Any]] = []
@@ -698,6 +756,12 @@ class RetrievalWorker(BaseWorker):
                     if key not in pinned_keys and _matches_active_name(hit, context.active_product_names):
                         pinned_keys.add(key)
                         pinned_hits.append(dict(hit))
+
+        context.color_constraint_unmatched = False
+        substyle = context.active_substyle or extract_explicit_substyle(
+            context.original_message, context.active_category
+        )
+        strict_quan_dai = context.active_category == "quan_dai" and substyle == "quan_dai"
 
         candidate_cap = max(context.top_k * 3, 15)
         if pinned_hits:
@@ -735,8 +799,40 @@ class RetrievalWorker(BaseWorker):
             had_same_cat_candidates = False
             if context.active_category:
                 same_cat_fresh = [
-                    h for h in fresh_hits if _matches_category(h, context.active_category)
+                    h
+                    for h in fresh_hits
+                    if _matches_category(h, context.active_category, strict_quan_dai=strict_quan_dai)
+                    and _matches_substyle(h, context.active_category, substyle)
                 ]
+                if not same_cat_fresh and substyle:
+                    fallback_q = _substyle_fallback_query(
+                        context.active_category,
+                        context.active_category_label,
+                        substyle,
+                    )
+                    if fallback_q:
+                        try:
+                            sub_vec = await asyncio.wait_for(
+                                self.embedding_client.embed_batch([fallback_q], task="retrieval.query"),
+                                timeout=settings.embedding_timeout,
+                            )
+                            if sub_vec:
+                                sub_hits = await asyncio.to_thread(
+                                    self.qdrant_client.search,
+                                    query_vector=sub_vec[0],
+                                    limit=per_query_limit,
+                                )
+                                same_cat_fresh = [
+                                    h
+                                    for h in sub_hits
+                                    if (not excluded or not _matches_active_name(h, excluded))
+                                    and _matches_category(
+                                        h, context.active_category, strict_quan_dai=strict_quan_dai
+                                    )
+                                    and _matches_substyle(h, context.active_category, substyle)
+                                ]
+                        except Exception as exc:
+                            logger.warning("Substyle alternative fallback search failed: %r", exc)
                 if same_cat_fresh:
                     hits = same_cat_fresh
                     had_same_cat_candidates = True
@@ -747,52 +843,162 @@ class RetrievalWorker(BaseWorker):
                 hits = fresh_hits or rrf_hits
             if context.price_filter:
                 hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
-            candidate_items = [_build_retrieved_item(hit) for hit in hits[:candidate_cap]]
-            items = await self._verify_and_enrich_items(
-                candidate_items,
-                filter_out_of_stock=True,
-            )
-            items = items[: context.top_k]
+            if hits:
+                items = await self._verify_with_color_constraint(
+                    context=context,
+                    hits=hits,
+                    candidate_cap=candidate_cap,
+                    per_query_limit=per_query_limit,
+                    strict_quan_dai=strict_quan_dai,
+                    substyle=substyle,
+                    excluded=excluded,
+                )
+            else:
+                items = []
             if had_same_cat_candidates and not items:
                 context.category_exhausted = True
         else:
             context.active_product_ids = []
             if context.active_category:
                 same_cat_hits = [
-                    h for h in rrf_hits if _matches_category(h, context.active_category)
+                    h
+                    for h in rrf_hits
+                    if _matches_category(h, context.active_category, strict_quan_dai=strict_quan_dai)
+                    and _matches_substyle(h, context.active_category, substyle)
                 ]
-                if not same_cat_hits and context.active_category_label:
-                    try:
-                        cat_vec = await asyncio.wait_for(
-                            self.embedding_client.embed_batch(
-                                [f"{context.active_category_label} nữ thiết kế thanh lịch"],
-                                task="retrieval.query",
-                            ),
-                            timeout=settings.embedding_timeout,
-                        )
-                        if cat_vec:
-                            cat_hits = await asyncio.to_thread(
-                                self.qdrant_client.search,
-                                query_vector=cat_vec[0],
-                                limit=per_query_limit,
+                if not same_cat_hits and (context.active_category_label or substyle):
+                    fallback_q = _substyle_fallback_query(
+                        context.active_category,
+                        context.active_category_label,
+                        substyle,
+                    )
+                    if fallback_q:
+                        try:
+                            cat_vec = await asyncio.wait_for(
+                                self.embedding_client.embed_batch(
+                                    [fallback_q],
+                                    task="retrieval.query",
+                                ),
+                                timeout=settings.embedding_timeout,
                             )
-                            same_cat_hits = [
-                                h for h in cat_hits if _matches_category(h, context.active_category)
-                            ]
-                    except Exception as exc:
-                        logger.warning("Category fallback search failed: %r", exc)
+                            if cat_vec:
+                                cat_hits = await asyncio.to_thread(
+                                    self.qdrant_client.search,
+                                    query_vector=cat_vec[0],
+                                    limit=per_query_limit,
+                                )
+                                same_cat_hits = [
+                                    h
+                                    for h in cat_hits
+                                    if _matches_category(
+                                        h, context.active_category, strict_quan_dai=strict_quan_dai
+                                    )
+                                    and _matches_substyle(h, context.active_category, substyle)
+                                ]
+                        except Exception as exc:
+                            logger.warning("Category fallback search failed: %r", exc)
                 hits = same_cat_hits
             else:
                 hits = rrf_hits
             if context.price_filter:
                 hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
+            items = await self._verify_with_color_constraint(
+                context=context,
+                hits=hits,
+                candidate_cap=candidate_cap,
+                per_query_limit=per_query_limit,
+                strict_quan_dai=strict_quan_dai,
+                substyle=substyle,
+                excluded=None,
+            )
+
+        context.retrieved_items = items
+        context.matched = any(item.score > 0.05 for item in items)
+        return context
+
+    async def _verify_with_color_constraint(
+        self,
+        *,
+        context: PipelineContext,
+        hits: list[dict[str, Any]],
+        candidate_cap: int,
+        per_query_limit: int,
+        strict_quan_dai: bool,
+        substyle: str,
+        excluded: list[str] | None,
+    ) -> list[RetrievedItem]:
+        """Prioritize and strictly filter in-stock items matching explicit color constraints."""
+        raw_colors = (context.explicit_override_traits or {}).get("colors") or []
+        explicit_colors = {str(c).strip().casefold() for c in raw_colors if c and str(c).strip()}
+        if not explicit_colors:
             candidate_items = [_build_retrieved_item(hit) for hit in hits[:candidate_cap]]
             items = await self._verify_and_enrich_items(
                 candidate_items,
                 filter_out_of_stock=True,
             )
-            items = items[: context.top_k]
+            return items[: context.top_k]
 
-        context.retrieved_items = items
-        context.matched = any(item.score > 0.05 for item in items)
-        return context
+        color_hits = [h for h in hits if _hit_matches_colors(h, explicit_colors)]
+        if color_hits:
+            candidate_items = [_build_retrieved_item(hit) for hit in color_hits[:candidate_cap]]
+            verified = await self._verify_and_enrich_items(
+                candidate_items,
+                filter_out_of_stock=True,
+            )
+            matched_items = [it for it in verified if _item_matches_colors(it, explicit_colors)]
+            if matched_items:
+                return matched_items[: context.top_k]
+
+        color_phrase = " ".join(f"màu {str(c).strip().lower()}" for c in raw_colors if c)
+        focused_q = f"{context.active_category_label} {color_phrase}".strip()
+        if focused_q:
+            try:
+                color_vec = await asyncio.wait_for(
+                    self.embedding_client.embed_batch([focused_q], task="retrieval.query"),
+                    timeout=settings.embedding_timeout,
+                )
+                if color_vec:
+                    extra_hits = await asyncio.to_thread(
+                        self.qdrant_client.search,
+                        query_vector=color_vec[0],
+                        limit=max(per_query_limit, 15),
+                    )
+                    filtered_extra = [
+                        h
+                        for h in extra_hits
+                        if (not excluded or not _matches_active_name(h, excluded))
+                        and (
+                            not context.active_category
+                            or (
+                                _matches_category(
+                                    h, context.active_category, strict_quan_dai=strict_quan_dai
+                                )
+                                and _matches_substyle(h, context.active_category, substyle)
+                            )
+                        )
+                        and (not context.price_filter or _matches_price_filter(h, context.price_filter))
+                        and _hit_matches_colors(h, explicit_colors)
+                    ]
+                    if filtered_extra:
+                        candidate_items = [
+                            _build_retrieved_item(hit) for hit in filtered_extra[:candidate_cap]
+                        ]
+                        verified = await self._verify_and_enrich_items(
+                            candidate_items,
+                            filter_out_of_stock=True,
+                        )
+                        matched_items = [
+                            it for it in verified if _item_matches_colors(it, explicit_colors)
+                        ]
+                        if matched_items:
+                            return matched_items[: context.top_k]
+            except Exception as exc:
+                logger.warning("Color-focused fallback search failed: %r", exc)
+
+        context.color_constraint_unmatched = True
+        candidate_items = [_build_retrieved_item(hit) for hit in hits[:candidate_cap]]
+        items = await self._verify_and_enrich_items(
+            candidate_items,
+            filter_out_of_stock=True,
+        )
+        return items[: context.top_k]

@@ -7,8 +7,13 @@ from typing import Any
 from app.clients.llm_client import LLMClient
 from app.core.config import settings
 from app.core.prompts import REWRITE_SYSTEM_PROMPT
-from app.schemas.context import PipelineContext
-from app.services.user_preference_service import _FIT_RULES, _LENGTH_RULES
+from app.schemas.context import PipelineContext, UserPreferenceProfile
+from app.services.user_preference_service import (
+    _COLOR_RULES,
+    _FIT_RULES,
+    _LENGTH_RULES,
+    extract_body_info_from_texts,
+)
 from app.workers.base import BaseWorker
 
 logger = logging.getLogger(__name__)
@@ -136,7 +141,7 @@ def _extract_ordinal_indices(text: str, total: int) -> list[int]:
 _CATEGORY_CANONICAL_RULES: list[tuple[re.Pattern[str], str, str]] = [
     (
         re.compile(
-            r"(?<!\w)(?:set\s*bộ|set\s*đồ|bộ\s*đồ|set\s*vest|set\s*váy|set\s*áo\s*khoác|set\s*áo|set\s*quần)(?!\w)",
+            r"(?<!\w)(?:set\s*bộ|set\s*đồ|bộ\s*đồ|set\s*vest|set\s*váy|set\s*áo\s*khoác|set\s*áo|set\s*quần|set)(?!\w)",
             re.IGNORECASE,
         ),
         "set_bo",
@@ -161,7 +166,7 @@ _CATEGORY_CANONICAL_RULES: list[tuple[re.Pattern[str], str, str]] = [
         "Áo dài",
     ),
     (
-        re.compile(r"(?<!\w)(?:quần\s*short|quần\s*sooc|quần\s*đùi)(?!\w)", re.IGNORECASE),
+        re.compile(r"(?<!\w)(?:quần\s*short|quần\s*sooc|quần\s*đùi|quần\s*ngắn)(?!\w)", re.IGNORECASE),
         "quan_short",
         "Quần short",
     ),
@@ -174,7 +179,7 @@ _CATEGORY_CANONICAL_RULES: list[tuple[re.Pattern[str], str, str]] = [
         "Quần",
     ),
     (
-        re.compile(r"(?<!\w)(?:váy\s*đầm|váy\s*liền|đầm|(?<!chân\s)váy)(?!\w)", re.IGNORECASE),
+        re.compile(r"(?<!\w)(?:váy\s*đầm|váy\s*liền|đầm|dress|(?<!chân\s)váy)(?!\w)", re.IGNORECASE),
         "dam",
         "Đầm / Váy",
     ),
@@ -218,7 +223,9 @@ def _is_non_product_label(text: str) -> bool:
 _ALTERNATIVE_HINT_PATTERN = re.compile(
     r"(?:tư\s*vấn\s*(?:thêm\s*)?(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*khác"
     r"|(?:cho\s*(?:mình|em|tôi)\s*)?(?:xem|gợi\s*ý|tìm|đổi)\s*(?:thêm\s*)?(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*khác"
-    r"|(?:còn|có)\s*(?:mẫu|kiểu|bộ|cái)\s*nào\s*khác"
+    r"|(?:gợi\s*ý|tư\s*vấn|xem|tìm|cho\s*(?:mình|em|tôi)\s*(?:xem|gợi\s*ý))\s*thêm\s*(?:nhiều\s*|vài\s*|một\s*(?:vài|số)\s*)?(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)(?:\s*nào)?(?:\s*nữa)?"
+    r"|(?:còn|có)\s*(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*nào\s*(?:khác|nữa|thêm)"
+    r"|\bthêm\s*(?:nhiều\s*|vài\s*|một\s*(?:vài|số)\s*)?(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*nữa\b"
     r"|(?:mẫu|kiểu|bộ|cái)\s*(?:nào\s*)?khác\b"
     r"|(?:mẫu|kiểu)\s*tương\s*tự"
     r"|xem\s*thêm\s*(?:mẫu|kiểu|vài\s*mẫu)"
@@ -230,9 +237,35 @@ _ALTERNATIVE_HINT_PATTERN = re.compile(
 )
 
 _ALTERNATIVE_FILLER_PATTERN = re.compile(
-    r"\b(?:tư\s*vấn|gợi\s*ý|cho\s*mình|cho\s*em|cho\s*tôi|xem\s*thêm|xem|tìm|đổi|thêm|mẫu|kiểu|bộ|cái|sản\s*phẩm|khác|nào|có|còn|không|nhé|nha|nhỉ|đi|ạ|với|giúp\s*mình|giúp\s*em|giúp|mình|em|shop|selene)\b",
+    r"\b(?:tư\s*vấn|gợi\s*ý|cho\s*mình|cho\s*em|cho\s*tôi|xem\s*thêm|xem|tìm|kiếm|đổi|thêm|nhiều|vài|nữa|mẫu|kiểu|bộ|cái|sp|sản\s*phẩm|khác|nào|có|còn|không|nhé|nha|nhỉ|đi|ạ|với|giúp\s*mình|giúp\s*em|giúp|mình|em|tôi|muốn|cơ|shop|selene)\b",
     re.IGNORECASE,
 )
+
+_LEAVE_SET_PATTERN = re.compile(
+    r"(?:(?:không|ko|thôi|bỏ)\s*(?:mua|lấy|xem|tìm|kiếm)?\s*set\b"
+    r"|mua\s*(?:lẻ|riêng)|bán\s*(?:lẻ|riêng)"
+    r"|chỉ\s*(?:mua|lấy|xem|tìm|kiếm)\s*(?:quần|áo|chân\s*váy|váy)"
+    r"|(?:đổi|chuyển)\s*sang\s*(?:quần|áo|chân\s*váy|váy|đầm)"
+    r"|(?:quần|áo|chân\s*váy)\s*(?:riêng|lẻ)\b)",
+    re.IGNORECASE,
+)
+
+_SET_COMPONENT_REFINEMENT_RE = re.compile(
+    r"(?:(?:kiểu|dáng|mẫu|loại|phần|form|phom|bản)\s+(?:quần\s*(?:dài|ngắn|short|sooc|đùi|ống\s*rộng|ống\s*suông|suông|tây|âu)|chân\s*váy)"
+    r"|(?:quần\s*(?:dài|ngắn|short|sooc|đùi|ống\s*rộng|ống\s*suông|suông|tây|âu)|chân\s*váy)\s*(?:cơ|hơn|nhé|nha|đi|chứ|ấy|á|ạ|không)\b"
+    r"|(?:muốn|thích|ưng|cần|kiếm|tìm)\s+(?:kiểu|mẫu|dáng|loại)?\s*(?:quần\s*(?:dài|ngắn|short|sooc|đùi|ống\s*rộng|ống\s*suông|suông|tây|âu)|chân\s*váy)(?:\s+(?:cơ|hơn|nhé|nha|đi|chứ|ạ))*\s*[?!.]*$"
+    r"|(?:không|ko|chưa)\s*(?:thích|ưng|hợp)\s*(?:quần\s*(?:ngắn|short|sooc|đùi|dài)|chân\s*váy))",
+    re.IGNORECASE,
+)
+
+
+def _is_set_component_refinement(cleaned: str, history_cat_key: str, msg_cat_key: str) -> bool:
+    """Return True when the customer is refining a component (e.g. long pants/skirt) of the set they are browsing."""
+    if history_cat_key != "set_bo" or msg_cat_key not in ("quan_dai", "quan_short", "chan_vay"):
+        return False
+    if _LEAVE_SET_PATTERN.search(cleaned):
+        return False
+    return bool(_SET_COMPONENT_REFINEMENT_RE.search(cleaned))
 
 _FOLLOWUP_HINT_PATTERN = re.compile(
     r"(?:^\[Về\s+sản\s+phẩm:"
@@ -241,8 +274,17 @@ _FOLLOWUP_HINT_PATTERN = re.compile(
     r"|tư\s*vấn\s*chọn\s*size|chọn\s*size\s*giúp|mặc\s*size\s*nào|vừa\s*size\s*nào"
     r"|lên\s*đơn|chốt\s*(?:đơn|mẫu)|đặt\s*(?:hàng|mua)"
     r"|(?:cao\s*1m\d{1,2}|1m\d{1,2}\s*(?:nặng\s*)?\d+\s*kg|\d+\s*kg\s*(?:mặc|vừa|size))"
-    r"|gợi\s*ý\s*(?:cách\s*)?phối\s*đồ|phối\s*(?:với|cùng)\s*(?:gì|đồ\s*gì)"
+    r"|(?:tư\s*vấn|gợi\s*ý|hỏi)(?:\s*thêm)?(?:\s*về)?\s*(?:cách\s*)?phối\s*đồ|(?:^|\b)cách\s*phối\s*đồ\b|phối\s*đồ\s*(?:với|cho)\s*(?:mẫu|váy|đầm|áo|quần|set|bộ|chiếc|cái)\s*(?:này|đó|trên)|phối\s*(?:với|cùng)\s*(?:gì|đồ\s*gì)"
     r"|(?:mẫu|cái|bộ|sản\s*phẩm|sp|chiếc)\s*(?:đầu\s*tiên|đầu\b|(?:thứ\s*|số\s*)?[1-9]\d*\b))",
+    re.IGNORECASE,
+)
+
+_SUITABILITY_FOLLOWUP_PATTERN = re.compile(
+    r"(?:(?:mới\s+)?(?:tăng|lên|giảm|sụt)\s*(?:\d+(?:[.,]\d+)?\s*kg|cân)"
+    r"|(?:còn|có|liệu\s+có)\s+(?:hợp|ổn|vừa|đẹp|tôn\s*dáng|che\s*(?:được\s*)?khuyết\s*điểm)\b"
+    r"|(?:mặc|lên\s*dáng)\s+(?:có\s+)?(?:hợp|ổn|vừa|đẹp|bị\s+lộ|dễ\s+lộ|lộ\s+khuyết\s*điểm)\b"
+    r"|(?:sợ|lo|ngại)\s+(?:mặc\s+)?.*?(?:lộ\s+khuyết\s*điểm|chật|rộng|ngắn|dài|thô|béo|mập|lùn|to)\b"
+    r"|(?:che|lộ)\s*khuyết\s*điểm\b)",
     re.IGNORECASE,
 )
 
@@ -275,12 +317,15 @@ _CLOTHING_DESCRIPTOR_PATTERN = re.compile(
 )
 
 _USAGE_CONTEXT_RULES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"tiệc\s*cưới|đám\s*cưới", re.IGNORECASE), "đi tiệc cưới"),
+    (re.compile(r"(?:lễ\s*)?tốt\s*nghiệp|ra\s*trường", re.IGNORECASE), "dự lễ tốt nghiệp"),
+    (re.compile(r"kỷ\s*yếu|bế\s*giảng|khai\s*giảng", re.IGNORECASE), "chụp kỷ yếu / lễ trường"),
+    (re.compile(r"tiệc\s*cưới|đám\s*cưới|ăn\s*hỏi|đính\s*hôn", re.IGNORECASE), "đi tiệc cưới"),
     (re.compile(r"tiệc\s*tối|dạ\s*tiệc|\bgala\b", re.IGNORECASE), "tiệc tối / dạ tiệc"),
-    (re.compile(r"dự\s*tiệc|đi\s*tiệc|sự\s*kiện|khai\s*trương|sinh\s*nhật", re.IGNORECASE), "dự tiệc / sự kiện"),
+    (re.compile(r"dự\s*tiệc|đi\s*tiệc|sự\s*kiện|khai\s*trương|sinh\s*nhật|tất\s*niên|year\s*end|họp\s*lớp|tân\s*gia|thôi\s*nôi|đầy\s*tháng", re.IGNORECASE), "dự tiệc / sự kiện"),
+    (re.compile(r"đi\s*chùa|lễ\s*chùa|du\s*xuân|lễ\s*hội|chơi\s*tết|đi\s*tết", re.IGNORECASE), "đi lễ / du xuân"),
     (re.compile(r"phỏng\s*vấn", re.IGNORECASE), "đi phỏng vấn"),
     (re.compile(r"đi\s*làm|công\s*sở|văn\s*phòng|đi\s*họp", re.IGNORECASE), "đi làm / công sở"),
-    (re.compile(r"đi\s*chơi|cafe|cà\s*phê|dạo\s*phố|hẹn\s*hò", re.IGNORECASE), "đi chơi / cafe / hẹn hò"),
+    (re.compile(r"đi\s*chơi|cafe|cà\s*phê|dạo\s*phố|hẹn\s*hò|chụp\s*ảnh|chụp\s*hình", re.IGNORECASE), "đi chơi / cafe / hẹn hò"),
     (re.compile(r"du\s*lịch|đi\s*biển|nghỉ\s*dưỡng|dã\s*ngoại|picnic", re.IGNORECASE), "du lịch / đi biển"),
     (re.compile(r"đi\s*học|đến\s*trường", re.IGNORECASE), "đi học"),
     (re.compile(r"hằng\s*ngày|hàng\s*ngày|thường\s*ngày", re.IGNORECASE), "mặc hằng ngày"),
@@ -291,6 +336,15 @@ _USAGE_CONTEXT_RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"trời\s*nắng|mùa\s*hè", re.IGNORECASE), "trời nắng / mùa hè"),
     (re.compile(r"trời\s*lạnh|thu\s*đông|mùa\s*đông", re.IGNORECASE), "trời lạnh / thu đông"),
 ]
+
+_GENERIC_OCCASION_FALLBACK_PATTERN = re.compile(
+    r"(?:đi\s+dự|tham\s+dự|dự\s+lễ)\s+([^,.!?;\n]{2,40})",
+    re.IGNORECASE,
+)
+_GENERIC_OCCASION_STOPWORDS_PATTERN = re.compile(
+    r"^(?:đâu|nào|gì|không|nhé|nha|ạ|được|chưa|một\s+dịp)$",
+    re.IGNORECASE,
+)
 
 _COMPARE_HINT_PATTERN = re.compile(
     r"(?:so\s*sánh"
@@ -775,7 +829,7 @@ _ANCHOR_SUFFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _REQUEST_PREFIX_RE = re.compile(
-    r"(?:tìm|mua|xem|tư\s*vấn|gợi\s*ý|chọn|mẫu|kiểu|phối\s*(?:thêm|cùng|với)|kết\s*hợp\s*(?:cùng|với)|mặc\s*(?:cùng|với)|hợp\s*(?:với|cùng))\s*(?:[\wÀ-ỹà-ỹ]+\s+){0,2}$",
+    r"(?:tìm|kiếm|mua|xem|tư\s*vấn|gợi\s*ý|chọn|mẫu|kiểu|phối\s*(?:thêm|cùng|với)|kết\s*hợp\s*(?:cùng|với)|mặc\s*(?:cùng|với)|hợp\s*(?:với|cùng))\s*(?:[\wÀ-ỹà-ỹ]+\s+){0,2}$",
     re.IGNORECASE,
 )
 _REQUEST_SUFFIX_RE = re.compile(
@@ -815,10 +869,21 @@ def extract_requested_category(text: str) -> tuple[str, str]:
                 score += 2
             if _ANCHOR_SUFFIX_RE.search(after):
                 score -= 3
+            if key == "set_bo" and _LEAVE_SET_PATTERN.search(text):
+                score -= 4
             scored.append((score, -start, key, label))
 
     if not scored:
         return cats[0]
+    # If customer mentions a set plus a component (e.g. "kiếm set mẫu quần dài"), keep set_bo unless set is an anchor/negated
+    set_entry = next((item for item in scored if item[2] == "set_bo"), None)
+    if (
+        set_entry
+        and set_entry[0] >= 0
+        and not _PAIRING_OFFER_PATTERN.search(text)
+        and not _LEAVE_SET_PATTERN.search(text)
+    ):
+        return set_entry[2], set_entry[3]
     scored.sort(reverse=True)
     if scored[0][0] > 0:
         return scored[0][2], scored[0][3]
@@ -828,16 +893,327 @@ def extract_requested_category(text: str) -> tuple[str, str]:
     return cats[0]
 
 
+_NEGATED_OR_UNAVAILABLE_COLOR_CLAUSE_RE = re.compile(
+    r"(?:chưa\s+có(?:\s+sẵn)?|không\s+(?:có|thích|ưng|lấy|muốn)|hết\s+hàng|hết)\s+[^.!?\n,;]{0,40}?\b(?:màu\s+)?(?:đen|trắng|kem|be|nude|đỏ|hồng|xanh(?:\s+lá)?|vàng|nâu|xám|ghi|tím|cam)\b",
+    re.IGNORECASE,
+)
+_CHANGE_COLOR_REQUEST_RE = re.compile(
+    r"(?:màu\s*khác|tông\s*(?:màu\s*)?khác|đổi\s*màu)",
+    re.IGNORECASE,
+)
+
+
+def _extract_colors_from_text(text: str, *, concrete_only: bool = True) -> list[str]:
+    """Extract positive color labels from text, ignoring negated or unavailable color clauses."""
+    if not text:
+        return []
+    cleaned = _NEGATED_OR_UNAVAILABLE_COLOR_CLAUSE_RE.sub(" ", text).casefold()
+    colors: list[str] = []
+    for pattern, label in _COLOR_RULES:
+        if concrete_only and label.startswith("Màu"):
+            continue
+        if re.search(pattern, cleaned) and label not in colors:
+            colors.append(label)
+    return colors
+
+
+def _extract_assistant_unavailable_colors(history: list[dict[str, str]]) -> set[str]:
+    """Return colors the last assistant turn explicitly stated are unavailable."""
+    for item in reversed(history[-6:]):
+        if item.get("role") != "assistant":
+            continue
+        text = item.get("text") or ""
+        unavailable: set[str] = set()
+        for match in _NEGATED_OR_UNAVAILABLE_COLOR_CLAUSE_RE.finditer(text):
+            clause = match.group(0).casefold()
+            for pattern, label in _COLOR_RULES:
+                if not label.startswith("Màu") and re.search(pattern, clause):
+                    unavailable.add(label)
+        return unavailable
+    return set()
+
+
+def _extract_assistant_focused_colors(history: list[dict[str, str]]) -> list[str]:
+    """Extract a single focused color from product-recommending sentences in the last assistant turn."""
+    for item in reversed(history[-6:]):
+        if item.get("role") != "assistant":
+            continue
+        text = item.get("text") or ""
+        if not text:
+            return []
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?\n])\s+", text) if s.strip()]
+        rec_sentences = [
+            s
+            for s in sentences
+            if _SKU_PATTERN.search(s) or _BOLD_PRODUCT_PATTERN.search(s)
+        ]
+        found: list[str] = []
+        for s in rec_sentences:
+            for c in _extract_colors_from_text(s):
+                if c not in found:
+                    found.append(c)
+        return found if len(found) == 1 else []
+    return []
+
+
+def _extract_recent_user_colors(
+    history: list[dict[str, str]],
+    active_category: str,
+) -> list[str]:
+    """Extract positive colors from recent user turns in the same category."""
+    for item in reversed(history[-12:]):
+        if item.get("role") != "user":
+            continue
+        text = " ".join((item.get("text") or "").split())
+        if not text:
+            continue
+        cats = extract_all_categories(text)
+        if cats and active_category and cats[0][0] != active_category:
+            is_set_substyle = (
+                active_category == "set_bo"
+                and cats[0][0] in ("quan_dai", "quan_short", "chan_vay")
+                and not _LEAVE_SET_PATTERN.search(text)
+            )
+            if not is_set_substyle:
+                break
+        colors = _extract_colors_from_text(text)
+        if colors:
+            return colors
+    return []
+
+
+def _extract_recent_user_lengths_and_fits(
+    history: list[dict[str, str]],
+    active_category: str,
+) -> tuple[list[str], list[str]]:
+    """Extract explicit length and fit traits from recent user turns in the same category."""
+    lengths: list[str] = []
+    fits: list[str] = []
+    for item in reversed(history[-12:]):
+        if item.get("role") != "user":
+            continue
+        text = " ".join((item.get("text") or "").split())
+        if not text:
+            continue
+        cats = extract_all_categories(text)
+        if cats and active_category and cats[0][0] != active_category:
+            is_set_substyle = (
+                active_category == "set_bo"
+                and cats[0][0] in ("quan_dai", "quan_short", "chan_vay")
+                and not _LEAVE_SET_PATTERN.search(text)
+            )
+            if not is_set_substyle:
+                break
+        lowered = text.casefold()
+        if not lengths:
+            lengths = [label for pattern, label in _LENGTH_RULES if re.search(pattern, lowered)]
+        if not fits:
+            fits = [label for pattern, label in _FIT_RULES if re.search(pattern, lowered)]
+        if lengths and fits:
+            break
+    return list(dict.fromkeys(lengths)), list(dict.fromkeys(fits))
+
+
+def _extract_alternative_usage_labels(
+    cleaned: str,
+    history: list[dict[str, str]],
+    active_category: str,
+) -> list[str]:
+    """Extract occasion/usage labels from current message, recent same-category user turns, and last assistant turn."""
+    labels = _extract_usage_labels(cleaned)
+    if labels:
+        return labels
+    for item in reversed(history[-12:]):
+        role = item.get("role")
+        text = " ".join((item.get("text") or "").split())
+        if not text:
+            continue
+        if role == "user":
+            cats = extract_all_categories(text)
+            if cats and active_category and cats[0][0] != active_category:
+                is_set_substyle = (
+                    active_category == "set_bo"
+                    and cats[0][0] in ("quan_dai", "quan_short", "chan_vay")
+                    and not _LEAVE_SET_PATTERN.search(text)
+                )
+                if not is_set_substyle:
+                    break
+        found = _extract_usage_labels(text)
+        if found:
+            return found
+    return []
+
+
+def _carry_forward_same_category_traits(
+    context: PipelineContext,
+    cleaned: str,
+    resolved_key: str,
+    *,
+    prefer_assistant_color: bool = False,
+) -> None:
+    """Carry forward active color, length, and fit constraints when staying in the same category."""
+    if not resolved_key or not context.history:
+        return
+    if not context.explicit_override_traits.get("colors") and not _CHANGE_COLOR_REQUEST_RE.search(cleaned):
+        if prefer_assistant_color:
+            assistant_colors = _extract_assistant_focused_colors(context.history)
+            if assistant_colors:
+                context.explicit_override_traits["colors"] = assistant_colors
+        if not context.explicit_override_traits.get("colors"):
+            unavailable = _extract_assistant_unavailable_colors(context.history)
+            user_colors = [
+                c
+                for c in _extract_recent_user_colors(context.history, resolved_key)
+                if c not in unavailable
+            ]
+            if user_colors:
+                context.explicit_override_traits["colors"] = user_colors
+
+    if not context.explicit_override_traits.get("lengths") or not context.explicit_override_traits.get("fits"):
+        hist_lengths, hist_fits = _extract_recent_user_lengths_and_fits(context.history, resolved_key)
+        if not context.explicit_override_traits.get("lengths") and hist_lengths:
+            context.explicit_override_traits["lengths"] = hist_lengths
+        if not context.explicit_override_traits.get("fits") and hist_fits:
+            context.explicit_override_traits["fits"] = hist_fits
+
+
+def _resolve_alternative_context(
+    context: PipelineContext,
+    cleaned: str,
+    resolved_key: str,
+) -> tuple[list[str], list[str]]:
+    """Carry forward active color, length/fit, and occasion constraints when viewing alternatives."""
+    _carry_forward_same_category_traits(
+        context,
+        cleaned,
+        resolved_key,
+        prefer_assistant_color=True,
+    )
+    alt_colors = list(context.explicit_override_traits.get("colors") or [])
+    usage_labels = _extract_alternative_usage_labels(cleaned, context.history, resolved_key)
+    return alt_colors, usage_labels
+
+
 def _extract_explicit_traits(text: str) -> dict[str, list[str]]:
     lowered = (text or "").casefold()
     lengths = [label for pattern, label in _LENGTH_RULES if re.search(pattern, lowered)]
     fits = [label for pattern, label in _FIT_RULES if re.search(pattern, lowered)]
+    colors = _extract_colors_from_text(text)
     traits: dict[str, list[str]] = {}
     if lengths:
         traits["lengths"] = list(dict.fromkeys(lengths))
     if fits:
         traits["fits"] = list(dict.fromkeys(fits))
+    if colors:
+        traits["colors"] = colors
     return traits
+
+
+_NEGATED_BOTTOM_RE = re.compile(
+    r"(?:không|ko|chưa|đừng|tránh|bỏ)\s*(?:thích|ưng|muốn|cần|lấy|mặc|phải)?\s*"
+    r"(?:quần\s*(?:ngắn|short|sooc|đùi|dài|tây|âu|suông|ống\s*rộng|ống\s*suông)|chân\s*váy)",
+    re.IGNORECASE,
+)
+_EXPLICIT_LONG_PANTS_RE = re.compile(
+    r"(?<!\w)(?:quần\s*(?:dài|tây|âu|suông|ống\s*rộng|ống\s*suông|jean\s*dài)|dáng\s*quần\s*dài)(?!\w)",
+    re.IGNORECASE,
+)
+_EXPLICIT_SHORT_PANTS_RE = re.compile(
+    r"(?<!\w)(?:quần\s*(?:short|sooc|đùi|ngắn)|dáng\s*quần\s*ngắn)(?!\w)",
+    re.IGNORECASE,
+)
+_EXPLICIT_SKIRT_SUBSTYLE_RE = re.compile(
+    r"(?<!\w)(?:chân\s*váy|kiểu\s*váy)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def extract_explicit_substyle(text: str, active_category: str) -> str:
+    """Extract explicit bottom/component preference ('quan_dai', 'quan_short', 'chan_vay') from user text."""
+    if not text or active_category not in ("set_bo", "quan_dai", "quan_short"):
+        return ""
+    positive_text = _NEGATED_BOTTOM_RE.sub(" ", text)
+    if _EXPLICIT_LONG_PANTS_RE.search(positive_text):
+        return "quan_dai"
+    if _EXPLICIT_SHORT_PANTS_RE.search(positive_text):
+        return "quan_short"
+    if active_category == "set_bo" and _EXPLICIT_SKIRT_SUBSTYLE_RE.search(positive_text):
+        return "chan_vay"
+    return ""
+
+
+def _resolve_active_substyle(
+    cleaned: str,
+    history: list[dict[str, str]],
+    active_category: str,
+) -> str:
+    """Resolve active substyle from the current message or recent user turns in the same category."""
+    if active_category not in ("set_bo", "quan_dai", "quan_short"):
+        return ""
+    current = extract_explicit_substyle(cleaned, active_category)
+    if current:
+        return current
+    for item in reversed(history[-10:]):
+        if item.get("role") != "user":
+            continue
+        text = " ".join((item.get("text") or "").split())
+        if not text:
+            continue
+        found = extract_explicit_substyle(text, active_category)
+        if found:
+            return found
+        cats = extract_all_categories(text)
+        if cats:
+            cat_keys = {k for k, _ in cats}
+            same_topic = active_category in cat_keys or (
+                active_category == "set_bo"
+                and bool(cat_keys & {"quan_dai", "quan_short", "chan_vay"})
+                and not _LEAVE_SET_PATTERN.search(text)
+            )
+            if not same_topic:
+                break
+    return ""
+
+
+def _apply_substyle_state(
+    context: PipelineContext,
+    cleaned: str,
+    query_count: int,
+) -> None:
+    """Carry active_substyle, explicit length override, and substyle query reinforcement into context."""
+    substyle = _resolve_active_substyle(cleaned, context.history, context.active_category)
+    context.active_substyle = substyle
+    if not substyle:
+        return
+
+    if substyle == "quan_dai":
+        context.explicit_override_traits["lengths"] = ["dai"]
+    elif substyle == "quan_short":
+        context.explicit_override_traits["lengths"] = ["ngan"]
+
+    if context.conversation_intent not in ("new_search", "alternative") or not context.rewritten_queries:
+        return
+
+    if substyle == "quan_dai" and not any(_EXPLICIT_LONG_PANTS_RE.search(q) for q in context.rewritten_queries):
+        modifier = _clean_alternative_modifier(cleaned) or cleaned
+        if context.active_category == "set_bo":
+            extra = f"Set bộ quần dài {modifier}".strip()
+            queries = [extra, "Set bộ thiết kế áo và quần dài ống suông", *context.rewritten_queries]
+        elif context.active_category == "quan_dai":
+            extra = f"Quần dài {modifier}".strip()
+            queries = [extra, "Quần dài ống suông cạp cao nữ thiết kế", *context.rewritten_queries]
+        else:
+            queries = context.rewritten_queries
+        context.rewritten_queries = _dedupe_preserve_order(queries, query_count)
+        context.rewritten_query = context.rewritten_queries[0]
+    elif (
+        substyle == "chan_vay"
+        and context.active_category == "set_bo"
+        and not any(_EXPLICIT_SKIRT_SUBSTYLE_RE.search(q) for q in context.rewritten_queries)
+    ):
+        queries = ["Set bộ thiết kế áo và chân váy midi", *context.rewritten_queries]
+        context.rewritten_queries = _dedupe_preserve_order(queries, query_count)
+        context.rewritten_query = context.rewritten_queries[0]
 
 
 def _dedupe_preserve_order(items: list[str], limit: int | None = None) -> list[str]:
@@ -1101,7 +1477,13 @@ def _extract_recent_user_modifiers(
             continue
         cats = extract_all_categories(text)
         if cats and active_category and cats[0][0] != active_category:
-            break
+            is_set_substyle = (
+                active_category == "set_bo"
+                and cats[0][0] in ("quan_dai", "quan_short", "chan_vay")
+                and not _LEAVE_SET_PATTERN.search(text)
+            )
+            if not is_set_substyle:
+                break
         if len(text) <= 80:
             return text
     return ""
@@ -1120,6 +1502,12 @@ def _extract_usage_labels(text: str) -> list[str]:
     for pattern, label in _USAGE_CONTEXT_RULES:
         if pattern.search(text) and label not in labels:
             labels.append(label)
+    if not labels:
+        match = _GENERIC_OCCASION_FALLBACK_PATTERN.search(text)
+        if match:
+            candidate = " ".join(match.group(1).split()).strip(" .,:;!?")
+            if candidate and not _GENERIC_OCCASION_STOPWORDS_PATTERN.match(candidate):
+                labels.append(f"dự {candidate.lower()}")
     return labels
 
 
@@ -1179,6 +1567,177 @@ def _is_custom_outfit_description(cleaned: str, history: list[dict[str, str]]) -
     if _mentions_recent_product(cleaned, history):
         return False
     return bool(extract_primary_category(cleaned)[0])
+
+
+_PERSONALIZED_ADVICE_REQUEST_RE = re.compile(
+    r"(?:tư\s*vấn(?:\s+(?:giúp|cho))?"
+    r"|(?:phù\s*hợp|hợp)\s+(?:với\s+)?(?:mình|em|tôi|dáng|vóc\s*dáng|tông\s*da|cơ\s*thể)"
+    r"|tôn\s*dáng|vóc\s*dáng|dáng\s*người|che\s*khuyết\s*điểm|theo\s*tiêu\s*chuẩn"
+    r"|nên\s*mặc\s*(?:gì|đồ\s*gì|mẫu\s*nào|váy\s*gì|áo\s*gì|quần\s*gì|set\s*gì)"
+    r"|mặc\s*gì\s*(?:cho\s*)?(?:đẹp|hợp|tôn\s*dáng)"
+    r"|gợi\s*ý\s+(?:giúp\s+mình|cho\s+mình|giúp\s+em|cho\s+em|trang\s*phục|đồ|bộ\s*đồ|mẫu)\b)",
+    re.IGNORECASE,
+)
+
+_BODY_PROFILE_PROMPT_RE = re.compile(
+    r"(?:chiều\s*cao.*cân\s*nặng|vóc\s*dáng|dáng\s*người|số\s*đo\s*3\s*vòng|tông\s*da|khuyết\s*điểm\s*muốn\s*che)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_SKIP_BODY_PROFILE_RE = re.compile(
+    r"^(?:gợi\s*ý\s*luôn|xem\s*mẫu\s*luôn|bỏ\s*qua|không\s*cần\s*(?:số\s*đo|thông\s*tin)|cứ\s*(?:gợi\s*ý|tư\s*vấn)\s*(?:đi|luôn|nhé)?|không\s*muốn\s*chia\s*sẻ)",
+    re.IGNORECASE,
+)
+
+
+def _is_personalized_advice_request(cleaned: str) -> bool:
+    """Return True when the customer is asking for personalized / body-appropriate fashion advice."""
+    text = (cleaned or "").strip()
+    if not text:
+        return False
+    if _EXPLICIT_ACTIVE_PRODUCT_REF_PATTERN.search(text):
+        return False
+    return bool(_PERSONALIZED_ADVICE_REQUEST_RE.search(text))
+
+
+_OCCASION_PROMPT_RE = re.compile(
+    r"(?:hoàn\s*cảnh\s*nào|dịp\s*nào|mục\s*đích.*(?:sử\s*dụng|mặc)|mặc\s*(?:đi\s*đâu|trong\s*(?:dịp|hoàn\s*cảnh)))",
+    re.IGNORECASE,
+)
+
+
+def _history_asked_occasion(history: list[dict[str, str]]) -> bool:
+    """Return True if the assistant already asked for usage occasion in this conversation."""
+    for item in reversed(history[-10:]):
+        if item.get("role") not in ("assistant", "bot", "model"):
+            continue
+        text = item.get("text") or ""
+        if _OCCASION_PROMPT_RE.search(text):
+            return True
+    return False
+
+
+def _history_asked_body_profile(history: list[dict[str, str]]) -> bool:
+    """Return True if the assistant already asked for body profile info in this conversation."""
+    for item in reversed(history[-10:]):
+        if item.get("role") not in ("assistant", "bot", "model"):
+            continue
+        text = item.get("text") or ""
+        if _BODY_PROFILE_PROMPT_RE.search(text) and ("?" in text or "chia sẻ" in text.casefold() or "cho selene" in text.casefold()):
+            return True
+    return False
+
+
+def _last_assistant_asked_body_profile(history: list[dict[str, str]]) -> bool:
+    """Return True if the immediately preceding assistant turn asked for body profile info."""
+    last_assistant = next(
+        (
+            item.get("text", "")
+            for item in reversed(history[-2:])
+            if item.get("role") in ("assistant", "bot", "model") and item.get("text")
+        ),
+        "",
+    )
+    if not last_assistant:
+        return False
+    return bool(
+        _BODY_PROFILE_PROMPT_RE.search(last_assistant)
+        and ("?" in last_assistant or "chia sẻ" in last_assistant.casefold() or "cho selene" in last_assistant.casefold())
+    )
+
+
+def _is_skip_body_profile_reply(cleaned: str) -> bool:
+    return bool(_SKIP_BODY_PROFILE_RE.search((cleaned or "").strip()))
+
+
+def _has_body_info_in_context(context: PipelineContext, cleaned: str) -> bool:
+    if context.user_preferences.has_body_profile:
+        return True
+    texts = [
+        str(item.get("text") or "").strip()
+        for item in context.history
+        if item.get("role") == "user" and str(item.get("text") or "").strip()
+    ]
+    if cleaned:
+        texts.append(cleaned)
+    extracted = extract_body_info_from_texts(texts)
+    return any(
+        [
+            extracted["height"] is not None,
+            extracted["weight"] is not None,
+            extracted["bust"] is not None,
+            extracted["waist"] is not None,
+            extracted["hip"] is not None,
+            bool(extracted["body_shape"]),
+            bool(extracted["skin_tone"]),
+            bool(extracted["body_concerns"]),
+        ]
+    )
+
+
+def _extract_request_before_body_prompt(history: list[dict[str, str]]) -> str:
+    """Recover the customer's original request right before the bot asked for body profile info."""
+    for idx in range(len(history) - 1, -1, -1):
+        item = history[idx]
+        if item.get("role") in ("assistant", "bot", "model") and _BODY_PROFILE_PROMPT_RE.search(item.get("text") or ""):
+            for prev in range(idx - 1, -1, -1):
+                if history[prev].get("role") == "user" and (history[prev].get("text") or "").strip():
+                    return " ".join(history[prev]["text"].split())
+    return ""
+
+
+def _build_body_tailored_queries(
+    base_category_label: str,
+    usage_ctx: str,
+    cleaned: str,
+    prefs: UserPreferenceProfile,
+    query_count: int,
+    explicit_override_traits: dict[str, list[str]] | None = None,
+) -> list[str]:
+    """Build Qdrant search queries incorporating category, occasion, and body-flattering traits."""
+    fit_map = {"om": "phom ôm tôn dáng", "xoe": "dáng xòe chữ A", "suong": "phom suông thanh lịch"}
+    len_map = {"ngan": "dáng ngắn", "midi": "dáng midi", "dai": "dáng dài"}
+
+    explicit_lengths = list(explicit_override_traits.get("lengths") or []) if explicit_override_traits else []
+    explicit_fits = list(explicit_override_traits.get("fits") or []) if explicit_override_traits else []
+    explicit_colors = list(explicit_override_traits.get("colors") or []) if explicit_override_traits else []
+    trait_tokens: list[str] = []
+    if explicit_fits:
+        trait_tokens.append(fit_map.get(explicit_fits[0], ""))
+    elif prefs.preferred_fits:
+        trait_tokens.append(fit_map.get(prefs.preferred_fits[0], ""))
+    if explicit_lengths:
+        trait_tokens.append(len_map.get(explicit_lengths[0], ""))
+    elif prefs.preferred_lengths:
+        trait_tokens.append(len_map.get(prefs.preferred_lengths[0], ""))
+    if explicit_colors:
+        trait_tokens.append(f"màu {explicit_colors[0].lower()}")
+    elif prefs.preferred_colors:
+        trait_tokens.append(prefs.preferred_colors[0])
+    trait_phrase = " ".join(t for t in trait_tokens if t).strip()
+
+    queries: list[str] = []
+    if base_category_label:
+        if usage_ctx and trait_phrase:
+            queries.append(f"{base_category_label} {usage_ctx} {trait_phrase}")
+        if usage_ctx:
+            queries.append(f"{base_category_label} {usage_ctx}")
+        if trait_phrase:
+            queries.append(f"{base_category_label} nữ {trait_phrase}")
+        queries.append(f"{base_category_label} nữ thiết kế tôn dáng")
+    else:
+        occasion_part = f" {usage_ctx}" if usage_ctx else ""
+        if trait_phrase:
+            queries.append(f"đầm nữ{occasion_part} {trait_phrase}".strip())
+            queries.append(f"set bộ nữ{occasion_part} {trait_phrase}".strip())
+            queries.append(f"chân váy áo nữ{occasion_part} {trait_phrase}".strip())
+        else:
+            queries.append(f"đầm nữ thiết kế{occasion_part} tôn dáng".strip())
+            queries.append(f"set bộ nữ{occasion_part} thanh lịch".strip())
+            queries.append(f"áo sơ mi chân váy{occasion_part}".strip())
+    if cleaned and len(queries) < query_count:
+        queries.append(cleaned)
+    return _dedupe_preserve_order(queries, query_count)
 
 
 def _is_answering_accessory_clarification(cleaned: str, history: list[dict[str, str]]) -> bool:
@@ -1692,6 +2251,8 @@ class RewriteWorker(BaseWorker):
         context.price_filter = _extract_price_filter(cleaned)
         context.handoff_to_staff = False
         context.handoff_reason = None
+        context.active_substyle = ""
+        context.color_constraint_unmatched = False
         if not cleaned:
             context.rewritten_query = ""
             context.rewritten_queries = []
@@ -1715,7 +2276,11 @@ class RewriteWorker(BaseWorker):
             cleaned, msg_cat_key, has_images=bool(context.images)
         )
         history_cat_key, history_cat_label = _extract_recent_category_from_history(context.history)
-        is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned))
+        is_set_refinement = _is_set_component_refinement(cleaned, history_cat_key, msg_cat_key)
+        if is_set_refinement:
+            msg_cat_key = "set_bo"
+            msg_cat_label = "Set bộ"
+        is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned)) or is_set_refinement
         is_compare_hint = bool(_COMPARE_HINT_PATTERN.search(cleaned))
         clarify_topic = _detect_clarify_or_info_request(cleaned, has_images=bool(context.images))
         is_accessory_clarification_reply = _is_answering_accessory_clarification(cleaned, context.history)
@@ -1740,9 +2305,13 @@ class RewriteWorker(BaseWorker):
             recent_products_for_ref
             and _extract_ordinal_indices(cleaned, len(recent_products_for_ref))
         )
+        is_suitability_followup = bool(
+            recent_products_for_ref and _SUITABILITY_FOLLOWUP_PATTERN.search(cleaned)
+        )
         is_followup_hint = (
             bool(
                 _FOLLOWUP_HINT_PATTERN.search(cleaned)
+                or is_suitability_followup
                 or has_ordinal_ref
                 or is_accessory_hint
                 or is_order_handoff
@@ -1855,7 +2424,7 @@ class RewriteWorker(BaseWorker):
                     return context
 
             # 1b. Tin nhắn chào hỏi, cảm ơn, từ chối hoặc trò chuyện bình thường không mang tính tư vấn
-            if _is_chitchat_message(cleaned, has_images=bool(context.images)):
+            if _is_chitchat_message(cleaned, has_images=bool(context.images)) and not _last_assistant_asked_body_profile(context.history):
                 context.conversation_intent = "chitchat"
                 context.active_category = ""
                 context.active_category_label = ""
@@ -1866,6 +2435,44 @@ class RewriteWorker(BaseWorker):
                 context.rewritten_queries = []
                 context.rewritten_query = ""
                 return context
+
+            # 1b-2. Xử lý ngay lượt khách phản hồi sau khi bot hỏi thông tin vóc dáng / tiêu chuẩn cá nhân
+            if _last_assistant_asked_body_profile(context.history) and not context.images:
+                prev_req = _extract_request_before_body_prompt(context.history)
+                prev_cat_key, prev_cat_label = extract_requested_category(prev_req) if prev_req else ("", "")
+                resolved_key = msg_cat_key or prev_cat_key or history_cat_key
+                resolved_label = msg_cat_label or prev_cat_label or history_cat_label
+                user_usage_ctx = _extract_user_usage_context(
+                    f"{cleaned} {prev_req}".strip(), context.history
+                )
+                if _is_skip_body_profile_reply(cleaned) or _has_body_info_in_context(context, cleaned):
+                    if not user_usage_ctx and not _history_asked_occasion(context.history):
+                        context.conversation_intent = "clarify"
+                        context.clarify_topic = "occasion"
+                        context.active_category = resolved_key
+                        context.active_category_label = resolved_label
+                        context.active_product_names = []
+                        context.excluded_product_names = []
+                        context.is_vague_query = False
+                        context.rewritten_queries = []
+                        context.rewritten_query = ""
+                        return context
+                    context.conversation_intent = "new_search"
+                    context.active_category = resolved_key
+                    context.active_category_label = resolved_label
+                    context.active_product_names = []
+                    context.excluded_product_names = []
+                    context.is_vague_query = False
+                    context.rewritten_queries = _build_body_tailored_queries(
+                        resolved_label,
+                        user_usage_ctx,
+                        cleaned if not _is_skip_body_profile_reply(cleaned) else prev_req,
+                        context.user_preferences,
+                        query_count,
+                        context.explicit_override_traits,
+                    )
+                    context.rewritten_query = context.rewritten_queries[0]
+                    return context
 
             # 1c. Yêu cầu lọc chưa có giá trị ("Lọc theo tầm giá"), bước chuẩn bị gửi số đo, hỏi bảng size / chính sách / kiến thức chung
             if clarify_topic:
@@ -1879,6 +2486,40 @@ class RewriteWorker(BaseWorker):
                 context.rewritten_queries = []
                 context.rewritten_query = ""
                 return context
+
+            # 1d. Trường hợp 1 (Cá nhân hóa): khách nhờ tư vấn trang phục -> hỏi rõ mục đích sử dụng và số đo/vóc dáng trước khi tư vấn
+            has_body_info = _has_body_info_in_context(context, cleaned)
+            pre_usage_ctx = _extract_user_usage_context(cleaned, context.history)
+            if (
+                not context.images
+                and not fallback_active
+                and not is_alternative_hint
+                and not is_compare_hint
+                and not is_accessory_hint
+                and _is_personalized_advice_request(cleaned)
+            ):
+                if not pre_usage_ctx and not _history_asked_occasion(context.history):
+                    context.conversation_intent = "clarify"
+                    context.clarify_topic = "occasion"
+                    context.active_category = msg_cat_key or history_cat_key
+                    context.active_category_label = msg_cat_label or history_cat_label
+                    context.active_product_names = []
+                    context.excluded_product_names = []
+                    context.is_vague_query = False
+                    context.rewritten_queries = []
+                    context.rewritten_query = ""
+                    return context
+                if not has_body_info and not _history_asked_body_profile(context.history):
+                    context.conversation_intent = "clarify"
+                    context.clarify_topic = "body_profile"
+                    context.active_category = msg_cat_key or history_cat_key
+                    context.active_category_label = msg_cat_label or history_cat_label
+                    context.active_product_names = []
+                    context.excluded_product_names = []
+                    context.is_vague_query = False
+                    context.rewritten_queries = []
+                    context.rewritten_query = ""
+                    return context
 
             # 2. Khách muốn xem mẫu khác / thay thế / chê mẫu vừa gợi ý
             if is_alternative_hint and (not msg_cat_key or msg_cat_key == history_cat_key):
@@ -1896,23 +2537,50 @@ class RewriteWorker(BaseWorker):
                 context.excluded_product_names = shown_products
                 context.is_vague_query = not bool(resolved_key)
 
+                alt_colors, usage_labels = _resolve_alternative_context(context, cleaned, resolved_key)
+                color_phrase = " ".join(f"màu {c.lower()}" for c in alt_colors)
+                usage_phrase = usage_labels[0] if usage_labels else ""
+                constraint_phrase = " ".join(part for part in (color_phrase, usage_phrase) if part).strip()
+
                 alt_queries: list[str] = []
                 modifier = _clean_alternative_modifier(cleaned)
                 if resolved_label:
                     if modifier:
-                        alt_queries.append(f"{resolved_label} {modifier}")
+                        alt_queries.append(f"{resolved_label} {modifier} {constraint_phrase}".strip())
+                    if resolved_key == "set_bo" and re.search(
+                        r"quần\s*(?:dài|ống\s*rộng|ống\s*suông|suông|tây|âu)",
+                        cleaned,
+                        re.IGNORECASE,
+                    ):
+                        alt_queries.append("Set bộ thiết kế áo và quần dài ống suông")
+                    elif resolved_key == "set_bo" and re.search(
+                        r"chân\s*váy",
+                        cleaned,
+                        re.IGNORECASE,
+                    ):
+                        alt_queries.append("Set bộ thiết kế áo và chân váy midi")
+                    if constraint_phrase:
+                        alt_queries.append(f"{resolved_label} {constraint_phrase}".strip())
+                        alt_queries.append(f"{resolved_label} {constraint_phrase} thiết kế thanh lịch".strip())
                     prev_user_ctx = _extract_recent_user_modifiers(context.history, resolved_key)
-                    if prev_user_ctx and resolved_label.casefold() in prev_user_ctx.casefold():
-                        alt_queries.append(prev_user_ctx)
-                    elif prev_user_ctx:
-                        alt_queries.append(f"{resolved_label} {prev_user_ctx}")
+                    if prev_user_ctx:
+                        unavailable_colors = _extract_assistant_unavailable_colors(context.history)
+                        prev_colors = set(_extract_colors_from_text(prev_user_ctx))
+                        if not (unavailable_colors and prev_colors & unavailable_colors and alt_colors):
+                            if resolved_label.casefold() in prev_user_ctx.casefold():
+                                alt_queries.append(prev_user_ctx)
+                            else:
+                                alt_queries.append(f"{resolved_label} {prev_user_ctx}")
                     alt_queries.append(f"{resolved_label} nữ thiết kế")
                     alt_queries.append(f"{resolved_label} mẫu mới thanh lịch trẻ trung")
                 else:
+                    if constraint_phrase:
+                        alt_queries.append(f"{cleaned} {constraint_phrase}".strip())
                     alt_queries.append(cleaned)
 
                 context.rewritten_queries = _dedupe_preserve_order(alt_queries, query_count)
                 context.rewritten_query = context.rewritten_queries[0]
+                _apply_substyle_state(context, cleaned, query_count)
                 return context
 
             # 2b. Khách phân vân / lưỡng lự / nhờ so sánh giữa 2+ sản phẩm
@@ -1940,17 +2608,22 @@ class RewriteWorker(BaseWorker):
 
             # 3. Hỏi tiếp về sản phẩm đang tư vấn (size, cân nặng, mẫu số 2, [Về sản phẩm: ...])
             if fallback_active:
-                resolved_key = msg_cat_key or extract_primary_category(fallback_active[0])[0] or history_cat_key
-                resolved_label = msg_cat_label or extract_primary_category(fallback_active[0])[1] or history_cat_label
+                prod_cat_key, prod_cat_label = extract_primary_category(fallback_active[0])
+                resolved_key = prod_cat_key or msg_cat_key or history_cat_key
+                resolved_label = prod_cat_label or msg_cat_label or history_cat_label
                 context.conversation_intent = "followup"
                 context.active_category = resolved_key
                 context.active_category_label = resolved_label
                 context.active_product_names = fallback_active
                 context.excluded_product_names = []
                 context.is_vague_query = False
-                fallback_queries = [*fallback_active, cleaned]
+                if is_suitability_followup and resolved_label:
+                    fallback_queries = [*fallback_active, f"{resolved_label} che khuyết điểm tôn dáng"]
+                else:
+                    fallback_queries = [*fallback_active, cleaned]
                 context.rewritten_queries = _dedupe_preserve_order(fallback_queries, query_count)
                 context.rewritten_query = context.rewritten_queries[0]
+                _apply_substyle_state(context, cleaned, query_count)
                 return context
 
             # 3b. Hỏi gợi ý phụ kiện với trang phục khách tự mô tả (hoặc chưa có sản phẩm cụ thể của shop)
@@ -1965,21 +2638,60 @@ class RewriteWorker(BaseWorker):
                 context.rewritten_query = ""
                 return context
 
-            # 4. Câu trả lời ngắn bổ sung tiêu chí cho loại đồ đang hỏi ở lượt trước (vd: "Đi làm / Công sở", "Tông tối", "Dáng dài", "500k - 1 triệu")
+            # 4. Câu trả lời ngắn bổ sung tiêu chí cho loại đồ đang hỏi ở lượt trước (vd: "Đi làm / Công sở", "Tông tối", "Dáng dài", "500k - 1 triệu", "Chất liệu mát mẻ")
             if (
                 not msg_cat_key
                 and history_cat_key
                 and not heuristic_vague
                 and not _GREETING_OR_CLOSING_PATTERN.match(cleaned)
-                and len(cleaned) <= 70
+                and (len(cleaned) <= 120 or bool(_CLOTHING_DESCRIPTOR_PATTERN.search(cleaned)))
             ):
+                step4_usage_ctx = _extract_user_usage_context(cleaned, context.history)
+                already_shown_any = bool(_extract_shown_products_from_history(context.history, limit=1))
+                if (
+                    not context.images
+                    and not already_shown_any
+                    and not context.price_filter
+                    and step4_usage_ctx
+                    and not has_body_info
+                    and not _history_asked_body_profile(context.history)
+                ):
+                    context.conversation_intent = "clarify"
+                    context.clarify_topic = "body_profile"
+                    context.active_category = history_cat_key
+                    context.active_category_label = history_cat_label
+                    context.active_product_names = []
+                    context.excluded_product_names = []
+                    context.is_vague_query = False
+                    context.rewritten_queries = []
+                    context.rewritten_query = ""
+                    return context
                 context.conversation_intent = "new_search"
                 context.active_category = history_cat_key
                 context.active_category_label = history_cat_label
                 context.active_product_names = []
                 context.excluded_product_names = []
                 context.is_vague_query = False
+                _carry_forward_same_category_traits(context, cleaned, history_cat_key)
+                if has_body_info:
+                    context.rewritten_queries = _build_body_tailored_queries(
+                        history_cat_label,
+                        step4_usage_ctx,
+                        cleaned,
+                        context.user_preferences,
+                        query_count,
+                        context.explicit_override_traits,
+                    )
+                    context.rewritten_query = context.rewritten_queries[0]
+                    _apply_substyle_state(context, cleaned, query_count)
+                    return context
                 contextual_queries: list[str] = []
+                active_colors = list(context.explicit_override_traits.get("colors") or [])
+                color_phrase = " ".join(f"màu {c.lower()}" for c in active_colors)
+                if color_phrase:
+                    contextual_queries.append(
+                        f"{history_cat_label} {color_phrase} {step4_usage_ctx}".strip()
+                    )
                 if context.price_filter:
                     prev_user_ctx = _extract_recent_user_modifiers(context.history, history_cat_key)
                     if prev_user_ctx:
@@ -1993,13 +2705,19 @@ class RewriteWorker(BaseWorker):
                 ])
                 context.rewritten_queries = _dedupe_preserve_order(contextual_queries, query_count)
                 context.rewritten_query = context.rewritten_queries[0]
+                _apply_substyle_state(context, cleaned, query_count)
                 return context
 
             # 5. Tìm kiếm mới (có hoặc chưa có danh mục cụ thể)
             in_initial_discovery = _is_in_initial_vague_discovery(context.history)
             user_usage_ctx = _extract_user_usage_context(cleaned, context.history)
-            if in_initial_discovery and not context.images:
-                if msg_cat_key and not user_usage_ctx:
+            has_sku_in_msg = bool(_SKU_PATTERN.search(cleaned))
+            if in_initial_discovery and not context.images and not msg_cat_key and not history_cat_key:
+                heuristic_vague = True
+
+            # Hỏi rõ mục đích sử dụng và số đo/vóc dáng TRƯỚC KHI gợi ý trang phục
+            if msg_cat_key and not context.images and not has_sku_in_msg and not context.price_filter:
+                if not user_usage_ctx and not _history_asked_occasion(context.history):
                     context.conversation_intent = "clarify"
                     context.clarify_topic = "occasion"
                     context.active_category = msg_cat_key
@@ -2010,21 +2728,59 @@ class RewriteWorker(BaseWorker):
                     context.rewritten_queries = []
                     context.rewritten_query = ""
                     return context
-                if not msg_cat_key and not history_cat_key:
-                    heuristic_vague = True
+                if not has_body_info and not _history_asked_body_profile(context.history):
+                    context.conversation_intent = "clarify"
+                    context.clarify_topic = "body_profile"
+                    context.active_category = msg_cat_key
+                    context.active_category_label = msg_cat_label
+                    context.active_product_names = []
+                    context.excluded_product_names = []
+                    context.is_vague_query = False
+                    context.rewritten_queries = []
+                    context.rewritten_query = ""
+                    return context
 
             context.conversation_intent = "new_search"
             context.active_category = msg_cat_key
             context.active_category_label = msg_cat_label
             context.active_product_names = []
             context.excluded_product_names = []
-            context.is_vague_query = heuristic_vague
-            fallback_queries = (
-                [f"{msg_cat_label} {user_usage_ctx}", cleaned]
-                if msg_cat_key and user_usage_ctx and user_usage_ctx.casefold() not in cleaned.casefold()
-                else [cleaned]
-            )
+            if msg_cat_key and msg_cat_key == history_cat_key:
+                _carry_forward_same_category_traits(context, cleaned, msg_cat_key)
             prefs = context.user_preferences
+            # Trường hợp 2 (Cá nhân hóa): đã có thông tin vóc dáng và khách nhờ tư vấn -> lấy thông tin đó để tư vấn ngay
+            if has_body_info and _is_personalized_advice_request(cleaned):
+                context.is_vague_query = False
+                context.rewritten_queries = _build_body_tailored_queries(
+                    msg_cat_label,
+                    user_usage_ctx,
+                    cleaned,
+                    prefs,
+                    query_count,
+                    context.explicit_override_traits,
+                )
+                context.rewritten_query = context.rewritten_queries[0]
+                _apply_substyle_state(context, cleaned, query_count)
+                return context
+
+            context.is_vague_query = heuristic_vague
+            active_colors = list(context.explicit_override_traits.get("colors") or [])
+            color_phrase = " ".join(f"màu {c.lower()}" for c in active_colors)
+            fallback_queries: list[str] = []
+            if msg_cat_label and color_phrase:
+                fallback_queries.append(f"{msg_cat_label} {color_phrase} {user_usage_ctx}".strip())
+            if msg_cat_key and user_usage_ctx and user_usage_ctx.casefold() not in cleaned.casefold():
+                fallback_queries.append(f"{msg_cat_label} {user_usage_ctx}")
+            fallback_queries.append(cleaned)
+            if msg_cat_key == "set_bo":
+                if re.search(
+                    r"quần\s*(?:dài|ống\s*rộng|ống\s*suông|suông|tây|âu)",
+                    cleaned,
+                    re.IGNORECASE,
+                ):
+                    fallback_queries.insert(0, "Set bộ thiết kế áo và quần dài ống suông")
+                elif re.search(r"chân\s*váy", cleaned, re.IGNORECASE):
+                    fallback_queries.insert(0, "Set bộ thiết kế áo và chân váy midi")
             if (
                 not msg_cat_key
                 and prefs.confidence_level in ("medium", "high")
@@ -2044,6 +2800,7 @@ class RewriteWorker(BaseWorker):
                     fallback_queries.append(pref_hint)
             context.rewritten_queries = _dedupe_preserve_order(fallback_queries, query_count)
             context.rewritten_query = context.rewritten_queries[0]
+            _apply_substyle_state(context, cleaned, query_count)
             return context
 
         history_lines = "\n".join(
@@ -2220,9 +2977,18 @@ class RewriteWorker(BaseWorker):
         effective_vague = (is_vague or heuristic_vague) and not resolved_key and not context.images
         if not resolved_key and not effective_vague and queries:
             resolved_key, resolved_label = extract_primary_category(queries[0])
+        if (
+            not resolved_key
+            and not effective_vague
+            and history_cat_key
+            and not _GREETING_OR_CLOSING_PATTERN.match(cleaned)
+        ):
+            resolved_key = history_cat_key
+            resolved_label = history_cat_label
 
         excluded_products: list[str] = []
         if intent == "alternative":
+            alt_colors, usage_labels = _resolve_alternative_context(context, cleaned, resolved_key)
             excluded_products = _dedupe_preserve_order(
                 [
                     *active_products,
@@ -2234,11 +3000,35 @@ class RewriteWorker(BaseWorker):
                 ],
                 15,
             )
-            if resolved_label and not any(resolved_label.casefold() in q.casefold() for q in queries):
+            constraint_phrase = " ".join(
+                part
+                for part in (
+                    " ".join(f"màu {c.lower()}" for c in alt_colors),
+                    usage_labels[0] if usage_labels else "",
+                )
+                if part
+            ).strip()
+            if resolved_label and constraint_phrase:
+                queries = _dedupe_preserve_order(
+                    [f"{resolved_label} {constraint_phrase}".strip(), *queries],
+                    query_count,
+                )
+            elif resolved_label and not any(resolved_label.casefold() in q.casefold() for q in queries):
                 queries = _dedupe_preserve_order([f"{resolved_label} nữ thiết kế", *queries], query_count)
 
         if intent == "new_search" and resolved_key and resolved_label:
-            allowed_keys = {"quan_dai", "quan_short"} if resolved_key == "quan_dai" else {resolved_key}
+            strict_long_pants = resolved_key == "quan_dai" and bool(
+                re.search(
+                    r"(?<!\w)quần\s*(?:dài|tây|âu|suông|ống\s*rộng|ống\s*suông)(?!\w)",
+                    cleaned,
+                    re.IGNORECASE,
+                )
+            )
+            allowed_keys = (
+                {"quan_dai", "quan_short"}
+                if resolved_key == "quan_dai" and not strict_long_pants
+                else {resolved_key}
+            )
             filtered_queries = [
                 q
                 for q in queries
@@ -2266,4 +3056,5 @@ class RewriteWorker(BaseWorker):
         context.category_exhausted = False
         context.rewritten_queries = queries
         context.rewritten_query = queries[0] if queries else ""
+        _apply_substyle_state(context, cleaned, query_count)
         return context

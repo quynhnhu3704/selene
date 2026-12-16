@@ -25,6 +25,20 @@ class UserPreferenceProfile(BaseModel):
 
     gender: str = ""
     age_group: str = ""
+    height: float | None = None
+    weight: float | None = None
+    body_shape: str = ""
+    bust: float | None = None
+    waist: float | None = None
+    hip: float | None = None
+    skin_tone: str = ""
+    body_concerns: list[str] = Field(default_factory=list)
+    profile_usual_sizes: dict[str, Any] | list[str] | None = None
+    has_body_profile: bool = False
+    body_profile_source: Literal["none", "profile", "session", "profile+session"] = "none"
+    recommended_size: str = ""
+    body_styling_guidelines: list[str] = Field(default_factory=list)
+    body_profile_summary: str = ""
     preferred_categories: list[str] = Field(default_factory=list)
     preferred_styles: list[str] = Field(default_factory=list)
     preferred_lengths: list[str] = Field(default_factory=list)
@@ -33,6 +47,13 @@ class UserPreferenceProfile(BaseModel):
     price_range: dict[str, float] | None = None
     usual_sizes: list[str] = Field(default_factory=list)
     avoided_traits: dict[str, list[str]] = Field(default_factory=dict)
+    purchased_product_ids: list[str] = Field(default_factory=list)
+    purchased_categories: list[str] = Field(default_factory=list)
+    purchase_stats: dict[str, Any] = Field(default_factory=dict)
+    feedback_liked_ids: list[str] = Field(default_factory=list)
+    feedback_disliked_ids: list[str] = Field(default_factory=list)
+    feedback_trait_weights: dict[str, float] = Field(default_factory=dict)
+    context_signals: dict[str, Any] = Field(default_factory=dict)
     confidence_level: Literal["empty", "low", "medium", "high"] = "empty"
     missing_dimensions: list[str] = Field(
         default_factory=lambda: ["occasion", "style", "fit_length", "color", "material", "budget"]
@@ -72,10 +93,12 @@ class PipelineContext(BaseModel):
     price_filter: dict[str, float] | None = None
     active_category: str = ""
     active_category_label: str = ""
+    active_substyle: str = ""
     active_product_names: list[str] = Field(default_factory=list)
     active_product_ids: list[str] = Field(default_factory=list)
     excluded_product_names: list[str] = Field(default_factory=list)
     category_exhausted: bool = False
+    color_constraint_unmatched: bool = False
     retrieved_items: list[RetrievedItem] = Field(default_factory=list)
     matched: bool = False
     reply: str = ""

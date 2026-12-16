@@ -111,6 +111,7 @@ class ChatPipeline:
                         guest_context=context.guest_context,
                         existing_memory=context.user_memory,
                         history=context.history,
+                        current_message=message_text,
                     ),
                     timeout=_CONTEXT_STEP_TIMEOUT,
                 )

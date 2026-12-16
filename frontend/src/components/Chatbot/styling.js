@@ -14,7 +14,7 @@ export function latestStylingState(messages, sessionId) {
 }
 
 export function stylingMetadata(message) {
-  if (!message.styling_state && !message.outfits?.length) return undefined;
+  if (!message.styling_state && !message.outfits?.length && !message.products?.length) return undefined;
   return { outfits: message.outfits || [], products: message.products || [],
     styling_state: message.styling_state || null, quick_replies: message.quick_replies || [] };
 }

@@ -75,7 +75,7 @@ def roles_valid(types, complete=True):
     return not complete or bool(full or ('ao' in types and bottoms == 1))
 
 
-def compose(plan, pools, verified, rules, trends, limit=3, beam_width=24):
+def compose(plan, pools, verified, rules, trends, limit=3, beam_width=24, cf_scores=None, liked_ids=None, purchased_ids=None):
     pinned = list(dict.fromkeys(plan.pinned_ids + ([plan.anchor.product_id] if plan.anchor and plan.anchor.source == 'shop' else [])))
     if any(pid not in verified for pid in pinned):
         return []
@@ -110,6 +110,13 @@ def compose(plan, pools, verified, rules, trends, limit=3, beam_width=24):
         score, rule_ids, trend_ids, reasons = score_rules(garments, plan, rules, trends)
         score += .1 if plan.budget is not None else 0
         score += .08 * sum(any(color_matches(c, pref) for pref in plan.prefer_colors for c in verified[p][2].colors) for p in ids) / len(ids)
+        if cf_scores:
+            score += .08 * sum(float(cf_scores.get(p, 0.0)) for p in ids) / len(ids)
+        if liked_ids:
+            score += .10 * sum(1 for p in ids if p in liked_ids) / len(ids)
+        if purchased_ids:
+            pinned_set = set(pinned)
+            score -= .12 * sum(1 for p in ids if p in purchased_ids and p not in pinned_set) / len(ids)
         warnings = []
         if any(not g.colors or not g.fit for g in garments):
             warnings.append('Bạn có thể chia sẻ thêm màu sắc hoặc phom dáng mong muốn để Selene tinh chỉnh gợi ý sát gu hơn nhé!')

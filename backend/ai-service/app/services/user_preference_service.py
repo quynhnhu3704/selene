@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import math
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,7 @@ from supabase import Client, create_client
 from app.clients.memory_client import MemoryClient
 from app.core.config import settings
 from app.schemas.context import UserPreferenceProfile
+from app.services.feedback_service import FeedbackService, extract_negative_traits_from_texts
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +72,278 @@ _MATERIAL_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_BODY_SHAPE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"đồng\s*hồ\s*cát", re.IGNORECASE), "Đồng hồ cát"),
+    (re.compile(r"(?:dáng\s*)?quả\s*lê", re.IGNORECASE), "Quả lê"),
+    (re.compile(r"(?:dáng\s*)?quả\s*táo", re.IGNORECASE), "Quả táo"),
+    (re.compile(r"(?:dáng\s*)?(?:hình\s*)?chữ\s*nhật", re.IGNORECASE), "Hình chữ nhật"),
+    (re.compile(r"(?:dáng\s*)?tam\s*giác\s*ngược", re.IGNORECASE), "Tam giác ngược"),
+]
+
+_SKIN_TONE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"trắng\s*hồng", re.IGNORECASE), "Trắng hồng"),
+    (re.compile(r"trắng\s*sáng|da\s*(?:rất\s*)?(?:trắng|sáng)", re.IGNORECASE), "Trắng sáng"),
+    (re.compile(r"vàng\s*ấm|da\s*vàng", re.IGNORECASE), "Vàng ấm"),
+    (re.compile(r"da\s*(?:hơi\s*)?ngăm|\bngăm(?:\s*đen)?\b", re.IGNORECASE), "Ngăm"),
+    (re.compile(r"(?:da|tông\s*da)\s*trung\s*bình", re.IGNORECASE), "Trung bình"),
+]
+
+_BODY_CONCERN_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"bụng\s*(?:dưới|to|hơi\s*to|bự)|mỡ\s*bụng|che\s*bụng", re.IGNORECASE), "Che bụng dưới"),
+    (re.compile(r"bắp\s*tay\s*(?:to|hơi\s*to|thô)|che\s*(?:bắp\s*)?tay", re.IGNORECASE), "Che bắp tay to"),
+    (re.compile(r"vai\s*(?:rộng|to|thô|ngang)", re.IGNORECASE), "Cân đối vai rộng"),
+    (re.compile(r"(?:bắp\s*)?đùi\s*(?:to|hơi\s*to)|che\s*đùi", re.IGNORECASE), "Che đùi to"),
+    (re.compile(r"(?:hông|mông)\s*(?:to|rộng|đầy)", re.IGNORECASE), "Cân đối hông to"),
+    (re.compile(r"chân\s*ngắn|nấm\s*lùn|hack\s*(?:dáng|chiều\s*cao)|trông\s*cao\s*hơn", re.IGNORECASE), "Kéo dài chân / hack chiều cao"),
+    (re.compile(r"eo\s*(?:to|bánh\s*mì)|không\s*có\s*eo|ít\s*eo", re.IGNORECASE), "Tạo điểm nhấn vòng eo"),
+    (re.compile(r"(?:vòng\s*1|ngực)\s*(?:nhỏ|khiêm\s*tốn)", re.IGNORECASE), "Tạo độ đầy đặn phần ngực"),
+    (re.compile(r"(?:vòng\s*1|ngực)\s*(?:lớn|to|đầy)", re.IGNORECASE), "Cân đối vòng 1"),
+    (re.compile(r"(?:người\s*)?(?:hơi\s*)?(?:gầy|ốm|mảnh\s*khảnh)", re.IGNORECASE), "Tạo cảm giác đầy đặn hơn"),
+    (re.compile(r"mũm\s*mĩm|tròn\s*(?:người|trịa)|đầy\s*đặn|muốn\s*thon\s*gọn", re.IGNORECASE), "Tạo hiệu ứng thon gọn"),
+]
+
+_HEIGHT_M_RE = re.compile(r"\b1\s*m\s*(\d{1,2})\b", re.IGNORECASE)
+_HEIGHT_CM_RE = re.compile(r"(?:cao\s*)?(1[3-9]\d|20\d)\s*cm\b|\bcao\s*(1[3-9]\d|20\d)\b", re.IGNORECASE)
+_WEIGHT_RE = re.compile(
+    r"(?:nặng\s*)?(\d{2,3}(?:[.,]\d)?)\s*(?:kg|ký|cân)\b|\bnặng\s*(\d{2,3}(?:[.,]\d)?)\b",
+    re.IGNORECASE,
+)
+_THREE_MEAS_RE = re.compile(
+    r"(?:(?:3\s*vòng|ba\s*vòng|số\s*đo)\s*[:\-]?\s*)?(\d{2,3})\s*[-/]\s*(\d{2,3})\s*[-/]\s*(\d{2,3})\b",
+    re.IGNORECASE,
+)
+_BUST_RE = re.compile(r"(?:vòng\s*(?:ngực|1)|ngực)\s*[:\-]?\s*(\d{2,3}(?:[.,]\d)?)\s*(?:cm)?", re.IGNORECASE)
+_WAIST_RE = re.compile(r"(?:vòng\s*(?:eo|2)|eo)\s*[:\-]?\s*(\d{2,3}(?:[.,]\d)?)\s*(?:cm)?", re.IGNORECASE)
+_HIP_RE = re.compile(r"(?:vòng\s*(?:hông|mông|3)|hông|mông)\s*[:\-]?\s*(\d{2,3}(?:[.,]\d)?)\s*(?:cm)?", re.IGNORECASE)
+
+
+def _to_positive_float(val: Any) -> float | None:
+    if val is None or val == "":
+        return None
+    try:
+        num = float(str(val).replace(",", ".").strip())
+        return num if num > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def extract_body_info_from_texts(texts: list[str]) -> dict[str, Any]:
+    """Extract height, weight, 3 measurements, body_shape, skin_tone, and body_concerns from user texts."""
+    info: dict[str, Any] = {
+        "height": None,
+        "weight": None,
+        "bust": None,
+        "waist": None,
+        "hip": None,
+        "body_shape": "",
+        "skin_tone": "",
+        "body_concerns": [],
+    }
+    concerns_seen: set[str] = set()
+
+    for raw in texts:
+        text = (raw or "").strip()
+        if not text:
+            continue
+
+        m_hm = _HEIGHT_M_RE.search(text)
+        if m_hm:
+            frac = m_hm.group(1)
+            cm = 100 + (int(frac) * 10 if len(frac) == 1 else int(frac))
+            if 130 <= cm <= 210:
+                info["height"] = float(cm)
+        else:
+            m_hcm = _HEIGHT_CM_RE.search(text)
+            if m_hcm:
+                cm_val = _to_positive_float(m_hcm.group(1) or m_hcm.group(2))
+                if cm_val and 130 <= cm_val <= 210:
+                    info["height"] = cm_val
+
+        m_w = _WEIGHT_RE.search(text)
+        if m_w:
+            w_val = _to_positive_float(m_w.group(1) or m_w.group(2))
+            if w_val and 30 <= w_val <= 150:
+                info["weight"] = w_val
+
+        m_3 = _THREE_MEAS_RE.search(text)
+        if m_3:
+            b, w, h = (_to_positive_float(m_3.group(i)) for i in (1, 2, 3))
+            if b and w and h and 65 <= b <= 130 and 50 <= w <= 115 and 70 <= h <= 140:
+                info["bust"] = b
+                info["waist"] = w
+                info["hip"] = h
+
+        m_b = _BUST_RE.search(text)
+        if m_b:
+            b_val = _to_positive_float(m_b.group(1))
+            if b_val and 65 <= b_val <= 130:
+                info["bust"] = b_val
+        m_wa = _WAIST_RE.search(text)
+        if m_wa:
+            wa_val = _to_positive_float(m_wa.group(1))
+            if wa_val and 50 <= wa_val <= 115:
+                info["waist"] = wa_val
+        m_hi = _HIP_RE.search(text)
+        if m_hi:
+            hi_val = _to_positive_float(m_hi.group(1))
+            if hi_val and 70 <= hi_val <= 140:
+                info["hip"] = hi_val
+
+        for pattern, label in _BODY_SHAPE_PATTERNS:
+            if pattern.search(text):
+                info["body_shape"] = label
+                break
+
+        for pattern, label in _SKIN_TONE_PATTERNS:
+            if pattern.search(text):
+                info["skin_tone"] = label
+                break
+
+        for pattern, label in _BODY_CONCERN_PATTERNS:
+            if pattern.search(text) and label not in concerns_seen:
+                concerns_seen.add(label)
+                info["body_concerns"].append(label)
+
+    return info
+
+
+def _estimate_selene_size(
+    weight: float | None,
+    bust: float | None,
+    waist: float | None,
+    hip: float | None,
+) -> str:
+    """Estimate recommended Selene size (Size 2..10) from weight and/or 3 measurements."""
+    size_order = ["Size 2", "Size 4", "Size 6", "Size 8", "Size 10"]
+    candidates: list[int] = []
+
+    def _bucket(val: float | None, thresholds: tuple[float, float, float, float]) -> int | None:
+        if val is None:
+            return None
+        for idx, upper in enumerate(thresholds):
+            if val <= upper:
+                return idx
+        return 4
+
+    for val, bounds in (
+        (weight, (49.0, 59.0, 69.0, 79.0)),
+        (bust, (84.0, 88.0, 92.0, 96.0)),
+        (waist, (68.0, 72.0, 76.0, 80.0)),
+        (hip, (90.0, 94.0, 98.0, 102.0)),
+    ):
+        idx = _bucket(val, bounds)
+        if idx is not None:
+            candidates.append(idx)
+
+    if not candidates:
+        return ""
+    # Pick the largest needed size so the garment fits comfortably across all measured zones.
+    return size_order[max(candidates)]
+
+
+def _extract_profile_usual_sizes(raw: Any) -> tuple[dict[str, Any] | list[str] | None, list[str]]:
+    """Normalize usual_sizes JSONB from user_profiles into raw structure and flat size tokens."""
+    if raw is None or raw == "":
+        return None, []
+    parsed = raw
+    if isinstance(raw, str):
+        try:
+            import json
+            parsed = json.loads(raw)
+        except Exception:
+            token = raw.strip()
+            return ([token] if token else None), ([token] if token else [])
+    if isinstance(parsed, dict):
+        tokens = [str(v).strip() for v in parsed.values() if v is not None and str(v).strip()]
+        return (parsed if parsed else None), tokens
+    if isinstance(parsed, list):
+        tokens = [str(v).strip() for v in parsed if v is not None and str(v).strip()]
+        return (tokens if tokens else None), tokens
+    return None, []
+
+
+def _derive_body_styling_guidelines(
+    height: float | None,
+    weight: float | None,
+    body_shape: str,
+    skin_tone: str,
+    body_concerns: list[str],
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Derive human-readable body styling guidelines + recommended fits, lengths, and colors."""
+    guidelines: list[str] = []
+    rec_fits: list[str] = []
+    rec_lengths: list[str] = []
+    rec_colors: list[str] = []
+
+    shape_cf = (body_shape or "").casefold()
+    if "đồng hồ cát" in shape_cf:
+        guidelines.append("Dáng đồng hồ cát: ưu tiên thiết kế chiết eo, phom ôm vừa hoặc dáng xòe nhẹ tôn đường cong cân đối.")
+        rec_fits.extend(["om", "xoe"])
+    elif "quả lê" in shape_cf:
+        guidelines.append("Dáng quả lê (hông đầy, vai nhỏ): ưu tiên chân váy/đầm dáng chữ A hoặc xòe nhẹ cạp cao, áo có điểm nhấn phần vai/cổ để cân bằng tỷ lệ.")
+        rec_fits.append("xoe")
+    elif "quả táo" in shape_cf:
+        guidelines.append("Dáng quả táo (thân trên/eo đầy): ưu tiên phom suông nhẹ hoặc chiết eo cao, cổ chữ V thanh thoát, tránh bó sát vòng eo.")
+        rec_fits.append("suong")
+    elif "chữ nhật" in shape_cf:
+        guidelines.append("Dáng hình chữ nhật: ưu tiên thiết kế tạo điểm nhấn eo (chiết eo, đai thắt, xếp ly, dáng xòe chữ A) để tạo đường cong mềm mại.")
+        rec_fits.append("xoe")
+    elif "tam giác ngược" in shape_cf:
+        guidelines.append("Dáng tam giác ngược (vai rộng, hông nhỏ): ưu tiên cổ V/cổ tròn mềm mại, kết hợp chân váy xòe/xếp ly hoặc quần ống rộng để cân bằng phần vai.")
+        rec_fits.append("xoe")
+
+    if height is not None:
+        if height <= 155:
+            guidelines.append("Chiều cao nhỏ nhắn (<=1m55): ưu tiên dáng ngắn trên gối hoặc cạp cao hack chân, tránh đầm quá dài rộng dễ nuốt dáng.")
+            rec_lengths.append("ngan")
+        elif height >= 168:
+            guidelines.append("Chiều cao nổi bật (>=1m68): rất hợp dáng midi/dáng dài, đầm maxi hoặc quần ống suông thanh lịch.")
+            rec_lengths.extend(["midi", "dai"])
+
+    tone_cf = (skin_tone or "").casefold()
+    if "trắng sáng" in tone_cf or "trắng hồng" in tone_cf:
+        guidelines.append(f"Tông da {skin_tone}: hợp đa dạng bảng màu, đặc biệt nổi bật với pastel, đỏ, đen, xanh navy và kem.")
+        rec_colors.extend(["Trắng", "Hồng", "Đen", "Xanh"])
+    elif "vàng ấm" in tone_cf:
+        guidelines.append("Tông da vàng ấm: rất tôn da với kem, be, nâu tây, đỏ gạch, xanh rêu, trắng ngà; nên hạn chế tông neon quá gắt.")
+        rec_colors.extend(["Be", "Trắng", "Nâu", "Đỏ"])
+    elif "ngăm" in tone_cf:
+        guidelines.append("Tông da ngăm: cực kỳ nổi bật và sáng da với trắng, kem, be sáng, đỏ đô, xanh navy/cobalt; tránh tông xám bợt.")
+        rec_colors.extend(["Trắng", "Be", "Đỏ", "Xanh"])
+    elif "trung bình" in tone_cf:
+        guidelines.append("Tông da trung bình: dễ mặc các gam trung tính thanh lịch (trắng, kem, be, đen, xanh navy, pastel dịu).")
+        rec_colors.extend(["Trắng", "Be", "Đen", "Xanh"])
+
+    for concern in body_concerns:
+        c_cf = concern.casefold()
+        if "bụng" in c_cf:
+            guidelines.append("Khuyết điểm bụng dưới: ưu tiên dáng chữ A/suông nhẹ, cạp cao, chất vải đứng phom vừa phải để che bụng tinh tế.")
+            if "xoe" not in rec_fits:
+                rec_fits.append("xoe")
+            if "suong" not in rec_fits:
+                rec_fits.append("suong")
+        elif "bắp tay" in c_cf:
+            guidelines.append("Che bắp tay to: ưu tiên tay lỡ, tay bồng nhẹ hoặc tay cánh tiên thoáng mát, tránh sát nách bó sát.")
+        elif "vai rộng" in c_cf:
+            guidelines.append("Cân đối vai rộng: ưu tiên cổ chữ V hoặc cổ vuông mềm, tránh độn vai dày.")
+        elif "đùi" in c_cf or "hông" in c_cf:
+            guidelines.append("Che đùi/cân đối hông: ưu tiên chân váy chữ A, váy xòe midi hoặc quần ống suông rộng.")
+            if "xoe" not in rec_fits:
+                rec_fits.append("xoe")
+        elif "chân ngắn" in c_cf or "hack chiều cao" in c_cf:
+            guidelines.append("Kéo dài đôi chân: ưu tiên thiết kế cạp cao, váy dáng ngắn hoặc quần suông đồng màu.")
+            if "ngan" not in rec_lengths:
+                rec_lengths.append("ngan")
+        elif "eo" in c_cf:
+            guidelines.append("Tạo điểm nhấn eo: ưu tiên thiết kế chiết eo cao, đai thắt eo hoặc phom chữ A.")
+
+    return (
+        guidelines,
+        list(dict.fromkeys(rec_fits)),
+        list(dict.fromkeys(rec_lengths)),
+        list(dict.fromkeys(rec_colors)),
+    )
+
 
 def _create_optional_client(url: str, key: str) -> Client | None:
     clean_url = (url or "").strip()
@@ -113,11 +387,81 @@ def _top_keys(scores: dict[str, float], limit: int = 3, min_score: float = 1.0) 
     return [key for key, _ in ranked[:limit]]
 
 
-class UserPreferenceService:
-    """Aggregates user fashion preferences from profile, orders, wishlist, searches, and memory."""
+def _extract_context_signals(current_message: str, history: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    """Extract occasion, climate/weather, and season context from conversation + current date."""
+    texts = [current_message or ""] + [
+        str(h.get("text") or "")
+        for h in (history or [])[-4:]
+        if h.get("role") == "user"
+    ]
+    combined = " ".join(t for t in texts if t).strip()
+    occasion = ""
+    for pattern, label in (
+        (r"đi\s+làm|công\s+sở|văn\s+phòng|họp|phỏng\s+vấn", "cong_so"),
+        (r"dự\s+tiệc|tiệc\s+cưới|đám\s+cưới|ăn\s+hỏi|đính\s+hôn|party|tất\s+niên|giáng\s+sinh|noel|tết|tốt\s+nghiệp|kỷ\s+yếu|bế\s+giảng|khai\s+giảng|khai\s+trương|sinh\s+nhật|sự\s+kiện|họp\s+lớp|tân\s+gia|lễ\s+hội", "du_tiec"),
+        (r"cà\s+phê|cafe|đi\s+chơi|dạo\s+phố|hẹn\s+hò|chụp\s+ảnh|chụp\s+hình", "di_choi"),
+        (r"đi\s+biển|du\s+lịch|nghỉ\s+dưỡng|picnic", "du_lich"),
+        (r"đi\s+học|sinh\s+viên", "di_hoc"),
+        (r"mặc\s+nhà|ở\s+nhà", "mac_nha"),
+    ):
+        if re.search(pattern, combined, re.IGNORECASE):
+            occasion = label
+            break
 
-    def __init__(self, memory_client: MemoryClient | None = None) -> None:
+    climate = ""
+    for pattern, label in (
+        (r"lạnh|mùa\s+đông|rét|gió\s+mùa|se\s+lạnh|thu\s+đông", "cold"),
+        (r"nóng|mùa\s+hè|oi\s+bức|nắng|thoáng\s+mát", "hot"),
+        (r"mưa|ẩm\s+ướt", "rain"),
+        (r"giao\s+mùa|mùa\s+thu|mùa\s+xuân|mát\s+mẻ", "transition"),
+    ):
+        if re.search(pattern, combined, re.IGNORECASE):
+            climate = label
+            break
+
+    month = datetime.now(timezone.utc).month
+    if month in (11, 12, 1):
+        season = "winter_festive"
+    elif month in (2, 3, 4):
+        season = "spring"
+    elif month in (5, 6, 7, 8):
+        season = "summer"
+    else:
+        season = "autumn"
+
+    if not climate:
+        climate = {"winter_festive": "transition", "spring": "transition", "summer": "hot", "autumn": "transition"}[season]
+
+    return {
+        "occasion": occasion,
+        "climate": climate,
+        "season": season,
+    }
+
+
+def _order_time_decay(created_at_raw: Any, half_life_days: float = 90.0) -> float:
+    if not created_at_raw:
+        return 1.0
+    try:
+        dt = datetime.fromisoformat(str(created_at_raw).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        age_days = max((datetime.now(timezone.utc) - dt).total_seconds() / 86400.0, 0.0)
+        return math.exp(-age_days / max(half_life_days, 1.0))
+    except Exception:
+        return 1.0
+
+
+class UserPreferenceService:
+    """Aggregates user fashion preferences from profile, orders, wishlist, searches, memory, and feedback."""
+
+    def __init__(
+        self,
+        memory_client: MemoryClient | None = None,
+        feedback_service: FeedbackService | None = None,
+    ) -> None:
         self.memory_client = memory_client
+        self.feedback_service = feedback_service or FeedbackService()
         self._auth_supabase = _create_optional_client(
             settings.user_supabase_url or settings.auth_supabase_url,
             settings.user_supabase_key or settings.auth_supabase_key,
@@ -137,7 +481,10 @@ class UserPreferenceService:
         try:
             resp = (
                 self._auth_supabase.table("user_profiles")
-                .select("gender, dob")
+                .select(
+                    "gender, dob, height, weight, body_shape, bust, waist, hip, "
+                    "usual_sizes, skin_tone, body_concerns"
+                )
                 .eq("account_id", str(account_id))
                 .limit(1)
                 .execute()
@@ -258,6 +605,7 @@ class UserPreferenceService:
         guest_context: dict[str, Any] | None = None,
         existing_memory: str | None = None,
         history: list[dict[str, str]] | None = None,
+        current_message: str = "",
     ) -> UserPreferenceProfile:
         guest = guest_context or {}
 
@@ -323,7 +671,96 @@ class UserPreferenceService:
 
         gender = str(profile_row.get("gender") or "").strip()
         age_group = _compute_age_group(profile_row.get("dob"))
-        if gender or age_group:
+
+        # Extract body profile from DB user_profiles
+        db_height = _to_positive_float(profile_row.get("height"))
+        db_weight = _to_positive_float(profile_row.get("weight"))
+        db_bust = _to_positive_float(profile_row.get("bust"))
+        db_waist = _to_positive_float(profile_row.get("waist"))
+        db_hip = _to_positive_float(profile_row.get("hip"))
+        db_body_shape = str(profile_row.get("body_shape") or "").strip()
+        db_skin_tone = str(profile_row.get("skin_tone") or "").strip()
+        raw_concerns = profile_row.get("body_concerns")
+        db_body_concerns: list[str] = (
+            [str(c).strip() for c in raw_concerns if str(c).strip()]
+            if isinstance(raw_concerns, list)
+            else ([raw_concerns.strip()] if isinstance(raw_concerns, str) and raw_concerns.strip() else [])
+        )
+        profile_usual_sizes, profile_size_tokens = _extract_profile_usual_sizes(
+            profile_row.get("usual_sizes")
+        )
+        has_db_body = any(
+            [
+                db_height is not None,
+                db_weight is not None,
+                db_bust is not None,
+                db_waist is not None,
+                db_hip is not None,
+                bool(db_body_shape),
+                bool(db_skin_tone),
+                bool(db_body_concerns),
+                bool(profile_size_tokens),
+            ]
+        )
+
+        # Also extract any body info shared in the current chat session / current message
+        session_texts_for_body = [
+            str(item.get("text") or "").strip()
+            for item in (history or [])
+            if item.get("role") == "user" and str(item.get("text") or "").strip()
+        ]
+        if (current_message or "").strip():
+            session_texts_for_body.append(current_message.strip())
+        session_body = extract_body_info_from_texts(session_texts_for_body)
+        has_session_body = any(
+            [
+                session_body["height"] is not None,
+                session_body["weight"] is not None,
+                session_body["bust"] is not None,
+                session_body["waist"] is not None,
+                session_body["hip"] is not None,
+                bool(session_body["body_shape"]),
+                bool(session_body["skin_tone"]),
+                bool(session_body["body_concerns"]),
+            ]
+        )
+
+        # Session values override DB values if the customer specifies updated measurements in chat
+        height = session_body["height"] if session_body["height"] is not None else db_height
+        weight = session_body["weight"] if session_body["weight"] is not None else db_weight
+        bust = session_body["bust"] if session_body["bust"] is not None else db_bust
+        waist = session_body["waist"] if session_body["waist"] is not None else db_waist
+        hip = session_body["hip"] if session_body["hip"] is not None else db_hip
+        body_shape = session_body["body_shape"] or db_body_shape
+        skin_tone = session_body["skin_tone"] or db_skin_tone
+        body_concerns = list(dict.fromkeys([*db_body_concerns, *session_body["body_concerns"]]))
+        has_body_profile = has_db_body or has_session_body
+        if has_db_body and has_session_body:
+            body_profile_source = "profile+session"
+        elif has_db_body:
+            body_profile_source = "profile"
+        elif has_session_body:
+            body_profile_source = "session"
+        else:
+            body_profile_source = "none"
+
+        recommended_size = _estimate_selene_size(weight, bust, waist, hip)
+        for sz_tok in profile_size_tokens:
+            size_counts[sz_tok] += 3
+
+        body_guidelines, body_rec_fits, body_rec_lengths, body_rec_colors = (
+            _derive_body_styling_guidelines(height, weight, body_shape, skin_tone, body_concerns)
+            if has_body_profile
+            else ([], [], [], [])
+        )
+        for f in body_rec_fits:
+            fit_scores[f] += 1.6
+        for l in body_rec_lengths:
+            length_scores[l] += 1.6
+        for c in body_rec_colors:
+            color_scores[c] += 1.5
+
+        if gender or age_group or has_db_body:
             sources_used.append("profile")
 
         # 1. Search history (highest weight = 3.0 for recent intent)
@@ -385,28 +822,76 @@ class UserPreferenceService:
                         name, 2.5, category_scores, style_scores, length_scores, fit_scores, color_scores
                     )
 
-        # 3. Orders (weight = 1.5)
+        # 3. Orders — deep purchase history analysis with time-decay (base weight = 1.8)
+        purchased_product_ids: list[str] = []
+        purchased_categories_scores: dict[str, float] = defaultdict(float)
+        total_order_value = 0.0
+        total_order_items = 0
+        last_order_days_ago: int | None = None
         if orders:
             sources_used.append("orders")
             for order in orders:
+                decay = _order_time_decay(order.get("created_at"))
+                if last_order_days_ago is None and order.get("created_at"):
+                    try:
+                        dt = datetime.fromisoformat(str(order.get("created_at")).replace("Z", "+00:00"))
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=timezone.utc)
+                        last_order_days_ago = max(int((datetime.now(timezone.utc) - dt).total_seconds() // 86400), 0)
+                    except Exception:
+                        pass
+                order_weight = 1.8 * decay
                 for item in order.get("order_items") or []:
                     qty = max(int(item.get("quantity") or 1), 1)
+                    pid = str(item.get("product_id") or "").strip()
+                    if pid and pid not in purchased_product_ids:
+                        purchased_product_ids.append(pid)
                     name = str(item.get("product_name") or "").strip()
+                    before_cats = dict(category_scores)
                     self._score_text(
-                        name, 1.5, category_scores, style_scores, length_scores, fit_scores, color_scores
+                        name, order_weight, category_scores, style_scores, length_scores, fit_scores, color_scores
                     )
+                    for cat_k, cat_v in category_scores.items():
+                        diff = cat_v - before_cats.get(cat_k, 0.0)
+                        if diff > 0:
+                            purchased_categories_scores[cat_k] += diff
                     sz = str(item.get("size") or "").strip()
                     if sz:
                         size_counts[sz] += qty
                     col = str(item.get("color") or "").strip()
                     if col:
-                        color_scores[col] += 1.5
+                        color_scores[col] += order_weight
                     unit_price = item.get("unit_price")
                     if unit_price is not None:
                         try:
-                            prices.append(float(unit_price))
+                            p_val = float(unit_price)
+                            prices.append(p_val)
+                            total_order_value += p_val * qty
                         except (TypeError, ValueError):
                             pass
+                    total_order_items += qty
+
+        purchased_categories = _top_keys(purchased_categories_scores, limit=4, min_score=0.5)
+        avg_order_value = round(total_order_value / max(len(orders), 1), 0) if orders else 0.0
+        spending_tier = ""
+        if avg_order_value > 0:
+            if avg_order_value < 450000:
+                spending_tier = "economy"
+            elif avg_order_value <= 950000:
+                spending_tier = "mid"
+            else:
+                spending_tier = "premium"
+        purchase_stats: dict[str, Any] = (
+            {
+                "order_count": len(orders),
+                "total_items": total_order_items,
+                "avg_order_value": avg_order_value,
+                "spending_tier": spending_tier,
+                "last_order_days_ago": last_order_days_ago,
+            }
+            if orders
+            else {}
+        )
 
         # 4. Long-term AI memory (weight = 1.5)
         if memory_text:
@@ -451,6 +936,36 @@ class UserPreferenceService:
             if after_count > before_count or has_occasion_signal or has_material_signal:
                 sources_used.append("session")
 
+        # 6. Feedback-based Learning (explicit feedback + message reactions + implicit session signals)
+        feedback_summary = await self.feedback_service.get_user_feedback_summary(
+            account_id=user_id,
+            history=history,
+            current_message=current_message,
+        )
+        feedback_liked_ids: list[str] = feedback_summary.get("liked_product_ids") or []
+        feedback_disliked_ids: list[str] = feedback_summary.get("disliked_product_ids") or []
+        feedback_trait_weights: dict[str, float] = feedback_summary.get("trait_weights") or {}
+        if feedback_liked_ids or feedback_disliked_ids or feedback_trait_weights:
+            sources_used.append("feedback")
+        for trait_key, weight in feedback_trait_weights.items():
+            if ":" not in trait_key:
+                continue
+            group, val = trait_key.split(":", 1)
+            if group == "color":
+                color_scores[val] += weight
+            elif group == "style":
+                style_scores[val] += weight
+            elif group == "fit":
+                fit_scores[val] += weight
+            elif group == "length":
+                length_scores[val] += weight
+            elif group == "category":
+                category_scores[val] += weight
+
+        context_signals = _extract_context_signals(current_message, history)
+        if context_signals.get("occasion"):
+            has_occasion_signal = True
+
         preferred_categories = _top_keys(category_scores, limit=3, min_score=1.5)
         preferred_styles = _top_keys(style_scores, limit=3, min_score=1.5)
         preferred_lengths = _top_keys(length_scores, limit=2, min_score=1.5)
@@ -468,17 +983,36 @@ class UserPreferenceService:
                 "max": round(avg_price * 1.4, -3),
             }
 
-        # Avoided traits (negative preference signals when one side strongly dominates)
-        avoided_traits: dict[str, list[str]] = {}
+        # Avoided traits (explicit negative statements + negative feedback + dominant opposites)
+        avoided_traits: dict[str, list[str]] = {
+            k: list(v) for k, v in (feedback_summary.get("avoided_traits") or {}).items()
+        }
+        if memory_text:
+            mem_neg = extract_negative_traits_from_texts([memory_text])
+            for k, vals in mem_neg.items():
+                bucket = avoided_traits.setdefault(k, [])
+                for v in vals:
+                    if v not in bucket:
+                        bucket.append(v)
+
         if length_scores.get("ngan", 0.0) >= 3.0 and length_scores.get("dai", 0.0) == 0.0:
-            avoided_traits["lengths"] = ["dai"]
+            avoided_traits.setdefault("lengths", [])
+            if "dai" not in avoided_traits["lengths"]:
+                avoided_traits["lengths"].append("dai")
         elif length_scores.get("dai", 0.0) >= 3.0 and length_scores.get("ngan", 0.0) == 0.0:
-            avoided_traits["lengths"] = ["ngan"]
+            avoided_traits.setdefault("lengths", [])
+            if "ngan" not in avoided_traits["lengths"]:
+                avoided_traits["lengths"].append("ngan")
 
         if fit_scores.get("om", 0.0) >= 3.0 and fit_scores.get("suong", 0.0) == 0.0 and fit_scores.get("xoe", 0.0) == 0.0:
-            avoided_traits["fits"] = ["suong", "xoe"]
+            avoided_traits.setdefault("fits", [])
+            for f in ("suong", "xoe"):
+                if f not in avoided_traits["fits"]:
+                    avoided_traits["fits"].append(f)
         elif (fit_scores.get("suong", 0.0) + fit_scores.get("xoe", 0.0)) >= 3.0 and fit_scores.get("om", 0.0) == 0.0:
-            avoided_traits["fits"] = ["om"]
+            avoided_traits.setdefault("fits", [])
+            if "om" not in avoided_traits["fits"]:
+                avoided_traits["fits"].append("om")
 
         # Missing dimensions & confidence scoring
         missing_dimensions: list[str] = []
@@ -514,20 +1048,56 @@ class UserPreferenceService:
             + list(fit_scores.values())
         )
 
-        if not sources_used and populated_dims == 0:
+        if not sources_used and populated_dims == 0 and not has_body_profile:
             confidence_level = "empty"
-        elif populated_dims >= 3 and len(sources_used) >= 2:
+        elif (populated_dims >= 3 and len(sources_used) >= 2) or (has_body_profile and populated_dims >= 2):
             confidence_level = "high"
-        elif populated_dims >= 2 or max_signal >= 4.5:
+        elif populated_dims >= 2 or max_signal >= 4.5 or has_body_profile:
             confidence_level = "medium"
         else:
             confidence_level = "low"
+
+        body_parts: list[str] = []
+        if height is not None:
+            h_int = int(height) if float(height).is_integer() else height
+            body_parts.append(f"Chiều cao: {h_int} cm")
+        if weight is not None:
+            w_int = int(weight) if float(weight).is_integer() else weight
+            body_parts.append(f"Cân nặng: {w_int} kg")
+        if bust is not None or waist is not None or hip is not None:
+            meas_tokens = []
+            if bust is not None:
+                meas_tokens.append(f"ngực {int(bust) if float(bust).is_integer() else bust}cm")
+            if waist is not None:
+                meas_tokens.append(f"eo {int(waist) if float(waist).is_integer() else waist}cm")
+            if hip is not None:
+                meas_tokens.append(f"hông {int(hip) if float(hip).is_integer() else hip}cm")
+            body_parts.append(f"Số đo 3 vòng: {', '.join(meas_tokens)}")
+        if body_shape:
+            body_parts.append(f"Dáng người: {body_shape}")
+        if skin_tone:
+            body_parts.append(f"Tông da: {skin_tone}")
+        if body_concerns:
+            body_parts.append(f"Điểm muốn che / lưu ý vóc dáng: {', '.join(body_concerns)}")
+        if profile_usual_sizes:
+            if isinstance(profile_usual_sizes, dict):
+                sz_desc = ", ".join(f"{k}: {v}" for k, v in profile_usual_sizes.items())
+            else:
+                sz_desc = ", ".join(str(x) for x in profile_usual_sizes)
+            body_parts.append(f"Size thường mặc trong hồ sơ: {sz_desc}")
+        if recommended_size:
+            body_parts.append(f"Size gợi ý theo bảng size Selene: {recommended_size}")
+        if body_guidelines:
+            body_parts.append(f"Nguyên tắc chọn đồ tôn dáng: {' '.join(body_guidelines)}")
+        body_profile_summary = "; ".join(body_parts)
 
         summary_parts: list[str] = []
         if gender:
             summary_parts.append(f"Giới tính: {gender}")
         if age_group:
             summary_parts.append(f"Độ tuổi: {age_group}")
+        if body_profile_summary:
+            summary_parts.append(body_profile_summary)
         if preferred_categories:
             summary_parts.append(f"Danh mục quan tâm: {', '.join(preferred_categories)}")
         if preferred_styles:
@@ -550,6 +1120,20 @@ class UserPreferenceService:
         return UserPreferenceProfile(
             gender=gender,
             age_group=age_group,
+            height=height,
+            weight=weight,
+            body_shape=body_shape,
+            bust=bust,
+            waist=waist,
+            hip=hip,
+            skin_tone=skin_tone,
+            body_concerns=body_concerns,
+            profile_usual_sizes=profile_usual_sizes,
+            has_body_profile=has_body_profile,
+            body_profile_source=body_profile_source,
+            recommended_size=recommended_size,
+            body_styling_guidelines=body_guidelines,
+            body_profile_summary=body_profile_summary,
             preferred_categories=preferred_categories,
             preferred_styles=preferred_styles,
             preferred_lengths=preferred_lengths,
@@ -558,6 +1142,13 @@ class UserPreferenceService:
             price_range=price_range,
             usual_sizes=usual_sizes,
             avoided_traits=avoided_traits,
+            purchased_product_ids=purchased_product_ids,
+            purchased_categories=purchased_categories,
+            purchase_stats=purchase_stats,
+            feedback_liked_ids=feedback_liked_ids,
+            feedback_disliked_ids=feedback_disliked_ids,
+            feedback_trait_weights=feedback_trait_weights,
+            context_signals=context_signals,
             confidence_level=confidence_level,
             missing_dimensions=missing_dimensions,
             signal_summary="; ".join(summary_parts),
@@ -589,5 +1180,10 @@ class UserPreferenceService:
             parts.append(f"dịp mặc: {text[:120]}")
         elif _MATERIAL_HINT_RE.search(text):
             parts.append(f"chất liệu: {text[:120]}")
+
+        neg_traits = extract_negative_traits_from_texts([text])
+        if neg_traits:
+            neg_desc = ", ".join(f"{k}: {'/'.join(v)}" for k, v in neg_traits.items())
+            parts.append(f"tránh {neg_desc}")
 
         return "; ".join(parts)

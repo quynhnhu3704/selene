@@ -52,7 +52,7 @@ def _image_urls(value) -> list[str]:
 def _product_type(name: str) -> str:
     n = name.upper()
     rules = [
-        (r"SET\s*BỘ|SET\s+ĐỒ", "set_bo"),
+        (r"\bSET\b", "set_bo"),
         (r"ÁO\s+KHOÁC|ÁO\s+VEST|ÁO\s+MĂNG", "ao_khoac"),
         (r"CHÂN\s+VÁY", "chan_vay"),
         (r"QUẦN\s+SHORT|QUẦN\s+SOOC", "quan_short"),
@@ -80,6 +80,8 @@ def _materials(description: str) -> list[str]:
 
 def _length(name: str, description: str) -> str:
     text = f"{name} {description}".casefold()
+    # Ignore sleeve length descriptors ("áo ngắn tay", "tay dài") when determining garment length
+    text = re.sub(r"(?:ngắn|dài)\s+tay|tay\s+(?:ngắn|dài|lỡ)", " ", text)
     rules = [
         (r"\bmidi\b|ngang\s+gối|qua\s+gối", "midi"),
         (r"\bngắn\b|\bmini\b|trên\s+gối|croptop|crop\s*top|\bshort\b|\bsooc\b", "ngan"),

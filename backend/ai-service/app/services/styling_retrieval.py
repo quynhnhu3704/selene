@@ -76,18 +76,51 @@ async def retrieve_styling(worker, context):
         if queries:
             vectors = await asyncio.wait_for(worker.embedding_client.embed_batch(queries, task='retrieval.query'), timeout=min(settings.embedding_timeout, 10))
             lists = await asyncio.wait_for(asyncio.gather(*(asyncio.to_thread(worker.qdrant_client.search, query_vector=v, limit=24) for v in vectors)), timeout=4)
+            disliked_set = set(context.user_preferences.feedback_disliked_ids or []) - set(pinned)
             for kinds, indexes in slots:
                 ranked = [[h for h in lists[idx] if any(_matches_category(h, k) for k in kinds)] for idx in indexes]
                 hits = _rrf_merge(ranked, top_k=24, rrf_k=settings.rrf_k)
-                pools.append([_hit_dedup_key(h) for h in hits if _hit_dedup_key(h) not in plan.excluded_ids][:8])
+                pools.append([
+                    _hit_dedup_key(h)
+                    for h in hits
+                    if _hit_dedup_key(h) not in plan.excluded_ids and _hit_dedup_key(h) not in disliked_set
+                ][:8])
             candidate_ids = [pid for pool in pools for pid in pool if pid not in rows]
             rows.update(await fetch_inventory(worker, candidate_ids))
             verified.update({pid:v for pid,row in rows.items() if (v := verified_product(row, plan))})
             # Recheck roles using CURRENT metadata, not stale Qdrant labels.
             pools = [[pid for pid in pool if pid in verified and verified[pid][1].role in kinds] for pool,(kinds,_) in zip(pools,slots)]
+        cf_scores: dict[str, float] = {}
+        seed_ids = list(
+            dict.fromkeys(
+                list(context.user_preferences.purchased_product_ids or [])
+                + list(context.user_preferences.feedback_liked_ids or [])
+            )
+        )
+        if (seed_ids or context.user_id) and hasattr(worker, 'collaborative_service'):
+            try:
+                cf_scores = await asyncio.wait_for(
+                    worker.collaborative_service.recommend_for_user(
+                        seed_product_ids=seed_ids,
+                        target_user_id=context.user_id,
+                    ),
+                    timeout=1.5,
+                )
+            except Exception:
+                cf_scores = {}
         rules, trends = load_knowledge(settings.styling_rules_path, settings.styling_trends_path)
-        context.outfits = compose(plan, pools, verified, rules, trends,
-            limit=settings.styling_max_outfits, beam_width=settings.styling_beam_width)
+        context.outfits = compose(
+            plan,
+            pools,
+            verified,
+            rules,
+            trends,
+            limit=settings.styling_max_outfits,
+            beam_width=settings.styling_beam_width,
+            cf_scores=cf_scores,
+            liked_ids=set(context.user_preferences.feedback_liked_ids or []),
+            purchased_ids=set(context.user_preferences.purchased_product_ids or []),
+        )
         used = list(dict.fromkeys(i.product_id for o in context.outfits for i in o.items))
         context.retrieved_items = [verified[pid][0] for pid in used]
         context.matched = bool(context.outfits)

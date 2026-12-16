@@ -83,8 +83,25 @@ async def respond_styling(context, llm):
                 suggestion_line = f'Dưới đây là {len(context.outfits)} gợi ý phối cùng thiết kế của shop để bạn tham khảo nhé!'
             context.reply = f'{anchor_intro}\n\n{suggestion_line}'
         else:
+            prefs = context.user_preferences
+            personal_note = ''
+            if prefs and prefs.has_body_profile:
+                traits = []
+                if prefs.body_shape:
+                    traits.append(f'dáng {prefs.body_shape.lower()}')
+                if prefs.height:
+                    h_int = int(prefs.height) if float(prefs.height).is_integer() else prefs.height
+                    traits.append(f'cao {h_int}cm')
+                if prefs.weight:
+                    w_int = int(prefs.weight) if float(prefs.weight).is_integer() else prefs.weight
+                    traits.append(f'nặng {w_int}kg')
+                if prefs.skin_tone:
+                    traits.append(f'tông da {prefs.skin_tone.lower()}')
+                trait_text = f" ({', '.join(traits)})" if traits else ''
+                size_text = f" Bạn có thể tham khảo **{prefs.recommended_size}** theo bảng size Selene nhé." if prefs.recommended_size else ''
+                personal_note = f'\nDựa trên thông tin vóc dáng của bạn{trait_text}, Selene ưu tiên các phom dáng và tông màu tôn dáng nhất.{size_text}'
             context.reply = (
-                f'Selene gợi ý {len(context.outfits)} bộ phối dành cho bạn.\n'
+                f'Selene gợi ý {len(context.outfits)} bộ phối dành cho bạn.{personal_note}\n'
                 'Bạn có thể giữ lại món ưng ý và đổi món phối cùng bất cứ lúc nào nhé!'
             )
         if plan.action == 'explain':

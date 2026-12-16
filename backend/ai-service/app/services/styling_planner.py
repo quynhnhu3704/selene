@@ -66,8 +66,20 @@ def slots_for(anchor, climate='', bottom=None, remove_outer=False):
 
 
 async def try_plan(context, llm):
-    from app.workers.rewrite_worker import (_is_order_handoff_message, _is_order_confirm_followup, _is_chitchat_message,
-        _ACCESSORY_HINT_PATTERN, _COMPARE_HINT_PATTERN, _extract_price_filter, extract_all_categories)
+    from app.workers.rewrite_worker import (
+        _is_order_handoff_message,
+        _is_order_confirm_followup,
+        _is_chitchat_message,
+        _ACCESSORY_HINT_PATTERN,
+        _COMPARE_HINT_PATTERN,
+        _extract_price_filter,
+        extract_all_categories,
+        extract_primary_category,
+        _extract_recent_products_from_history,
+        _is_personalized_advice_request,
+        _has_body_info_in_context,
+        _history_asked_body_profile,
+    )
     text = context.original_message.strip()
     state = context.styling_state
     if state and state.session_id != (context.session_id or ''):
@@ -79,6 +91,34 @@ async def try_plan(context, llm):
     if not STYLING.search(text) and not (state and (REFINE.search(text) or state.pending_anchor or re.search(r'^dưới\s*\d',text,re.I))):
         return False
     continuation = bool(state and not context.images and (state.pending_anchor or REFINE.search(text) or re.search(r'này|đó|trong ảnh|mình gửi|bộ khác|^phối\s*(?:với|thêm|lại)', text, re.I)))
+    if not context.images and not continuation and not context.anchor_product_id:
+        recent_products = _extract_recent_products_from_history(context.history, limit=5)
+        if len(recent_products) == 1:
+            recent_cat = extract_primary_category(recent_products[0])[0]
+            msg_cats = [c for c, _ in extract_all_categories(text)]
+            has_own_item = bool(re.search(r'của\s*mình|mình\s*có|mình\s*đang\s*mặc', text, re.I))
+            asks_new_outfit = bool(re.search(
+                r'gợi\s*ý.*(?:một\s*bộ|bộ\s*(?:đồ|đi|công\s*sở)|outfit|\bset\b)'
+                r'|(?:lên|tạo|phối|mix)\s*(?:\d+|một)\s*(?:bộ|set|outfit)'
+                r'|\bset\s*(?:đồ|đi)\b|\boutfit\b',
+                text,
+                re.I,
+            ))
+            if (
+                not has_own_item
+                and not asks_new_outfit
+                and (not msg_cats or (recent_cat and all(c == recent_cat for c in msg_cats)))
+            ):
+                return False
+    if (
+        not context.images
+        and not continuation
+        and not context.anchor_product_id
+        and not _has_body_info_in_context(context, text)
+        and not _history_asked_body_profile(context.history)
+        and _is_personalized_advice_request(text)
+    ):
+        return False
     plan = StylingPlan(**(state.model_dump(exclude={'version'}) if continuation else {'session_id': context.session_id or ''}))
     plan.prefer_colors = list(context.user_preferences.preferred_colors)
     plan.outfits = state.outfits if continuation else []
