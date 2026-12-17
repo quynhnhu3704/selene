@@ -271,6 +271,7 @@ _QUICK_REPLY_OPTIONS: dict[str, list[str]] = {
     "category": ["Set đồ", "Váy / Đầm", "Áo", "Quần"],
     "occasion": ["Đi làm / Công sở", "Đi chơi / Cafe", "Dự tiệc", "Du lịch / Đi biển"],
     "style": ["Năng động trẻ trung", "Thanh lịch tối giản", "Nữ tính dịu dàng", "Cá tính"],
+    "style_refresh": ["Năng động trẻ trung", "Thanh lịch tối giản", "Nữ tính dịu dàng", "Cá tính"],
     "fit_length": ["Váy / Áo dáng ngắn", "Dáng midi / dài", "Phom ôm tôn dáng", "Phom suông / xòe"],
     "color": ["Tông sáng / Pastel", "Tông tối / Trung tính", "Họa tiết nổi bật"],
     "material": ["Chất thoáng mát (voan, cotton)", "Chất đứng phom (tweed, kaki)"],
@@ -801,6 +802,30 @@ def _format_fallback_reply(context: PipelineContext) -> str:
             return f"Bạn ưu tiên chất liệu nào cho{cat_phrase} để Selene lọc giúp bạn ạ?"
         if topic == "style":
             return f"Bạn muốn lọc{cat_phrase} theo phong cách nào ạ?"
+        if topic == "style_refresh":
+            prefs = context.user_preferences
+            current_styles = list(prefs.preferred_styles or []) if prefs else []
+            if current_styles:
+                style_labels = {
+                    "cong_so": "công sở / thanh lịch",
+                    "nang_dong": "năng động",
+                    "nu_tinh": "nữ tính",
+                    "du_tiec": "dự tiệc sang trọng",
+                    "di_bien": "đi biển / phóng khoáng",
+                    "thanh_lich": "thanh lịch",
+                    "toi_gian": "tối giản",
+                    "ca_tinh": "cá tính",
+                }
+                mapped = [style_labels.get(s, s.replace("_", " ")) for s in current_styles[:2]]
+                style_hint = ", ".join(mapped)
+                return (
+                    f"Selene rất hào hứng cùng bạn làm mới tủ đồ! Bình thường bạn hay thiên về nét {style_hint} — "
+                    "lần này bạn muốn thử chuyển sang phong cách mới nào (vd: năng động trẻ trung, thanh lịch tối giản, nữ tính dịu dàng hay cá tính nổi bật) để Selene chọn riêng cho bạn nhé?"
+                )
+            return (
+                "Rất tuyệt khi bạn muốn làm mới phong cách! Để Selene gợi ý đúng gu và tôn dáng bạn nhất, "
+                "bạn đang muốn thử hướng phong cách mới nào (như năng động trẻ trung, thanh lịch tối giản, nữ tính dịu dàng hay cá tính) ạ?"
+            )
         if topic == "fit_length":
             return f"Bạn thích phom dáng hay độ dài như thế nào cho{cat_phrase} ạ?"
         if topic == "size_guide":
@@ -1221,6 +1246,29 @@ class ResponseWorker(BaseWorker):
 
         has_active_product = bool(context.active_product_names or context.retrieved_items)
 
+        # Các bước hỏi tiêu chí lọc / xin số đo có câu hỏi và quick replies chuẩn xác:
+        # trả lời trực tiếp không qua LLM để tránh LLM bị nhiễu bởi lịch sử sản phẩm trước đó.
+        if context.conversation_intent == "clarify" and context.clarify_topic in (
+            "budget",
+            "color",
+            "material",
+            "style",
+            "fit_length",
+            "measurement",
+        ):
+            context.reply = _format_fallback_reply(context)
+            context.source = "clarify-template"
+            context.retrieved_items = []
+            context.quick_replies = _build_contextual_quick_replies(
+                context.reply,
+                context.retrieved_items,
+                context.conversation_intent,
+                is_accessory_request=context.is_accessory_request,
+                has_active_product=has_active_product,
+                clarify_topic=context.clarify_topic,
+            )
+            return context
+
         if not self.llm_client.is_configured():
             context.reply = _format_fallback_reply(context)
             context.source = "handoff" if context.handoff_to_staff else "qdrant-fallback"
@@ -1303,6 +1351,25 @@ class ResponseWorker(BaseWorker):
             if prefs.has_body_profile
             else None
         )
+        user_style_preferences = (
+            {
+                "preferred_styles": prefs.preferred_styles,
+                "preferred_colors": prefs.preferred_colors,
+                "preferred_categories": prefs.preferred_categories,
+                "preferred_fits": prefs.preferred_fits,
+                "preferred_lengths": prefs.preferred_lengths,
+                "price_range": prefs.price_range,
+            }
+            if (
+                prefs.preferred_styles
+                or prefs.preferred_colors
+                or prefs.preferred_categories
+                or prefs.preferred_fits
+                or prefs.preferred_lengths
+                or prefs.price_range
+            )
+            else None
+        )
         user_payload_dict = {
             "question": context.original_message,
             "conversation_intent": context.conversation_intent,
@@ -1317,6 +1384,7 @@ class ResponseWorker(BaseWorker):
             "avoided_traits": prefs.avoided_traits or None,
             "has_body_profile": prefs.has_body_profile,
             "user_body_profile": user_body_profile,
+            "user_style_preferences": user_style_preferences,
             "is_vague_query": context.is_vague_query,
             "is_accessory_request": context.is_accessory_request,
             "missing_dimensions": prefs.missing_dimensions,
@@ -1384,6 +1452,7 @@ class ResponseWorker(BaseWorker):
                 "  * `measurement`: mời khách nhắn chiều cao, cân nặng (hoặc số đo) để chọn size chuẩn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
                 "  * `category_choice`: khách đang phân vân hoặc nêu lựa chọn giữa nhiều loại trang phục (vd: chân váy hoặc quần, đầm hay set bộ...). Hãy hỏi ngắn gọn xem khách muốn mua/xem loại nào trước để Selene tư vấn sát nhất; TUYỆT ĐỐI KHÔNG gợi ý sản phẩm nào ở lượt này; đưa đúng các loại trang phục khách đang cân nhắc (kèm \"Gợi ý cả hai\" nếu phù hợp) vào `<<QUICK_REPLIES>>`.\n"
                 "  * `color` / `material` / `style` / `fit_length`: hỏi lại tiêu chí tương ứng và đưa đúng 2–4 lựa chọn thuộc tiêu chí đó trong `<<QUICK_REPLIES>>`.\n"
+                "  * `style_refresh`: khách muốn **thay đổi / làm mới phong cách** nhưng chưa nêu rõ phong cách mới hay loại trang phục cụ thể. Hãy đồng cảm và hào hứng đồng hành như một stylist riêng: nếu đã có `user_style_preferences` / `user_body_profile` / ngữ cảnh trước đó, hãy lồng ghép khéo léo một chi tiết thật tự nhiên (vd: nhận xét nhẹ gu quen thuộc hoặc vóc dáng của khách để tạo cảm giác được thấu hiểu, tuyệt đối không nói lộ liễu kiểu 'hệ thống thấy bạn hay mua'); rồi CHỈ hỏi ĐÚNG 1 CÂU ngắn gọn xem khách muốn thử **hướng phong cách mới nào**; kèm `<<QUICK_REPLIES>>[\"Năng động trẻ trung\", \"Thanh lịch tối giản\", \"Nữ tính dịu dàng\", \"Cá tính\"]<</QUICK_REPLIES>>`.\n"
                 "  * `size_guide`: trình bày rõ bảng size chuẩn của Selene và mời khách gửi số đo nếu cần tư vấn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
                 "  * `policy`: trả lời chính xác, rõ ràng, thân thiện dựa trên mục **Chính sách chính thức của cửa hàng Selene** ở trên (đổi trả & hoàn tiền, thanh toán, hủy đơn hàng). Nếu câu hỏi thuộc nội dung chưa có trong chính sách trên, cần tra cứu/xử lý đơn hàng cụ thể hoặc chưa rõ: KHÔNG tự bịa, hãy thông báo lịch sự rằng Selene xin phép chuyển sang **nhân viên hỗ trợ Selene** và thêm thẻ `<<HANDOFF_TO_STAFF>>` ở cuối câu trả lời; kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
                 "  * `general_advice`: trả lời ngắn gọn, hữu ích đúng câu hỏi chung (nếu chưa rõ hoặc cần nhân viên kiểm tra, chuyển sang nhân viên kèm `<<HANDOFF_TO_STAFF>>`), kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`."
@@ -1626,15 +1695,16 @@ class ResponseWorker(BaseWorker):
                 f"{system_prompt}\n\n"
                 "HỒ SƠ VÓC DÁNG & TIÊU CHUẨN CÁ NHÂN CỦA KHÁCH HÀNG (TRƯỜNG HỢP 2 — ĐÃ CÓ THÔNG TIN, BẮT BUỘC DÙNG ĐỂ TƯ VẤN):\n"
                 f"{prefs.body_profile_summary}\n"
+                "- Mở đầu câu trả lời mang tính cá nhân hóa rõ nét (nhắc khéo vóc dáng, tông da, size gợi ý hoặc mục tiêu đổi phong cách của chính khách thay vì câu mở đầu chung chung như 'Selene gợi ý bạn một số mẫu...').\n"
                 "- Hãy lấy ngay các thông số trên để tư vấn các mẫu phù hợp nhất trong `qdrant_results`.\n"
-                "- Giải thích ngắn gọn, tự nhiên vì sao mẫu gợi ý tôn dáng / hợp tông da / che khuyết điểm tốt cho khách và gợi ý size phù hợp (nếu có).\n"
+                "- Ở mỗi sản phẩm, giải thích ngắn gọn, tự nhiên vì sao mẫu đó tôn dáng / hợp tông da / che khuyết điểm tốt cho khách (tận dụng `personalization_reasons` nếu có) và gợi ý size phù hợp.\n"
                 "- KHÔNG hỏi lại chiều cao, cân nặng, dáng người hay tông da đã có trong hồ sơ."
             )
 
         if prefs.signal_summary:
             system_prompt = (
                 f"{system_prompt}\n\n"
-                "Hồ sơ sở thích khách hàng (dùng để cá nhân hóa tự nhiên, không tự bịa thêm và không nói lộ liễu kiểu soi lịch sử):\n"
+                "Hồ sơ sở thích khách hàng (dùng để cá nhân hóa tự nhiên ở câu mở đầu và lý do chọn từng mẫu, không tự bịa thêm và không nói lộ liễu kiểu soi lịch sử; nếu khách muốn đổi phong cách khác gu cũ thì ưu tiên hướng mới nhưng vẫn giữ điểm tôn dáng hợp với khách):\n"
                 f"{prefs.signal_summary}"
             )
         elif context.user_memory:

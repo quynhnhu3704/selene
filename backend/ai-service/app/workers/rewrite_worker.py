@@ -374,10 +374,22 @@ _GENERIC_CLOTHES_SPAN_PATTERN = re.compile(
 )
 
 _GENERIC_GARMENT_PATTERN = re.compile(
-    r"(?<!\w)(?:trang\s*phục|quần\s*áo(?!\s+dài)|bộ\s*cánh|outfit"
+    r"(?<!\w)(?:trang\s*phục|trnag\s*phục|trang\s*phuc|quần\s*áo(?!\s+dài)|bộ\s*cánh|outfit"
     r"|đồ\s*(?:đẹp|mới|mặc|đi\s+\w+|nữ|thời\s*trang|gì|nào|hợp)"
     r"|(?:mua|tìm|chọn|xem)\s+(?:một\s+)?(?:bộ\s+)?đồ(?!\s*(?:lót|ngủ|bơi)\b)"
     r"|mẫu\s*(?:đẹp|mới|nào|gì))(?!\w)",
+    re.IGNORECASE,
+)
+
+_STYLE_CHANGE_REQUEST_RE = re.compile(
+    r"(?:thay\s*đổi|đổi|làm\s*mới|f5|cải\s*thiện|thử)\s*(?:lại\s*)?(?:phong\s*cách|gu\s*(?:mặc|thời\s*trang)?|style)",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_TARGET_STYLE_RE = re.compile(
+    r"(?<!\w)(?:cá\s*tính|năng\s*động|trẻ\s*trung|thanh\s*lịch|tối\s*giản|minimal(?:ist)?|"
+    r"nữ\s*tính|dịu\s*dàng|bánh\s*bèo|tiểu\s*thư|sang\s*trọng|quyến\s*rũ|trưởng\s*thành|"
+    r"công\s*sở|streetwear|vintage|boho|bohemian|sporty|sexy|basic|hàn\s*quốc)(?!\w)",
     re.IGNORECASE,
 )
 
@@ -395,6 +407,8 @@ def _is_vague_category_query(cleaned: str, msg_cat_key: str, has_images: bool = 
     if not cleaned or has_images or msg_cat_key:
         return False
     if _VAGUE_QUERY_PATTERN.search(cleaned):
+        return True
+    if _STYLE_CHANGE_REQUEST_RE.search(cleaned) and not _EXPLICIT_TARGET_STYLE_RE.search(cleaned):
         return True
     return bool(_SHOPPING_INTENT_PATTERN.search(cleaned) and _GENERIC_GARMENT_PATTERN.search(cleaned))
 
@@ -1632,6 +1646,23 @@ _OCCASION_PROMPT_RE = re.compile(
 )
 
 
+_STYLE_REFRESH_PROMPT_RE = re.compile(
+    r"(?:phong\s*cách|gu\s*(?:mặc|thời\s*trang)?|vibe)\s*(?:nào|gì|mới)",
+    re.IGNORECASE,
+)
+
+
+def _history_asked_style_refresh(history: list[dict[str, str]]) -> bool:
+    """Return True if the assistant already asked about the customer's desired new style."""
+    for item in reversed(history[-10:]):
+        if item.get("role") not in ("assistant", "bot", "model"):
+            continue
+        text = item.get("text") or ""
+        if _STYLE_REFRESH_PROMPT_RE.search(text) and "?" in text:
+            return True
+    return False
+
+
 def _history_asked_occasion(history: list[dict[str, str]]) -> bool:
     """Return True if the assistant already asked for usage occasion in this conversation."""
     for item in reversed(history[-10:]):
@@ -2365,6 +2396,21 @@ class RewriteWorker(BaseWorker):
             and _detect_category_choice(cleaned)
         ):
             clarify_topic = "category_choice"
+        elif (
+            not clarify_topic
+            and not fallback_active
+            and not is_alternative_hint
+            and not is_order_handoff
+            and not context.price_filter
+            and not _SKU_PATTERN.search(cleaned)
+            and not _EXPLICIT_ACTIVE_PRODUCT_REF_PATTERN.search(cleaned)
+            and not context.images
+            and not msg_cat_key
+            and _STYLE_CHANGE_REQUEST_RE.search(cleaned)
+            and not _EXPLICIT_TARGET_STYLE_RE.search(cleaned)
+            and not _history_asked_style_refresh(context.history)
+        ):
+            clarify_topic = "style_refresh"
 
         # 0a. Xử lý phản hồi ngay sau bước xác nhận đơn (xác nhận chốt / gửi số đo / bỏ bớt / thêm sản phẩm)
         if order_confirm_prev and not context.images:
@@ -2475,7 +2521,7 @@ class RewriteWorker(BaseWorker):
                 return context
 
             # 1b-2. Xử lý ngay lượt khách phản hồi sau khi bot hỏi thông tin vóc dáng / tiêu chuẩn cá nhân
-            if _last_assistant_asked_body_profile(context.history) and not context.images:
+            if not clarify_topic and _last_assistant_asked_body_profile(context.history) and not context.images:
                 prev_req = _extract_request_before_body_prompt(context.history)
                 prev_cat_key, prev_cat_label = extract_requested_category(prev_req) if prev_req else ("", "")
                 resolved_key = msg_cat_key or prev_cat_key or history_cat_key
@@ -2714,7 +2760,7 @@ class RewriteWorker(BaseWorker):
                         target_category=history_cat_key,
                         limit=40,
                     )
-                    if not _SKU_PATTERN.search(cleaned)
+                    if not _SKU_PATTERN.search(cleaned) and not context.price_filter
                     else []
                 )
                 context.is_vague_query = False
@@ -2796,7 +2842,7 @@ class RewriteWorker(BaseWorker):
                     target_category=msg_cat_key,
                     limit=40,
                 )
-                if msg_cat_key and not has_sku_in_msg
+                if msg_cat_key and not has_sku_in_msg and not context.price_filter
                 else []
             )
             if msg_cat_key and msg_cat_key == history_cat_key:
