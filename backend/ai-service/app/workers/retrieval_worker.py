@@ -713,10 +713,13 @@ class RetrievalWorker(BaseWorker):
                     logger.debug("Collaborative filtering skipped: %r", exc)
         need_wider_pool = (
             context.conversation_intent == "alternative"
+            or bool(context.excluded_product_names)
             or bool(context.active_category)
             or bool(context.price_filter)
         )
-        if need_wider_pool:
+        if context.conversation_intent == "alternative" or context.excluded_product_names:
+            per_query_limit = max(context.top_k * 6, 36)
+        elif need_wider_pool:
             per_query_limit = max(context.top_k * 4, 20)
         else:
             per_query_limit = max(context.top_k * 2, 10)
@@ -902,15 +905,41 @@ class RetrievalWorker(BaseWorker):
                 hits = rrf_hits
             if context.price_filter:
                 hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
-            items = await self._verify_with_color_constraint(
-                context=context,
-                hits=hits,
-                candidate_cap=candidate_cap,
-                per_query_limit=per_query_limit,
-                strict_quan_dai=strict_quan_dai,
-                substyle=substyle,
-                excluded=None,
-            )
+            excluded_names = context.excluded_product_names or []
+            if excluded_names:
+                fresh_hits = [h for h in hits if not _matches_active_name(h, excluded_names)]
+                if fresh_hits:
+                    items = await self._verify_with_color_constraint(
+                        context=context,
+                        hits=fresh_hits,
+                        candidate_cap=candidate_cap,
+                        per_query_limit=per_query_limit,
+                        strict_quan_dai=strict_quan_dai,
+                        substyle=substyle,
+                        excluded=excluded_names,
+                    )
+                else:
+                    items = []
+                if not items and hits:
+                    items = await self._verify_with_color_constraint(
+                        context=context,
+                        hits=hits,
+                        candidate_cap=candidate_cap,
+                        per_query_limit=per_query_limit,
+                        strict_quan_dai=strict_quan_dai,
+                        substyle=substyle,
+                        excluded=None,
+                    )
+            else:
+                items = await self._verify_with_color_constraint(
+                    context=context,
+                    hits=hits,
+                    candidate_cap=candidate_cap,
+                    per_query_limit=per_query_limit,
+                    strict_quan_dai=strict_quan_dai,
+                    substyle=substyle,
+                    excluded=None,
+                )
 
         context.retrieved_items = items
         context.matched = any(item.score > 0.05 for item in items)

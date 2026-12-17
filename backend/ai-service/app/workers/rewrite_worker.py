@@ -504,8 +504,8 @@ _ORDER_HANDOFF_PATTERN = re.compile(
     r"|(?:mình|em|tôi|cho\s*(?:mình|em|tôi))\s*chốt\b"
     r"|đặt\s*(?:đơn|hàng|mua|luôn|ngay|(?:giúp|cho)\s*(?:mình|em|tôi)|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm)\s*(?:này|đó|trên|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+)"
     r"|(?:cho\s*(?:mình|em|tôi)|mình|em|tôi)\s*đặt\s+(?:mẫu|cái|bộ|set|chiếc|em\s*này|\d+)"
-    r"|mua\s*(?:luôn|ngay|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm|mấy\s*mẫu|các\s*mẫu|những\s*mẫu|tất\s*cả|hết)\s*(?:này|đó|trên|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)?)"
-    r"|(?:mình|em|tôi|cho\s*(?:mình|em|tôi))\s*(?:muốn\s*)?lấy\s*(?:(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm|mấy\s*mẫu|các\s*mẫu|những\s*mẫu|tất\s*cả|hết)\s*(?:này|đó|trên|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)?|em\s*này|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+|màu\s+\w+|luôn|ngay|giúp|cho|nhé|nha|ạ|$)"
+    r"|mua\s*(?:luôn|ngay|tất\s*cả|hết|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm|em|mấy\s*mẫu|các\s*mẫu|những\s*mẫu)\s+(?:này|đó|trên|kia|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*))"
+    r"|(?:mình|em|tôi|cho\s*(?:mình|em|tôi))\s*(?:muốn\s*)?lấy\s*(?:tất\s*cả|hết|(?:mẫu|cái|bộ|set|chiếc|sản\s*phẩm|mấy\s*mẫu|các\s*mẫu|những\s*mẫu)\s+(?:này|đó|trên|kia|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)|em\s*này|\d+\s*(?:cái|bộ|set|chiếc|mẫu)|size\s*\d+|màu\s+\w+|luôn|ngay|giúp|cho|nhé|nha|ạ|$)"
     r"|(?<!\w)lấy\s+(?:cái|mẫu|bộ|set|chiếc|áo|váy|đầm|quần|em)\s*(?:này|đó|trên|kia|đầu|thứ\s*[1-9]\d*|số\s*[1-9]\d*)"
     r"|(?<!\w)lấy\b[^.!?]{0,45}\b(?:cho\s*(?:mình|em|tôi)|giúp\s*(?:mình|em|tôi))"
     r"|(?:ship|giao\s*hàng|gửi\s*hàng)\s*(?:cho\s*(?:mình|em|tôi)|giúp\s*(?:mình|em|tôi)|luôn|ngay|(?:mẫu|bộ|cái|set)\s*(?:này|đó))"
@@ -794,6 +794,16 @@ def _is_chitchat_message(cleaned: str, has_images: bool = False) -> bool:
     return bool(_CHITCHAT_PATTERN.match(cleaned))
 
 
+_CATEGORY_CHOICE_CONNECTOR_RE = re.compile(r"\b(?:hoặc|hay)\b|/", re.IGNORECASE)
+
+
+def _detect_category_choice(cleaned: str) -> bool:
+    """Return True when the customer presents an explicit choice between 2+ garment categories."""
+    if not cleaned or not _CATEGORY_CHOICE_CONNECTOR_RE.search(cleaned):
+        return False
+    return len(extract_all_categories(cleaned)) >= 2
+
+
 def extract_all_categories(text: str) -> list[tuple[str, str]]:
     """Extract distinct non-overlapping canonical (category_key, category_label) pairs in appearance order."""
     if not text:
@@ -838,12 +848,28 @@ _REQUEST_SUFFIX_RE = re.compile(
 )
 
 
+_PAIRING_ANCHOR_PREFIX_RE = re.compile(
+    r"(?:phối(?:\s*đồ)?|mix(?:\s*đồ)?|mặc|kết\s*hợp)\s*(?:cùng|với)\s*(?:chiếc|cái|mẫu|em)?\s*$",
+    re.IGNORECASE,
+)
+
+
 def extract_requested_category(text: str) -> tuple[str, str]:
     """Return the garment category the customer wants to buy/find (handling pairing sentences like 'chân váy này hợp với áo nào')."""
     cats = extract_all_categories(text)
     if not cats:
         return "", ""
     if len(cats) == 1:
+        for pattern, key, _label in _CATEGORY_CANONICAL_RULES:
+            if key != cats[0][0]:
+                continue
+            m = pattern.search(text)
+            if m:
+                before = text[max(0, m.start() - 35) : m.start()]
+                after = text[m.end() : min(len(text), m.end() + 35)]
+                if _PAIRING_ANCHOR_PREFIX_RE.search(before) and _ANCHOR_SUFFIX_RE.search(after):
+                    return "", ""
+                break
         return cats[0]
 
     scored: list[tuple[int, int, str, str]] = []
@@ -1343,11 +1369,11 @@ def _extract_recent_products_from_history(
 def _extract_shown_products_from_history(
     history: list[dict[str, str]],
     target_category: str = "",
-    limit: int = 15,
+    limit: int = 40,
 ) -> list[str]:
-    """Collect products already suggested across recent assistant turns (for 'alternative' exclusion)."""
+    """Collect products already suggested across recent assistant turns (for exclusion)."""
     collected: list[str] = []
-    for item in reversed(history[-10:]):
+    for item in reversed(history[-30:]):
         role = item.get("role", "")
         text = item.get("text", "")
         if role not in ("assistant", "bot", "model"):
@@ -2327,6 +2353,18 @@ class RewriteWorker(BaseWorker):
                 else []
             )
         )
+        if (
+            not clarify_topic
+            and not fallback_active
+            and not is_alternative_hint
+            and not is_order_handoff
+            and not context.price_filter
+            and not _SKU_PATTERN.search(cleaned)
+            and not _EXPLICIT_ACTIVE_PRODUCT_REF_PATTERN.search(cleaned)
+            and not context.images
+            and _detect_category_choice(cleaned)
+        ):
+            clarify_topic = "category_choice"
 
         # 0a. Xử lý phản hồi ngay sau bước xác nhận đơn (xác nhận chốt / gửi số đo / bỏ bớt / thêm sản phẩm)
         if order_confirm_prev and not context.images:
@@ -2528,7 +2566,7 @@ class RewriteWorker(BaseWorker):
                 shown_products = _extract_shown_products_from_history(
                     context.history,
                     target_category=resolved_key,
-                    limit=15,
+                    limit=40,
                 )
                 context.conversation_intent = "alternative"
                 context.active_category = resolved_key
@@ -2670,7 +2708,15 @@ class RewriteWorker(BaseWorker):
                 context.active_category = history_cat_key
                 context.active_category_label = history_cat_label
                 context.active_product_names = []
-                context.excluded_product_names = []
+                context.excluded_product_names = (
+                    _extract_shown_products_from_history(
+                        context.history,
+                        target_category=history_cat_key,
+                        limit=40,
+                    )
+                    if not _SKU_PATTERN.search(cleaned)
+                    else []
+                )
                 context.is_vague_query = False
                 _carry_forward_same_category_traits(context, cleaned, history_cat_key)
                 if has_body_info:
@@ -2744,7 +2790,15 @@ class RewriteWorker(BaseWorker):
             context.active_category = msg_cat_key
             context.active_category_label = msg_cat_label
             context.active_product_names = []
-            context.excluded_product_names = []
+            context.excluded_product_names = (
+                _extract_shown_products_from_history(
+                    context.history,
+                    target_category=msg_cat_key,
+                    limit=40,
+                )
+                if msg_cat_key and not has_sku_in_msg
+                else []
+            )
             if msg_cat_key and msg_cat_key == history_cat_key:
                 _carry_forward_same_category_traits(context, cleaned, msg_cat_key)
             prefs = context.user_preferences
@@ -2927,8 +2981,34 @@ class RewriteWorker(BaseWorker):
             context.rewritten_query = ""
             return context
 
-        if clarify_topic and intent not in ("chitchat", "compare", "order_handoff"):
+        if clarify_topic and intent not in ("chitchat", "order_handoff") and (
+            clarify_topic == "category_choice" or intent != "compare"
+        ):
             intent = "clarify"
+
+        has_body_info = _has_body_info_in_context(context, cleaned)
+        is_visual_similarity_only = bool(
+            context.images
+            and re.search(r"giống|tương\s*tự|tìm\s*mẫu", cleaned, re.IGNORECASE)
+            and not _is_personalized_advice_request(cleaned)
+        )
+        if (
+            intent in ("new_search", "followup")
+            and not clarify_topic
+            and not is_alternative_hint
+            and not is_compare_hint
+            and not is_accessory_hint
+            and not fallback_active
+            and not context.price_filter
+            and not _SKU_PATTERN.search(cleaned)
+            and not is_visual_similarity_only
+            and (bool(context.images) or _is_personalized_advice_request(cleaned))
+            and not has_body_info
+            and not _history_asked_body_profile(context.history)
+            and not _is_skip_body_profile_reply(cleaned)
+        ):
+            intent = "clarify"
+            clarify_topic = "body_profile"
 
         if intent == "clarify":
             context.conversation_intent = "clarify"
@@ -2995,10 +3075,10 @@ class RewriteWorker(BaseWorker):
                     *_extract_shown_products_from_history(
                         context.history,
                         target_category=resolved_key,
-                        limit=15,
+                        limit=40,
                     ),
                 ],
-                15,
+                40,
             )
             constraint_phrase = " ".join(
                 part
@@ -3017,6 +3097,12 @@ class RewriteWorker(BaseWorker):
                 queries = _dedupe_preserve_order([f"{resolved_label} nữ thiết kế", *queries], query_count)
 
         if intent == "new_search" and resolved_key and resolved_label:
+            if not _SKU_PATTERN.search(cleaned):
+                excluded_products = _extract_shown_products_from_history(
+                    context.history,
+                    target_category=resolved_key,
+                    limit=40,
+                )
             strict_long_pants = resolved_key == "quan_dai" and bool(
                 re.search(
                     r"(?<!\w)quần\s*(?:dài|tây|âu|suông|ống\s*rộng|ống\s*suông)(?!\w)",
