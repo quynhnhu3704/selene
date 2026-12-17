@@ -1,3 +1,4 @@
+import EmptyValue from "../components/EmptyValue";
 import { ACTIVITY_STATUSES } from "./activityStatus";
 import usePromotionListParams from "./usePromotionListParams";
 import ConnectionErrorState from "../components/ConnectionErrorState";
@@ -443,14 +444,14 @@ export default function ProductPromotions() {
                         className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
                       >
                         {STATUS_LABELS[item.display_status || item.status] ||
-                          state.label}
+                          (<EmptyValue>{state.label}</EmptyValue>)}
                       </span>
                     </td>
                     <td className="text-center text-nowrap adm-promotion-full-color">
                       <div className="fw-normal">
-                        {formatDate(item.start_date)}
+                        <EmptyValue>{formatDate(item.start_date)}</EmptyValue>
                       </div>
-                      <div>đến {formatDate(item.end_date)}</div>
+                      <div>đến <EmptyValue>{formatDate(item.end_date)}</EmptyValue></div>
                     </td>
                     <td className="text-center">
                       <div className="d-flex gap-2 justify-content-center">

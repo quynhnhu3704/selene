@@ -317,7 +317,7 @@ export default function Checkout() {
                 </div>
               </div>
 
-              <div className="checkout-label">Địa chỉ nhận hàng</div>
+              <div className="checkout-card-title checkout-address-title">Địa chỉ nhận hàng</div>
 
               <div className="checkout-address">
                 <Address

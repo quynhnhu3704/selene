@@ -1,3 +1,4 @@
+import EmptyValue from "../components/EmptyValue";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
   isConnectionError,
@@ -20,7 +21,7 @@ import defaultImage from "../../../assets/images/default-product.png";
 import { Helmet } from "react-helmet-async";
 
 const formatDate = (value) =>
-  value ? new Date(value).toLocaleDateString("en-GB") : "—";
+  value ? new Date(value).toLocaleDateString("en-GB") : <EmptyValue />;
 const CATEGORIES_PER_PAGE = 12;
 
 const TABS = [

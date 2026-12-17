@@ -488,6 +488,7 @@ export const createCustomer = (customerData, avatarFile) => {
 // Tạo tài khoản và hồ sơ với vai trò do endpoint quyết định.
 const createAdminAccount = async (profileData, avatarFile, roleName) => {
   validateAdminProfile(profileData);
+  const bodyProfile = parseBodyProfileFields(profileData);
   const { email, phone, full_name, identity_card, gender, dob, address } =
     profileData;
   let avatarUrl = null;
@@ -562,6 +563,7 @@ const createAdminAccount = async (profileData, avatarFile, roleName) => {
     await UserProfileModel.insertProfile({
       profile_id: profileId,
       account_id: accountId,
+      ...bodyProfile,
       full_name: full_name ? full_name.trim() : null,
       phone_number: phone.trim(),
       identity_card: identity_card ? identity_card.trim() : null,

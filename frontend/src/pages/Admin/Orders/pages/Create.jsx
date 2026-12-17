@@ -311,8 +311,18 @@ export default function CreateOrder() {
                     key === "recipient_address" ? "col-12" : "col-md-6"
                   }
                 >
-                  <label htmlFor={key} className="form-label">
-                    {label} <span className="text-danger">*</span>
+                  <label
+                    htmlFor={key}
+                    className={
+                      key === "recipient_address"
+                        ? "edit-section-title adm-create-order-address-title"
+                        : "form-label"
+                    }
+                  >
+                    {label}
+                    {key !== "recipient_address" && (
+                      <span className="text-danger"> *</span>
+                    )}
                   </label>
                   {key === "recipient_address" ? (
                     <Address

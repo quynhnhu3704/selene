@@ -1,3 +1,4 @@
+import EmptyValue from "./EmptyValue";
 import ConnectionErrorState from "./ConnectionErrorState";
 import EmptyState from "../../../components/common/EmptyState";
 // frontend/src/pages/Admin/components/UserList.jsx
@@ -9,7 +10,7 @@ import Loading from "../../../components/common/Loading";
 import fallbackAvatar from "../../../assets/images/default-avatar.png";
 
 const formatPhone = (phone) =>
-  String(phone || "").replace(/^(\d{4})(\d{3})(\d{3})$/, "$1.$2.$3") || "—";
+  String(phone || "").replace(/^(\d{4})(\d{3})(\d{3})$/, "$1.$2.$3") || <EmptyValue />;
 // Hiển thị ngày sinh và ngày tham gia theo DD/MM/YYYY.
 const formatDate = (value) =>
   value
@@ -18,7 +19,7 @@ const formatDate = (value) =>
         month: "2-digit",
         year: "numeric",
       })
-    : "—";
+    : <EmptyValue />;
 
 export default function UserList({
   title,
@@ -245,7 +246,7 @@ export default function UserList({
                             )}
                           </div>
                         </Link>
-                        <div className="adm-sub">{user.email || "—"}</div>
+                        <div className="adm-sub">{user.email || <EmptyValue />}</div>
                       </div>
                     </div>
                   </td>

@@ -1,3 +1,4 @@
+import EmptyValue from "../components/EmptyValue";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
   isConnectionError,
@@ -591,7 +592,7 @@ export default function AdminProducts() {
 
                     {/* Danh mục */}
                     <td className="text-center">
-                      <div>{p.category_name || "—"}</div>
+                      <div>{p.category_name || <EmptyValue />}</div>
                     </td>
 
                     {/* Giá bán */}

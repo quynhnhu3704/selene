@@ -6405,6 +6405,11 @@ body p.empty-state-text {
   line-height: 1.4;
   margin-bottom: 22px;
 }
+.edit-section-title.adm-create-order-address-title,
+.edit-section-title.adm-order-address-title,
+.edit-section-title.adm-profile-address-title {
+  margin-bottom: 8px;
+}
 .edit-variant {
   padding-bottom: 1rem;
   margin-bottom: 1rem;

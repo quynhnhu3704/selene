@@ -246,8 +246,10 @@ export const handleCreateCustomer = async (req, res) => {
   try {
     const { email, phone, full_name, identity_card, gender, dob, address } =
       req.body;
+    const { height, weight, bust, waist, hip, body_shape, skin_tone } = req.body;
     const result = await userService.createCustomer(
-      { email, phone, full_name, identity_card, gender, dob, address },
+      { email, phone, full_name, identity_card, gender, dob, address,
+        height, weight, bust, waist, hip, body_shape, skin_tone },
       req.file,
     );
 
@@ -280,6 +282,7 @@ export const handleCreateCustomer = async (req, res) => {
 // thêm nhân viên
 export const handleCreateStaff = async (req, res) => {
   try {
+    const { height, weight, bust, waist, hip, body_shape, skin_tone } = req.body;
     const {
       email,
       phone,
@@ -303,7 +306,8 @@ export const handleCreateStaff = async (req, res) => {
 
     // Gọi service xử lý logic lưu DB
     const result = await userService.createStaff(
-      { email, phone, full_name, identity_card, gender, dob, address },
+      { email, phone, full_name, identity_card, gender, dob, address,
+        height, weight, bust, waist, hip, body_shape, skin_tone },
       avatarFile,
     );
 

@@ -1,3 +1,4 @@
+import EmptyValue from "../../components/EmptyValue";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
 import {
   isConnectionError,
@@ -215,7 +216,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
                       {!readOnly && <span className="text-danger">*</span>}
                     </label>
                     {readOnly ? (
-                      <div className="text-break">{form.name || "—"}</div>
+                      <div className="text-break">{form.name || <EmptyValue />}</div>
                     ) : (
                       <input
                         id="category-name"
@@ -241,7 +242,7 @@ export default function CategoryPage({ create = false, readOnly = false }) {
                       className="text-break"
                       style={{ whiteSpace: "pre-wrap" }}
                     >
-                      {form.description || "—"}
+                      {form.description || <EmptyValue />}
                     </div>
                   ) : (
                     <textarea

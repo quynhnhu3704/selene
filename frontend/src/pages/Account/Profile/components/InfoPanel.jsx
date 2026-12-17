@@ -578,8 +578,8 @@ export default function InfoPanel({ profile, setProfile }) {
                   )}
                 </div>
               </div>
-              <div className="info-field full">
-                <span className="info-field-label">Địa chỉ</span>
+              <div className="info-field full pt-0">
+                <h5 className="page-panel-title my-3 pb-0">ĐỊA CHỈ</h5>
                 <div className="info-field-val">
                   {editing ? (
                     <Address
@@ -598,28 +598,28 @@ export default function InfoPanel({ profile, setProfile }) {
           )}
         </div>
 
-        <hr className="my-3" />
-        <h6 className="fw-semibold mb-2">Số đo &amp; đặc điểm cơ thể</h6>
+        <h5 className="page-panel-title my-3 pb-0">THÔNG TIN VÓC DÁNG</h5>
 
         <div className="info-grid">
           {BODY_NUMERIC_FIELDS.map(({ name, label, unit, placeholder }) => (
             <div className="info-field" key={name}>
-              <span className="info-field-label">
-                {label} ({unit})
-              </span>
+              <span className="info-field-label">{label}</span>
               <div className="info-field-val">
                 {editing ? (
                   <>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      name={name}
-                      placeholder={placeholder}
-                      className={`form-control ${errors[name] ? "is-invalid" : ""}`}
-                      value={form[name]}
-                      onChange={handleChange}
-                    />
+                    <div className="input-group flex-nowrap">
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        name={name}
+                        placeholder={placeholder}
+                        className={`form-control ${errors[name] ? "is-invalid" : ""}`}
+                        value={form[name]}
+                        onChange={handleChange}
+                      />
+                      <span className="input-group-text text-muted">{unit}</span>
+                    </div>
                     {errors[name] && (
                       <div className="invalid-feedback d-block">
                         {errors[name]}

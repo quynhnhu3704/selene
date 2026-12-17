@@ -1,3 +1,4 @@
+import EmptyValue from "../../components/EmptyValue";
 import PermissionDenied from "../../components/PermissionDenied";
 import ConnectionErrorState from "../../components/ConnectionErrorState";
 import {
@@ -241,7 +242,7 @@ export default function OrderDetail({ readOnly = false }) {
               <div className="col-md-6">
                 <div className="form-label">Ngày đặt</div>
                 <div className="adm-order-field-value">
-                  {formatDate(order.created_at)}
+                  <EmptyValue>{formatDate(order.created_at)}</EmptyValue>
                 </div>
               </div>
               {fields.map(([key, label, type]) => (
@@ -251,9 +252,18 @@ export default function OrderDetail({ readOnly = false }) {
                   }
                   key={key}
                 >
-                  <label htmlFor={key} className="form-label">
+                  <label
+                    htmlFor={key}
+                    className={
+                      key === "recipient_address"
+                        ? "edit-section-title adm-order-address-title"
+                        : "form-label"
+                    }
+                  >
                     {label}
-                    {editInformation && <span className="text-danger"> *</span>}
+                    {editInformation && key !== "recipient_address" && (
+                      <span className="text-danger"> *</span>
+                    )}
                   </label>
                   {editInformation ? (
                     key === "recipient_address" ? (
@@ -285,8 +295,8 @@ export default function OrderDetail({ readOnly = false }) {
                   ) : (
                     <div>
                       {key === "recipient_phone"
-                        ? formatPhone(order[key])
-                        : order[key] || "—"}
+                        ? <EmptyValue>{formatPhone(order[key])}</EmptyValue>
+                        : order[key] || <EmptyValue />}
                     </div>
                   )}
                 </div>
@@ -301,7 +311,7 @@ export default function OrderDetail({ readOnly = false }) {
                       className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
                       style={{ width: "8rem" }}
                     >
-                      {state.label}
+                      <EmptyValue>{state.label}</EmptyValue>
                     </span>
                   </div>
                 ) : (
@@ -351,7 +361,7 @@ export default function OrderDetail({ readOnly = false }) {
                     <div>
                       {options.find((item) => item.key === order[key])?.label ||
                         order[key] ||
-                        "—"}
+                        <EmptyValue />}
                     </div>
                   )}
                 </div>
