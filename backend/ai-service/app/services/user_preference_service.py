@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from supabase import Client, create_client
+import httpx
 
 from app.clients.memory_client import MemoryClient
 from app.core.config import settings
@@ -85,7 +85,7 @@ _SKIN_TONE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"trắng\s*sáng|da\s*(?:rất\s*)?(?:trắng|sáng)", re.IGNORECASE), "Trắng sáng"),
     (re.compile(r"vàng\s*ấm|da\s*vàng", re.IGNORECASE), "Vàng ấm"),
     (re.compile(r"da\s*(?:hơi\s*)?ngăm|\bngăm(?:\s*đen)?\b", re.IGNORECASE), "Ngăm"),
-    (re.compile(r"(?:da|tông\s*da)\s*trung\s*bình", re.IGNORECASE), "Trung bình"),
+    (re.compile(r"(?:da|tông\s*da|tone\s*da)\s*trung\s*bình", re.IGNORECASE), "Trung bình"),
 ]
 
 _BODY_CONCERN_PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -168,7 +168,7 @@ def extract_body_info_from_texts(texts: list[str]) -> dict[str, Any]:
         m_3 = _THREE_MEAS_RE.search(text)
         if m_3:
             b, w, h = (_to_positive_float(m_3.group(i)) for i in (1, 2, 3))
-            if b and w and h and 65 <= b <= 130 and 50 <= w <= 115 and 70 <= h <= 140:
+            if b and w and h and 55 <= b <= 140 and 45 <= w <= 130 and 65 <= h <= 150:
                 info["bust"] = b
                 info["waist"] = w
                 info["hip"] = h
@@ -176,17 +176,17 @@ def extract_body_info_from_texts(texts: list[str]) -> dict[str, Any]:
         m_b = _BUST_RE.search(text)
         if m_b:
             b_val = _to_positive_float(m_b.group(1))
-            if b_val and 65 <= b_val <= 130:
+            if b_val and 55 <= b_val <= 140:
                 info["bust"] = b_val
         m_wa = _WAIST_RE.search(text)
         if m_wa:
             wa_val = _to_positive_float(m_wa.group(1))
-            if wa_val and 50 <= wa_val <= 115:
+            if wa_val and 45 <= wa_val <= 130:
                 info["waist"] = wa_val
         m_hi = _HIP_RE.search(text)
         if m_hi:
             hi_val = _to_positive_float(m_hi.group(1))
-            if hi_val and 70 <= hi_val <= 140:
+            if hi_val and 65 <= hi_val <= 150:
                 info["hip"] = hi_val
 
         for pattern, label in _BODY_SHAPE_PATTERNS:
@@ -345,16 +345,23 @@ def _derive_body_styling_guidelines(
     )
 
 
-def _create_optional_client(url: str, key: str) -> Client | None:
-    clean_url = (url or "").strip()
+_SUPABASE_QUERY_TIMEOUT = 6.0
+_SUPABASE_CONNECT_TIMEOUT = 4.0
+
+
+def _build_supabase_config(url: str, key: str) -> tuple[str, dict[str, str]] | None:
+    clean_url = (url or "").strip().rstrip("/")
     clean_key = (key or "").strip()
     if not clean_url or not clean_key:
         return None
-    try:
-        return create_client(clean_url, clean_key)
-    except Exception as exc:
-        logger.warning("Failed to initialize Supabase client for %s: %s", clean_url, exc)
-        return None
+    return (
+        f"{clean_url}/rest/v1",
+        {
+            "apikey": clean_key,
+            "Authorization": f"Bearer {clean_key}",
+            "Accept": "application/json",
+        },
+    )
 
 
 def _compute_age_group(dob_raw: Any) -> str:
@@ -462,113 +469,178 @@ class UserPreferenceService:
     ) -> None:
         self.memory_client = memory_client
         self.feedback_service = feedback_service or FeedbackService()
-        self._auth_supabase = _create_optional_client(
+        self._auth_supabase_cfg = _build_supabase_config(
             settings.user_supabase_url or settings.auth_supabase_url,
             settings.user_supabase_key or settings.auth_supabase_key,
         )
-        self._order_supabase = _create_optional_client(
+        self._order_supabase_cfg = _build_supabase_config(
             settings.order_supabase_url,
             settings.order_supabase_key,
         )
-        self._product_supabase = _create_optional_client(
+        self._product_supabase_cfg = _build_supabase_config(
             settings.product_supabase_url or settings.supabase_url,
             settings.product_supabase_key or settings.supabase_key,
         )
 
-    def _fetch_profile_sync(self, account_id: str) -> dict[str, Any]:
-        if not self._auth_supabase or not account_id:
-            return {}
-        try:
-            resp = (
-                self._auth_supabase.table("user_profiles")
-                .select(
-                    "gender, dob, height, weight, body_shape, bust, waist, hip, "
-                    "usual_sizes, skin_tone, body_concerns"
-                )
-                .eq("account_id", str(account_id))
-                .limit(1)
-                .execute()
-            )
-            rows = resp.data or []
-            return rows[0] if rows else {}
-        except Exception as exc:
-            logger.warning("Failed to fetch user_profiles for %s: %s", account_id, exc)
-            return {}
+    async def _rest_get(
+        self,
+        cfg: tuple[str, dict[str, str]] | None,
+        table: str,
+        params: dict[str, str] | list[tuple[str, str]],
+        timeout: float = _SUPABASE_QUERY_TIMEOUT,
+        client: httpx.AsyncClient | None = None,
+        retries: int = 0,
+    ) -> list[dict[str, Any]]:
+        if not cfg:
+            return []
+        base_url, headers = cfg
+        last_exc: Exception | None = None
+        for attempt in range(retries + 1):
+            try:
+                if client is not None:
+                    resp = await client.get(
+                        f"{base_url}/{table}",
+                        headers=headers,
+                        params=params,
+                        timeout=httpx.Timeout(timeout, connect=_SUPABASE_CONNECT_TIMEOUT),
+                    )
+                else:
+                    async with httpx.AsyncClient(
+                        timeout=httpx.Timeout(timeout, connect=_SUPABASE_CONNECT_TIMEOUT),
+                        http2=False,
+                    ) as temp_client:
+                        resp = await temp_client.get(f"{base_url}/{table}", headers=headers, params=params)
+                if resp.status_code >= 400:
+                    logger.warning(
+                        "Supabase GET %s failed with status %s: %s",
+                        table,
+                        resp.status_code,
+                        resp.text[:200],
+                    )
+                    return []
+                data = resp.json()
+                return data if isinstance(data, list) else []
+            except Exception as exc:
+                last_exc = exc
+                if attempt < retries:
+                    await asyncio.sleep(0.2)
+                    continue
+        logger.warning("Supabase GET %s failed: %r", table, last_exc)
+        return []
 
-    def _fetch_recent_orders_sync(self, account_id: str, days: int = 180) -> list[dict[str, Any]]:
-        if not self._order_supabase or not account_id:
-            return []
-        try:
-            cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-            resp = (
-                self._order_supabase.table("orders")
-                .select("order_id, status, created_at, order_items(product_id, product_name, size, color, unit_price, quantity)")
-                .eq("account_id", str(account_id))
-                .gte("created_at", cutoff)
-                .neq("status", "cancelled")
-                .order("created_at", desc=True)
-                .limit(20)
-                .execute()
-            )
-            return resp.data or []
-        except Exception as exc:
-            logger.warning("Failed to fetch orders for %s: %s", account_id, exc)
-            return []
-
-    def _fetch_products_by_ids_sync(self, product_ids: list[str]) -> dict[str, dict[str, Any]]:
-        if not self._product_supabase or not product_ids:
+    async def get_user_profile_row(self, account_id: str) -> dict[str, Any]:
+        """Fetch raw user_profiles row from auth Supabase for a given account_id."""
+        if not account_id or not self._auth_supabase_cfg:
             return {}
-        try:
-            resp = (
-                self._product_supabase.table("products")
-                .select("product_id, product_name, description, original_price, discount_price, categories(name)")
-                .in_("product_id", [str(pid) for pid in product_ids if pid])
-                .execute()
-            )
-            rows = resp.data or []
-            return {str(row["product_id"]): row for row in rows if row.get("product_id")}
-        except Exception as exc:
-            logger.warning("Failed to enrich products %s: %s", product_ids[:3], exc)
+        return await self._fetch_profile_async(account_id)
+
+    async def _fetch_profile_async(
+        self,
+        account_id: str,
+        client: httpx.AsyncClient | None = None,
+    ) -> dict[str, Any]:
+        if not self._auth_supabase_cfg or not account_id:
             return {}
+        rows = await self._rest_get(
+            self._auth_supabase_cfg,
+            "user_profiles",
+            {
+                "select": "gender,dob,height,weight,body_shape,bust,waist,hip,usual_sizes,skin_tone,body_concerns",
+                "account_id": f"eq.{account_id}",
+                "limit": "1",
+            },
+            client=client,
+            retries=1,
+        )
+        return rows[0] if rows else {}
 
-    def _fetch_wishlist_sync(self, account_id: str) -> list[dict[str, Any]]:
-        wishlist_client = self._auth_supabase or self._product_supabase
-        if not wishlist_client or not account_id:
+    async def _fetch_recent_orders_async(
+        self,
+        account_id: str,
+        days: int = 180,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[dict[str, Any]]:
+        if not self._order_supabase_cfg or not account_id:
             return []
-        try:
-            resp = (
-                wishlist_client.table("user_wishlists")
-                .select("product_id, created_at")
-                .eq("account_id", str(account_id))
-                .order("created_at", desc=True)
-                .limit(20)
-                .execute()
-            )
-            rows = resp.data or []
-            pids = [str(r["product_id"]) for r in rows if r.get("product_id")]
-            product_map = self._fetch_products_by_ids_sync(pids)
-            return [product_map[pid] for pid in pids if pid in product_map]
-        except Exception as exc:
-            logger.warning("Failed to fetch user_wishlists for %s: %s", account_id, exc)
-            return []
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        return await self._rest_get(
+            self._order_supabase_cfg,
+            "orders",
+            [
+                ("select", "order_id,status,created_at,order_items(product_id,product_name,size,color,unit_price,quantity)"),
+                ("account_id", f"eq.{account_id}"),
+                ("created_at", f"gte.{cutoff}"),
+                ("status", "neq.cancelled"),
+                ("order", "created_at.desc"),
+                ("limit", "20"),
+            ],
+            client=client,
+        )
 
-    def _fetch_search_history_sync(self, account_id: str) -> list[dict[str, Any]]:
-        search_client = self._auth_supabase or self._product_supabase
-        if not search_client or not account_id:
+    async def _fetch_products_by_ids_async(
+        self,
+        product_ids: list[str],
+        client: httpx.AsyncClient | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        clean_ids = [str(pid).strip() for pid in product_ids if str(pid).strip()]
+        if not self._product_supabase_cfg or not clean_ids:
+            return {}
+        in_expr = ",".join(clean_ids)
+        rows = await self._rest_get(
+            self._product_supabase_cfg,
+            "products",
+            {
+                "select": "product_id,product_name,description,original_price,discount_price,categories(name)",
+                "product_id": f"in.({in_expr})",
+            },
+            client=client,
+        )
+        return {str(row["product_id"]): row for row in rows if row.get("product_id")}
+
+    async def _fetch_wishlist_async(
+        self,
+        account_id: str,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[dict[str, Any]]:
+        wishlist_cfg = self._auth_supabase_cfg or self._product_supabase_cfg
+        if not wishlist_cfg or not account_id:
             return []
-        try:
-            resp = (
-                search_client.table("user_search_history")
-                .select("keyword, filters_json, created_at")
-                .eq("account_id", str(account_id))
-                .order("created_at", desc=True)
-                .limit(20)
-                .execute()
-            )
-            return resp.data or []
-        except Exception as exc:
-            logger.warning("Failed to fetch user_search_history for %s: %s", account_id, exc)
+        rows = await self._rest_get(
+            wishlist_cfg,
+            "user_wishlists",
+            {
+                "select": "product_id,created_at",
+                "account_id": f"eq.{account_id}",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+            client=client,
+        )
+        pids = [str(r["product_id"]) for r in rows if r.get("product_id")]
+        if not pids:
             return []
+        product_map = await self._fetch_products_by_ids_async(pids, client=client)
+        return [product_map[pid] for pid in pids if pid in product_map]
+
+    async def _fetch_search_history_async(
+        self,
+        account_id: str,
+        client: httpx.AsyncClient | None = None,
+    ) -> list[dict[str, Any]]:
+        search_cfg = self._auth_supabase_cfg or self._product_supabase_cfg
+        if not search_cfg or not account_id:
+            return []
+        return await self._rest_get(
+            search_cfg,
+            "user_search_history",
+            {
+                "select": "keyword,filters_json,created_at",
+                "account_id": f"eq.{account_id}",
+                "order": "created_at.desc",
+                "limit": "20",
+            },
+            client=client,
+        )
 
     def _score_text(
         self,
@@ -615,33 +687,55 @@ class UserPreferenceService:
         search_rows: list[dict[str, Any]] = []
         memory_text = (existing_memory or "").strip()
 
-        if user_id:
-            tasks = [
-                asyncio.to_thread(self._fetch_profile_sync, user_id),
-                asyncio.to_thread(self._fetch_recent_orders_sync, user_id),
-                asyncio.to_thread(self._fetch_wishlist_sync, user_id),
-                asyncio.to_thread(self._fetch_search_history_sync, user_id),
+        feedback_summary: dict[str, Any] = {}
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(_SUPABASE_QUERY_TIMEOUT, connect=_SUPABASE_CONNECT_TIMEOUT),
+            http2=False,
+        ) as http_client:
+            if user_id:
+                tasks: list[Any] = [
+                    self._fetch_profile_async(user_id, client=http_client),
+                    self._fetch_recent_orders_async(user_id, client=http_client),
+                    self._fetch_wishlist_async(user_id, client=http_client),
+                    self._fetch_search_history_async(user_id, client=http_client),
+                    self.feedback_service.get_user_feedback_summary(
+                        account_id=user_id,
+                        history=history,
+                        current_message=current_message,
+                    ),
+                ]
+                if not memory_text and self.memory_client and self.memory_client.is_configured():
+                    tasks.append(
+                        asyncio.wait_for(
+                            self.memory_client.get_user_memory(user_id),
+                            timeout=_SUPABASE_QUERY_TIMEOUT,
+                        )
+                    )
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+
+                profile_row = results[0] if isinstance(results[0], dict) else {}
+                orders = results[1] if isinstance(results[1], list) else []
+                wishlist_products = results[2] if isinstance(results[2], list) else []
+                search_rows = results[3] if isinstance(results[3], list) else []
+                feedback_summary = results[4] if isinstance(results[4], dict) else {}
+                if len(results) > 5 and isinstance(results[5], str):
+                    memory_text = results[5].strip()
+            else:
+                feedback_summary = await self.feedback_service.get_user_feedback_summary(
+                    account_id=None,
+                    history=history,
+                    current_message=current_message,
+                )
+
+            # Fallback/supplement for guest users (or logged-in users with local guest context)
+            guest_wishlist_ids = [
+                str(pid).strip() for pid in (guest.get("wishlist_ids") or []) if str(pid).strip()
             ]
-            if not memory_text and self.memory_client and self.memory_client.is_configured():
-                tasks.append(self.memory_client.get_user_memory(user_id))
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-
-            profile_row = results[0] if isinstance(results[0], dict) else {}
-            orders = results[1] if isinstance(results[1], list) else []
-            wishlist_products = results[2] if isinstance(results[2], list) else []
-            search_rows = results[3] if isinstance(results[3], list) else []
-            if len(results) > 4 and isinstance(results[4], str):
-                memory_text = results[4].strip()
-
-        # Fallback/supplement for guest users (or logged-in users with local guest context)
-        guest_wishlist_ids = [
-            str(pid).strip() for pid in (guest.get("wishlist_ids") or []) if str(pid).strip()
-        ]
-        if guest_wishlist_ids and not wishlist_products:
-            product_map = await asyncio.to_thread(
-                self._fetch_products_by_ids_sync, guest_wishlist_ids[:20]
-            )
-            wishlist_products = [product_map[pid] for pid in guest_wishlist_ids if pid in product_map]
+            if guest_wishlist_ids and not wishlist_products:
+                product_map = await self._fetch_products_by_ids_async(
+                    guest_wishlist_ids[:20], client=http_client
+                )
+                wishlist_products = [product_map[pid] for pid in guest_wishlist_ids if pid in product_map]
 
         guest_wishlist_names = [
             str(name).strip() for name in (guest.get("wishlist_names") or []) if str(name).strip()
@@ -767,11 +861,11 @@ class UserPreferenceService:
         if search_rows:
             sources_used.append("search_history")
             for idx, row in enumerate(search_rows):
-                weight = 3.0 if idx < 10 else 2.0
+                search_weight = 3.0 if idx < 10 else 2.0
                 kw = str(row.get("keyword") or "").strip()
                 if kw:
                     self._score_text(
-                        kw, weight, category_scores, style_scores, length_scores, fit_scores, color_scores
+                        kw, search_weight, category_scores, style_scores, length_scores, fit_scores, color_scores
                     )
                     if _OCCASION_HINT_RE.search(kw):
                         has_occasion_signal = True
@@ -781,9 +875,9 @@ class UserPreferenceService:
                 filters = row.get("filters_json") or {}
                 if isinstance(filters, dict):
                     for cat in filters.get("categories") or []:
-                        category_scores[str(cat).strip()] += weight
+                        category_scores[str(cat).strip()] += search_weight
                     for col in filters.get("colors") or []:
-                        color_scores[str(col).strip()] += weight
+                        color_scores[str(col).strip()] += search_weight
                     for sz in filters.get("sizes") or []:
                         size_counts[str(sz).strip()] += 1
                     min_p = filters.get("minPrice")
@@ -937,30 +1031,25 @@ class UserPreferenceService:
                 sources_used.append("session")
 
         # 6. Feedback-based Learning (explicit feedback + message reactions + implicit session signals)
-        feedback_summary = await self.feedback_service.get_user_feedback_summary(
-            account_id=user_id,
-            history=history,
-            current_message=current_message,
-        )
         feedback_liked_ids: list[str] = feedback_summary.get("liked_product_ids") or []
         feedback_disliked_ids: list[str] = feedback_summary.get("disliked_product_ids") or []
         feedback_trait_weights: dict[str, float] = feedback_summary.get("trait_weights") or {}
         if feedback_liked_ids or feedback_disliked_ids or feedback_trait_weights:
             sources_used.append("feedback")
-        for trait_key, weight in feedback_trait_weights.items():
+        for trait_key, trait_weight in feedback_trait_weights.items():
             if ":" not in trait_key:
                 continue
             group, val = trait_key.split(":", 1)
             if group == "color":
-                color_scores[val] += weight
+                color_scores[val] += trait_weight
             elif group == "style":
-                style_scores[val] += weight
+                style_scores[val] += trait_weight
             elif group == "fit":
-                fit_scores[val] += weight
+                fit_scores[val] += trait_weight
             elif group == "length":
-                length_scores[val] += weight
+                length_scores[val] += trait_weight
             elif group == "category":
-                category_scores[val] += weight
+                category_scores[val] += trait_weight
 
         context_signals = _extract_context_signals(current_message, history)
         if context_signals.get("occasion"):
@@ -1176,10 +1265,16 @@ class UserPreferenceService:
             parts.append(f"phom {', '.join(fit_s.keys())}")
         if col_s:
             parts.append(f"màu {', '.join(col_s.keys())}")
-        if _OCCASION_HINT_RE.search(text):
-            parts.append(f"dịp mặc: {text[:120]}")
-        elif _MATERIAL_HINT_RE.search(text):
-            parts.append(f"chất liệu: {text[:120]}")
+        occasion_matches = list(
+            dict.fromkeys(m.group(0).strip().lower() for m in _OCCASION_HINT_RE.finditer(text))
+        )
+        if occasion_matches:
+            parts.append(f"dịp mặc {', '.join(occasion_matches[:3])}")
+        material_matches = list(
+            dict.fromkeys(m.group(0).strip().lower() for m in _MATERIAL_HINT_RE.finditer(text))
+        )
+        if material_matches:
+            parts.append(f"chất liệu {', '.join(material_matches[:3])}")
 
         neg_traits = extract_negative_traits_from_texts([text])
         if neg_traits:

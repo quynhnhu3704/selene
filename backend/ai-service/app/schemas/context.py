@@ -96,6 +96,8 @@ class PipelineContext(BaseModel):
     active_substyle: str = ""
     active_product_names: list[str] = Field(default_factory=list)
     active_product_ids: list[str] = Field(default_factory=list)
+    reference_product_name: str = ""
+    reference_product_profile: dict[str, Any] = Field(default_factory=dict)
     excluded_product_names: list[str] = Field(default_factory=list)
     category_exhausted: bool = False
     color_constraint_unmatched: bool = False

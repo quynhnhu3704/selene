@@ -57,6 +57,7 @@ def get_summary_worker() -> SummaryWorker:
     return SummaryWorker(
         llm_client=get_summary_llm_client(),
         memory_client=get_memory_client(),
+        user_preference_service=get_user_preference_service(),
     )
 
 
@@ -100,6 +101,7 @@ def get_chat_pipeline() -> ChatPipeline:
             embedding_client=embedding_client,
             qdrant_client=qdrant_client,
             collaborative_service=get_collaborative_service(),
+            llm_client=rewrite_llm_client,
         ),
         response_worker=ResponseWorker(llm_client=llm_client),
         memory_client=memory_client,

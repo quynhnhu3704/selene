@@ -12,7 +12,7 @@ LABELS = {'ao': 'áo', 'chan_vay': 'chân váy', 'quan_dai': 'quần dài', 'qua
 STYLE_LABELS = {'cong_so': 'thanh lịch', 'nang_dong': 'năng động trẻ trung', 'nu_tinh': 'nữ tính', 'du_tiec': 'sang trọng', 'di_bien': 'du lịch'}
 STYLING = re.compile(r'phối|\bmix\b|outfit|mặc\s+(?:cùng|với)|kết\s*hợp|gợi\s*ý.*(?:một\s*bộ|bộ\s*(?:đồ|đi|công sở))|set.*hợp.*(?:áo|váy|quần)', re.I)
 REFINE = re.compile(r'giữ|thay|đổi|bỏ\s+áo\s+khoác|tông|trung\s*tính|phong\s*cách|ngân\s*sách|dưới\s*\d|bộ\s*(?:thứ|số|khác)|nhẹ\s*nhàng\s*hơn|trẻ\s*trung\s*hơn|giảm.*giá', re.I)
-SIMILAR = re.compile(r'giống|tương\s*tự|tìm\s*mẫu', re.I)
+SIMILAR = re.compile(r'giống|tương\s*(?:tự|đương)|tìm\s*mẫu|như\s*(?:này|vậy|thế\s*này)|na\s*ná', re.I)
 
 
 def parse_json(raw):

@@ -12,7 +12,7 @@ from app.workers.rewrite_worker import RewriteWorker
 logger = logging.getLogger(__name__)
 
 # Thời gian tối đa cho mỗi bước đọc ngữ cảnh (Supabase); quá hạn thì bỏ qua.
-_CONTEXT_STEP_TIMEOUT = 5.0
+_CONTEXT_STEP_TIMEOUT = 8.0
 # Giữ tham chiếu tới task chạy nền để không bị garbage-collect giữa chừng.
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
 

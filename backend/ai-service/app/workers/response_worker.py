@@ -959,7 +959,18 @@ def _format_fallback_reply(context: PipelineContext) -> str:
         )
 
     if context.category_exhausted and context.active_category_label:
-        cat_lower = context.active_category_label.lower()
+        substyle_suffix = {
+            "quan_short": " quần ngắn / quần short",
+            "quan_dai": " quần dài",
+            "chan_vay": " chân váy",
+        }.get(context.active_substyle, "")
+        cat_lower = f"{context.active_category_label.lower()}{substyle_suffix}"
+        if context.active_category == "set_bo" and context.active_substyle:
+            return (
+                f"Hiện tại Selene đã hết thêm mẫu {cat_lower} tương đương đang còn hàng rồi ạ. "
+                f"Bạn có muốn xem chi tiết hơn mẫu ở trên, hay tham khảo thêm các mẫu set bộ kiểu khác "
+                f"(như set bộ quần dài hoặc chân váy) không ạ?"
+            )
         alt_suggestions = [
             label
             for key, label in (
@@ -1370,12 +1381,33 @@ class ResponseWorker(BaseWorker):
             )
             else None
         )
+        ref_profile = context.reference_product_profile or {}
+        reference_product_summary = (
+            {
+                "product_name": ref_profile.get("product_name") or context.reference_product_name,
+                "category": ref_profile.get("category_label") or context.active_category_label or None,
+                "substyle": ref_profile.get("substyle") or context.active_substyle or None,
+                "top_type": ref_profile.get("top_type") or None,
+                "length": ref_profile.get("length") or None,
+                "fit": ref_profile.get("fit") or None,
+                "material": ref_profile.get("material") or None,
+                "materials": ref_profile.get("materials") or None,
+                "silhouettes": ref_profile.get("silhouette_labels") or None,
+                "product_line": ref_profile.get("product_line") or None,
+                "design_summary": ref_profile.get("design_excerpt") or ref_profile.get("summary") or None,
+                "summary": ref_profile.get("summary") or None,
+            }
+            if (ref_profile or context.reference_product_name)
+            else None
+        )
         user_payload_dict = {
             "question": context.original_message,
             "conversation_intent": context.conversation_intent,
             "clarify_topic": context.clarify_topic or None,
             "price_filter": context.price_filter,
             "active_category": context.active_category_label or None,
+            "active_substyle": context.active_substyle or None,
+            "reference_product": reference_product_summary,
             "usage_context": user_usage_context or None,
             "category_exhausted": context.category_exhausted,
             "excluded_products": context.excluded_product_names,
@@ -1690,16 +1722,25 @@ class ResponseWorker(BaseWorker):
                 "KHÔNG đưa các nút chọn chi tiết màu sắc cụ thể."
             )
 
-        if prefs.has_body_profile and context.conversation_intent not in ("chitchat", "clarify", "order_handoff"):
-            system_prompt = (
-                f"{system_prompt}\n\n"
-                "HỒ SƠ VÓC DÁNG & TIÊU CHUẨN CÁ NHÂN CỦA KHÁCH HÀNG (TRƯỜNG HỢP 2 — ĐÃ CÓ THÔNG TIN, BẮT BUỘC DÙNG ĐỂ TƯ VẤN):\n"
-                f"{prefs.body_profile_summary}\n"
-                "- Mở đầu câu trả lời mang tính cá nhân hóa rõ nét (nhắc khéo vóc dáng, tông da, size gợi ý hoặc mục tiêu đổi phong cách của chính khách thay vì câu mở đầu chung chung như 'Selene gợi ý bạn một số mẫu...').\n"
-                "- Hãy lấy ngay các thông số trên để tư vấn các mẫu phù hợp nhất trong `qdrant_results`.\n"
-                "- Ở mỗi sản phẩm, giải thích ngắn gọn, tự nhiên vì sao mẫu đó tôn dáng / hợp tông da / che khuyết điểm tốt cho khách (tận dụng `personalization_reasons` nếu có) và gợi ý size phù hợp.\n"
-                "- KHÔNG hỏi lại chiều cao, cân nặng, dáng người hay tông da đã có trong hồ sơ."
-            )
+        if prefs.has_body_profile and context.conversation_intent not in ("chitchat", "order_handoff"):
+            if context.conversation_intent == "clarify":
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    "HỒ SƠ VÓC DÁNG & TIÊU CHUẨN CÁ NHÂN CỦA KHÁCH HÀNG (ĐÃ LƯU SẴN — DÙNG ĐỂ TRẢ LỜI CHÍNH XÁC):\n"
+                    f"{prefs.body_profile_summary}\n"
+                    "- Nếu khách hỏi về tông da, dáng người, chiều cao, cân nặng, số đo, size hoặc màu sắc/kiểu dáng hợp với bản thân: trả lời trực tiếp dựa trên đúng thông tin hồ sơ trên, KHÔNG nói rằng Selene chưa có thông tin.\n"
+                    "- Nếu `qdrant_results` rỗng ở lượt này, TUYỆT ĐỐI KHÔNG tự bịa sản phẩm."
+                )
+            else:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    "HỒ SƠ VÓC DÁNG & TIÊU CHUẨN CÁ NHÂN CỦA KHÁCH HÀNG (TRƯỜNG HỢP 2 — ĐÃ CÓ THÔNG TIN, BẮT BUỘC DÙNG ĐỂ TƯ VẤN):\n"
+                    f"{prefs.body_profile_summary}\n"
+                    "- Mở đầu câu trả lời mang tính cá nhân hóa rõ nét (nhắc khéo vóc dáng, tông da, size gợi ý hoặc mục tiêu đổi phong cách của chính khách thay vì câu mở đầu chung chung như 'Selene gợi ý bạn một số mẫu...').\n"
+                    "- Hãy lấy ngay các thông số trên để tư vấn các mẫu phù hợp nhất trong `qdrant_results`.\n"
+                    "- Ở mỗi sản phẩm, giải thích ngắn gọn, tự nhiên vì sao mẫu đó tôn dáng / hợp tông da / che khuyết điểm tốt cho khách (tận dụng `personalization_reasons` nếu có) và gợi ý size phù hợp.\n"
+                    "- KHÔNG hỏi lại chiều cao, cân nặng, dáng người hay tông da đã có trong hồ sơ."
+                )
 
         if prefs.signal_summary:
             system_prompt = (

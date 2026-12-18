@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-from supabase import Client, create_client
+import httpx
 
 from app.core.config import settings
 
@@ -73,16 +73,24 @@ _IMPLICIT_NEG_RE = re.compile(
 )
 
 
-def _create_optional_client(url: str, key: str) -> Client | None:
-    clean_url = (url or "").strip()
+_SUPABASE_QUERY_TIMEOUT = 5.0
+_SUPABASE_CONNECT_TIMEOUT = 4.0
+
+
+def _build_supabase_config(url: str, key: str) -> tuple[str, dict[str, str]] | None:
+    clean_url = (url or "").strip().rstrip("/")
     clean_key = (key or "").strip()
     if not clean_url or not clean_key:
         return None
-    try:
-        return create_client(clean_url, clean_key)
-    except Exception as exc:
-        logger.warning("FeedbackService failed to init Supabase client: %s", exc)
-        return None
+    return (
+        f"{clean_url}/rest/v1",
+        {
+            "apikey": clean_key,
+            "Authorization": f"Bearer {clean_key}",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        },
+    )
 
 
 def _time_decay_weight(created_at_raw: Any, half_life_days: float = 45.0) -> float:
@@ -126,12 +134,44 @@ class FeedbackService:
     """Stores and aggregates explicit + implicit user feedback for feedback-based learning."""
 
     def __init__(self) -> None:
-        self._chat_supabase = _create_optional_client(
+        self._chat_supabase_cfg = _build_supabase_config(
             settings.supabase_url,
             settings.supabase_key,
         )
         # In-memory store ensures instant feedback learning even without DB migration.
         self._memory_events: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+    async def _rest_get(self, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        if not self._chat_supabase_cfg:
+            return []
+        base_url, headers = self._chat_supabase_cfg
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(_SUPABASE_QUERY_TIMEOUT, connect=_SUPABASE_CONNECT_TIMEOUT),
+                http2=False,
+            ) as client:
+                resp = await client.get(f"{base_url}/{table}", headers=headers, params=params)
+                if resp.status_code >= 400:
+                    logger.debug("%s query returned %s", table, resp.status_code)
+                    return []
+                data = resp.json()
+                return data if isinstance(data, list) else []
+        except Exception as exc:
+            logger.debug("%s query skipped: %s", table, exc)
+            return []
+
+    async def _persist_feedback_async(self, event: dict[str, Any]) -> None:
+        if not self._chat_supabase_cfg:
+            return
+        base_url, headers = self._chat_supabase_cfg
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(_SUPABASE_QUERY_TIMEOUT, connect=_SUPABASE_CONNECT_TIMEOUT),
+                http2=False,
+            ) as client:
+                await client.post(f"{base_url}/ai_user_feedback", headers=headers, json=event)
+        except Exception as exc:
+            logger.debug("ai_user_feedback table insert skipped: %s", exc)
 
     async def record_feedback(
         self,
@@ -165,51 +205,36 @@ class FeedbackService:
         if len(events) > 200:
             self._memory_events[str(account_id)] = events[-200:]
 
-        if self._chat_supabase:
-            await asyncio.to_thread(self._persist_feedback_sync, event)
+        if self._chat_supabase_cfg:
+            await self._persist_feedback_async(event)
 
         return event
 
-    def _persist_feedback_sync(self, event: dict[str, Any]) -> None:
-        try:
-            self._chat_supabase.table("ai_user_feedback").insert(event).execute()
-        except Exception as exc:
-            logger.debug("ai_user_feedback table insert skipped: %s", exc)
+    async def _fetch_db_feedback_async(self, account_id: str) -> list[dict[str, Any]]:
+        if not self._chat_supabase_cfg or not account_id:
+            return []
+        return await self._rest_get(
+            "ai_user_feedback",
+            {
+                "select": "signal_type,weight,product_id,traits,reason,created_at",
+                "account_id": f"eq.{account_id}",
+                "order": "created_at.desc",
+                "limit": "100",
+            },
+        )
 
-    def _fetch_db_feedback_sync(self, account_id: str) -> list[dict[str, Any]]:
-        if not self._chat_supabase or not account_id:
+    async def _fetch_message_reactions_async(self, account_id: str) -> list[dict[str, Any]]:
+        if not self._chat_supabase_cfg or not account_id:
             return []
-        rows: list[dict[str, Any]] = []
-        try:
-            resp = (
-                self._chat_supabase.table("ai_user_feedback")
-                .select("signal_type, weight, product_id, traits, reason, created_at")
-                .eq("account_id", str(account_id))
-                .order("created_at", desc=True)
-                .limit(100)
-                .execute()
-            )
-            rows.extend(resp.data or [])
-        except Exception as exc:
-            logger.debug("ai_user_feedback query skipped: %s", exc)
-        return rows
-
-    def _fetch_message_reactions_sync(self, account_id: str) -> list[dict[str, Any]]:
-        if not self._chat_supabase or not account_id:
-            return []
-        try:
-            resp = (
-                self._chat_supabase.table("message_reactions")
-                .select("message_id, reaction, created_at")
-                .eq("account_id", str(account_id))
-                .order("created_at", desc=True)
-                .limit(50)
-                .execute()
-            )
-            return resp.data or []
-        except Exception as exc:
-            logger.debug("message_reactions query skipped: %s", exc)
-            return []
+        return await self._rest_get(
+            "message_reactions",
+            {
+                "select": "message_id,reaction,created_at",
+                "account_id": f"eq.{account_id}",
+                "order": "created_at.desc",
+                "limit": "50",
+            },
+        )
 
     async def get_user_feedback_summary(
         self,
@@ -229,8 +254,8 @@ class FeedbackService:
         if account_id:
             events.extend(self._memory_events.get(str(account_id), []))
             db_events, db_reactions = await asyncio.gather(
-                asyncio.to_thread(self._fetch_db_feedback_sync, account_id),
-                asyncio.to_thread(self._fetch_message_reactions_sync, account_id),
+                self._fetch_db_feedback_async(account_id),
+                self._fetch_message_reactions_async(account_id),
                 return_exceptions=True,
             )
             if isinstance(db_events, list):

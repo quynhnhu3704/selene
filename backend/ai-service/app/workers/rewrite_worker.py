@@ -220,6 +220,15 @@ def _is_non_product_label(text: str) -> bool:
         return False
     return bool(_NON_SELLABLE_ITEM_PATTERN.search(cleaned))
 
+_SIMILAR_PRODUCT_HINT_PATTERN = re.compile(
+    r"(?:(?:mẫu|kiểu|bộ|set|cái|sp|sản\s*phẩm|đồ)\s*(?:tương\s*(?:tự|đương)|na\s*ná|(?:giống|như)\s*(?:(?:mẫu|bộ|set|cái|sản\s*phẩm|sp)\s*)?(?:này|vậy|thế\s*này|đó|trên|vừa\s*rồi))"
+    r"|(?:tìm|gợi\s*ý|tư\s*vấn|xem|cho(?:\s*(?:mình|em|tôi))?|kiếm)\s*(?:thêm\s*)?(?:vài|một\s*(?:vài|số)|nhiều|ít|các)?\s*(?:mẫu|kiểu|bộ|set|cái|sp|sản\s*phẩm)\s*(?:tương\s*(?:tự|đương)|na\s*ná|giống|như\s*(?:này|vậy|thế\s*này|đó)|khác|nữa)"
+    r"|(?:cho(?:\s*(?:mình|em|tôi))?)\s*thêm\s*(?:vài|một\s*(?:vài|số)|nhiều|ít)?\s*(?:mẫu|kiểu|bộ|set|cái|sp|sản\s*phẩm)\b"
+    r"|\b(?:tương\s*đương|tương\s*tự|na\s*ná)\b"
+    r"|\bgiống\s*(?:mẫu|bộ|set|cái|sản\s*phẩm|sp)\s*(?:này|đó|trên|vừa\s*rồi)\b)",
+    re.IGNORECASE,
+)
+
 _ALTERNATIVE_HINT_PATTERN = re.compile(
     r"(?:tư\s*vấn\s*(?:thêm\s*)?(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*khác"
     r"|(?:cho\s*(?:mình|em|tôi)\s*)?(?:xem|gợi\s*ý|tìm|đổi)\s*(?:thêm\s*)?(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*khác"
@@ -227,7 +236,7 @@ _ALTERNATIVE_HINT_PATTERN = re.compile(
     r"|(?:còn|có)\s*(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*nào\s*(?:khác|nữa|thêm)"
     r"|\bthêm\s*(?:nhiều\s*|vài\s*|một\s*(?:vài|số)\s*)?(?:mẫu|kiểu|bộ|cái|sp|sản\s*phẩm)\s*nữa\b"
     r"|(?:mẫu|kiểu|bộ|cái)\s*(?:nào\s*)?khác\b"
-    r"|(?:mẫu|kiểu)\s*tương\s*tự"
+    r"|(?:mẫu|kiểu|bộ|set)\s*tương\s*(?:tự|đương)"
     r"|xem\s*thêm\s*(?:mẫu|kiểu|vài\s*mẫu)"
     r"|chưa\s*ưng|không\s*ưng|không\s*thích|không\s*hợp|chưa\s*hợp"
     r"|(?:mỏng|dày|đắt|cao|ngắn|dài|rộng|chật|ôm|tối|sáng|già|trẻ)\s*quá"
@@ -237,7 +246,7 @@ _ALTERNATIVE_HINT_PATTERN = re.compile(
 )
 
 _ALTERNATIVE_FILLER_PATTERN = re.compile(
-    r"\b(?:tư\s*vấn|gợi\s*ý|cho\s*mình|cho\s*em|cho\s*tôi|xem\s*thêm|xem|tìm|kiếm|đổi|thêm|nhiều|vài|nữa|mẫu|kiểu|bộ|cái|sp|sản\s*phẩm|khác|nào|có|còn|không|nhé|nha|nhỉ|đi|ạ|với|giúp\s*mình|giúp\s*em|giúp|mình|em|tôi|muốn|cơ|shop|selene)\b",
+    r"\b(?:tư\s*vấn|gợi\s*ý|cho\s*mình|cho\s*em|cho\s*tôi|xem\s*thêm|xem|tìm|kiếm|đổi|thêm|nhiều|vài|nữa|mẫu|kiểu|bộ|set|cái|sp|sản\s*phẩm|khác|nào|có|còn|không|nhé|nha|nhỉ|đi|ạ|với|giúp\s*mình|giúp\s*em|giúp|mình|em|tôi|muốn|cơ|shop|selene|như\s*này|như\s*vậy|thế\s*này|giống|tương\s*tự|tương\s*đương|na\s*ná|này|đó|vậy)\b",
     re.IGNORECASE,
 )
 
@@ -1247,6 +1256,16 @@ def _apply_substyle_state(
         context.rewritten_queries = _dedupe_preserve_order(queries, query_count)
         context.rewritten_query = context.rewritten_queries[0]
     elif (
+        substyle == "quan_short"
+        and context.active_category == "set_bo"
+        and not any(_EXPLICIT_SHORT_PANTS_RE.search(q) for q in context.rewritten_queries)
+    ):
+        modifier = _clean_alternative_modifier(cleaned)
+        extra = f"Set bộ quần short ngắn {modifier}".strip()
+        queries = [extra, "Set bộ thiết kế áo và quần short ngắn", *context.rewritten_queries]
+        context.rewritten_queries = _dedupe_preserve_order(queries, query_count)
+        context.rewritten_query = context.rewritten_queries[0]
+    elif (
         substyle == "chan_vay"
         and context.active_category == "set_bo"
         and not any(_EXPLICIT_SKIRT_SUBSTYLE_RE.search(q) for q in context.rewritten_queries)
@@ -2164,6 +2183,49 @@ def _collect_interested_products_from_history(
     return _dedupe_preserve_order(interested, limit)
 
 
+def _split_reply_product_prefix(cleaned: str) -> tuple[str, str]:
+    """Split '[Về sản phẩm: NAME] user message' into (product_name, user_body)."""
+    if not cleaned:
+        return "", ""
+    prefix_match = _REPLY_PRODUCT_PREFIX_PATTERN.search(cleaned)
+    if not prefix_match:
+        return "", cleaned
+    product_name = " ".join(prefix_match.group(1).split()).strip()
+    body = " ".join(cleaned[prefix_match.end() :].split()).strip()
+    return product_name, body
+
+
+def _resolve_reference_product_name(
+    cleaned: str,
+    history: list[dict[str, str]],
+    *,
+    reply_product_name: str = "",
+) -> str:
+    """Resolve the specific shop product the user wants similar/equivalent alternatives for."""
+    if reply_product_name:
+        return reply_product_name
+
+    recent_products = _extract_recent_products_from_history(history, limit=5)
+    known_products = _extract_shown_products_from_history(history, limit=15)
+    explicit = _extract_explicit_products_in_message(cleaned, recent_products, known_products)
+    if explicit:
+        return explicit[0]
+
+    # If the user refers to a single product just discussed ("bộ như này", "mẫu tương đương")
+    if len(recent_products) == 1:
+        return recent_products[0]
+
+    for item in reversed(history[-6:]):
+        if item.get("role") != "user":
+            continue
+        hist_match = _REPLY_PRODUCT_PREFIX_PATTERN.search(item.get("text") or "")
+        if hist_match:
+            target = " ".join(hist_match.group(1).split()).strip()
+            if target:
+                return target
+    return ""
+
+
 def _resolve_followup_products(
     cleaned: str,
     history: list[dict[str, str]],
@@ -2303,12 +2365,16 @@ class RewriteWorker(BaseWorker):
         if await try_plan(context, self.llm_client):
             return context
         cleaned = " ".join(context.original_message.split())
-        context.explicit_override_traits = _extract_explicit_traits(cleaned)
+        reply_product_name, user_text_body = _split_reply_product_prefix(cleaned)
+        trait_source_text = user_text_body if reply_product_name else cleaned
+        context.explicit_override_traits = _extract_explicit_traits(trait_source_text)
         context.clarify_topic = ""
-        context.price_filter = _extract_price_filter(cleaned)
+        context.price_filter = _extract_price_filter(trait_source_text)
         context.handoff_to_staff = False
         context.handoff_reason = None
         context.active_substyle = ""
+        context.reference_product_name = ""
+        context.reference_product_profile = {}
         context.color_constraint_unmatched = False
         if not cleaned:
             context.rewritten_query = ""
@@ -2337,7 +2403,24 @@ class RewriteWorker(BaseWorker):
         if is_set_refinement:
             msg_cat_key = "set_bo"
             msg_cat_label = "Set bộ"
-        is_alternative_hint = bool(_ALTERNATIVE_HINT_PATTERN.search(cleaned)) or is_set_refinement
+        is_similar_product_hint = (not context.images) and bool(
+            _SIMILAR_PRODUCT_HINT_PATTERN.search(trait_source_text)
+        )
+        is_alternative_hint = (
+            bool(_ALTERNATIVE_HINT_PATTERN.search(trait_source_text))
+            or is_similar_product_hint
+            or is_set_refinement
+        )
+        reference_product_name = (
+            _resolve_reference_product_name(
+                cleaned,
+                context.history,
+                reply_product_name=reply_product_name,
+            )
+            if (is_alternative_hint and not context.images)
+            else ""
+        )
+        has_reference_product = bool(reference_product_name or context.anchor_product_id)
         is_compare_hint = bool(_COMPARE_HINT_PATTERN.search(cleaned))
         clarify_topic = _detect_clarify_or_info_request(cleaned, has_images=bool(context.images))
         is_accessory_clarification_reply = _is_answering_accessory_clarification(cleaned, context.history)
@@ -2605,41 +2688,77 @@ class RewriteWorker(BaseWorker):
                     context.rewritten_query = ""
                     return context
 
-            # 2. Khách muốn xem mẫu khác / thay thế / chê mẫu vừa gợi ý
-            if is_alternative_hint and (not msg_cat_key or msg_cat_key == history_cat_key):
-                resolved_key = msg_cat_key or history_cat_key
-                resolved_label = msg_cat_label or history_cat_label
+            # 2. Khách muốn xem mẫu khác / thay thế / mẫu tương đương / chê mẫu vừa gợi ý
+            if is_alternative_hint and (
+                not msg_cat_key
+                or msg_cat_key == history_cat_key
+                or has_reference_product
+            ):
+                ref_cat_key, ref_cat_label = (
+                    extract_primary_category(reference_product_name)
+                    if reference_product_name
+                    else ("", "")
+                )
+                body_cat_key, body_cat_label = (
+                    extract_requested_category(user_text_body)
+                    if reply_product_name
+                    else (msg_cat_key, msg_cat_label)
+                )
+                if (
+                    ref_cat_key == "set_bo"
+                    and body_cat_key in ("quan_dai", "quan_short", "chan_vay")
+                    and not _LEAVE_SET_PATTERN.search(user_text_body)
+                ):
+                    body_cat_key, body_cat_label = "set_bo", "Set bộ"
+                resolved_key = body_cat_key or ref_cat_key or msg_cat_key or history_cat_key
+                resolved_label = body_cat_label or ref_cat_label or msg_cat_label or history_cat_label
                 shown_products = _extract_shown_products_from_history(
                     context.history,
                     target_category=resolved_key,
                     limit=40,
                 )
+                excluded_list = _dedupe_preserve_order(
+                    [
+                        *([reference_product_name] if reference_product_name else []),
+                        *shown_products,
+                    ],
+                    40,
+                )
                 context.conversation_intent = "alternative"
                 context.active_category = resolved_key
                 context.active_category_label = resolved_label
                 context.active_product_names = []
-                context.excluded_product_names = shown_products
-                context.is_vague_query = not bool(resolved_key)
+                context.reference_product_name = reference_product_name
+                context.excluded_product_names = excluded_list
+                context.is_vague_query = not bool(resolved_key or has_reference_product)
 
-                alt_colors, usage_labels = _resolve_alternative_context(context, cleaned, resolved_key)
+                alt_colors, usage_labels = _resolve_alternative_context(
+                    context, trait_source_text, resolved_key
+                )
                 color_phrase = " ".join(f"màu {c.lower()}" for c in alt_colors)
                 usage_phrase = usage_labels[0] if usage_labels else ""
                 constraint_phrase = " ".join(part for part in (color_phrase, usage_phrase) if part).strip()
 
                 alt_queries: list[str] = []
-                modifier = _clean_alternative_modifier(cleaned)
+                modifier = _clean_alternative_modifier(trait_source_text)
                 if resolved_label:
                     if modifier:
                         alt_queries.append(f"{resolved_label} {modifier} {constraint_phrase}".strip())
                     if resolved_key == "set_bo" and re.search(
                         r"quần\s*(?:dài|ống\s*rộng|ống\s*suông|suông|tây|âu)",
-                        cleaned,
+                        trait_source_text,
                         re.IGNORECASE,
                     ):
                         alt_queries.append("Set bộ thiết kế áo và quần dài ống suông")
                     elif resolved_key == "set_bo" and re.search(
+                        r"quần\s*(?:short|sooc|đùi|ngắn)",
+                        trait_source_text,
+                        re.IGNORECASE,
+                    ):
+                        alt_queries.append("Set bộ thiết kế áo và quần short ngắn")
+                    elif resolved_key == "set_bo" and re.search(
                         r"chân\s*váy",
-                        cleaned,
+                        trait_source_text,
                         re.IGNORECASE,
                     ):
                         alt_queries.append("Set bộ thiết kế áo và chân váy midi")
@@ -2659,12 +2778,12 @@ class RewriteWorker(BaseWorker):
                     alt_queries.append(f"{resolved_label} mẫu mới thanh lịch trẻ trung")
                 else:
                     if constraint_phrase:
-                        alt_queries.append(f"{cleaned} {constraint_phrase}".strip())
-                    alt_queries.append(cleaned)
+                        alt_queries.append(f"{trait_source_text} {constraint_phrase}".strip())
+                    alt_queries.append(trait_source_text or cleaned)
 
                 context.rewritten_queries = _dedupe_preserve_order(alt_queries, query_count)
                 context.rewritten_query = context.rewritten_queries[0]
-                _apply_substyle_state(context, cleaned, query_count)
+                _apply_substyle_state(context, trait_source_text, query_count)
                 return context
 
             # 2b. Khách phân vân / lưỡng lự / nhờ so sánh giữa 2+ sản phẩm
@@ -2948,7 +3067,9 @@ class RewriteWorker(BaseWorker):
                 active_products = fallback_active
                 queries = [cleaned]
 
-        if is_alternative_hint and intent == "new_search" and (not msg_cat_key or msg_cat_key == history_cat_key):
+        if is_alternative_hint and intent == "new_search" and (
+            not msg_cat_key or msg_cat_key == history_cat_key or has_reference_product
+        ):
             intent = "alternative"
 
         if is_compare_hint and intent in ("new_search", "followup") and not is_alternative_hint:
@@ -3184,9 +3305,16 @@ class RewriteWorker(BaseWorker):
         context.active_category_label = resolved_label
         context.is_vague_query = effective_vague
         context.active_product_names = active_products if intent == "followup" else []
+        context.reference_product_name = (
+            reference_product_name if intent == "alternative" else ""
+        )
+        if intent == "alternative" and reference_product_name:
+            excluded_products = _dedupe_preserve_order(
+                [reference_product_name, *excluded_products], 40
+            )
         context.excluded_product_names = excluded_products
         context.category_exhausted = False
         context.rewritten_queries = queries
         context.rewritten_query = queries[0] if queries else ""
-        _apply_substyle_state(context, cleaned, query_count)
+        _apply_substyle_state(context, trait_source_text, query_count)
         return context
