@@ -13,6 +13,7 @@ from supabase import Client, create_client
 from app.clients.embedding_client import EmbeddingClient
 from app.clients.llm_client import LLMClient
 from app.clients.qdrant_client import QdrantStoreClient
+from app.clients.reranker_client import RerankerClient
 from app.core.config import settings
 from app.schemas.context import PipelineContext, RetrievedItem, UserPreferenceProfile
 from app.services.collaborative_service import CollaborativeService
@@ -730,6 +731,93 @@ def _build_retrieved_item(hit: dict[str, Any]) -> RetrievedItem:
     )
 
 
+def _build_rerank_query(context: PipelineContext, user_text_body: str) -> str:
+    """Build a concise semantic query combining active category, must-have constraints, and user intent."""
+    parts: list[str] = []
+    seen_cf: set[str] = set()
+
+    def _add(part: str) -> None:
+        cleaned = " ".join((part or "").split()).strip()
+        if not cleaned:
+            return
+        cf = cleaned.casefold()
+        if any(cf in s or s in cf for s in seen_cf):
+            return
+        seen_cf.add(cf)
+        parts.append(cleaned)
+
+    if context.must_have_constraints:
+        for constraint in context.must_have_constraints:
+            _add(constraint)
+    if context.active_category_label:
+        _add(context.active_category_label)
+    if context.rewritten_query:
+        _add(context.rewritten_query)
+    if user_text_body:
+        _add(user_text_body)
+    return " | ".join(parts)
+
+
+def _format_hit_for_rerank(hit: dict[str, Any]) -> str:
+    """Render a candidate product's name, category, materials, colors, and description for cross-encoder reranking."""
+    payload = hit.get("payload") or {}
+    name = str(payload.get("product_name") or payload.get("name") or payload.get("title") or "").strip()
+    cat = str(payload.get("category_name") or payload.get("category") or "").strip()
+    materials = [str(m).strip() for m in (payload.get("materials") or []) if m]
+    colors = [str(c).strip() for c in (payload.get("colors") or []) if c]
+    desc = str(payload.get("description") or payload.get("text") or payload.get("content") or "").strip()
+    lines = []
+    if name:
+        lines.append(f"Tên sản phẩm: {name}")
+    if cat:
+        lines.append(f"Danh mục: {cat}")
+    if materials:
+        lines.append(f"Chất liệu: {', '.join(materials)}")
+    if colors:
+        lines.append(f"Màu sắc: {', '.join(colors)}")
+    if desc:
+        lines.append(f"Mô tả: {desc[:900]}")
+    return "\n".join(lines)
+
+
+def _normalize_size_token(size: str) -> str:
+    cleaned = " ".join((size or "").strip().casefold().split())
+    cleaned = re.sub(r"^(?:size|sz)\s*", "", cleaned)
+    return cleaned.strip()
+
+
+def _prioritize_recommended_size(
+    items: list[RetrievedItem],
+    prefs: UserPreferenceProfile,
+) -> list[RetrievedItem]:
+    """Soft-prioritize verified in-stock items that carry the customer's recommended/usual size (or free size)."""
+    if len(items) <= 1:
+        return items
+    raw_targets = ([prefs.recommended_size] if prefs.recommended_size else []) + list(prefs.usual_sizes or [])
+    target_tokens = {_normalize_size_token(s) for s in raw_targets if s and _normalize_size_token(s)}
+    if not target_tokens:
+        return items
+
+    matching: list[RetrievedItem] = []
+    others: list[RetrievedItem] = []
+    for item in items:
+        payload = item.payload or {}
+        if not payload.get("stock_verified"):
+            matching.append(item)
+            continue
+        in_stock_sizes = {
+            _normalize_size_token(str(s))
+            for s in (payload.get("sizes") or [])
+            if str(s).strip()
+        }
+        is_free = any(tok in ("free", "freesize", "free size", "fs") for tok in in_stock_sizes)
+        if is_free or bool(in_stock_sizes & target_tokens):
+            matching.append(item)
+        else:
+            others.append(item)
+    return matching + others
+
+
 class RetrievalWorker(BaseWorker):
     """Embeds expanded queries in parallel, searches Qdrant, verifies live stock, and merges via RRF."""
 
@@ -739,11 +827,13 @@ class RetrievalWorker(BaseWorker):
         qdrant_client: QdrantStoreClient,
         collaborative_service: CollaborativeService | None = None,
         llm_client: LLMClient | None = None,
+        reranker_client: RerankerClient | None = None,
     ) -> None:
         self.embedding_client = embedding_client
         self.qdrant_client = qdrant_client
         self.collaborative_service = collaborative_service or CollaborativeService()
         self.llm_client = llm_client
+        self.reranker_client = reranker_client
         self._garment_profile_cache: dict[str, dict[str, Any]] = {}
         prod_url = settings.product_supabase_url.strip()
         prod_key = (
@@ -1217,6 +1307,56 @@ class RetrievalWorker(BaseWorker):
         context.matched = bool(items)
         return context
 
+    async def _semantic_rerank_hits(
+        self,
+        hits: list[dict[str, Any]],
+        context: PipelineContext,
+        user_text_body: str,
+    ) -> list[dict[str, Any]]:
+        """Cross-encoder rerank candidates against product descriptions and enforce open-ended constraints."""
+        if (
+            not hits
+            or not self.reranker_client
+            or not self.reranker_client.is_configured()
+            or context.conversation_intent not in ("new_search", "alternative")
+        ):
+            return hits
+
+        rerank_query = _build_rerank_query(context, user_text_body)
+        if not rerank_query:
+            return hits
+
+        pool_size = min(len(hits), 20)
+        pool = hits[:pool_size]
+        docs = [_format_hit_for_rerank(h) for h in pool]
+        ranked = await self.reranker_client.rerank(query=rerank_query, documents=docs, top_n=pool_size)
+        if not ranked:
+            return hits
+
+        reranked: list[tuple[float, float, dict[str, Any]]] = []
+        for idx, rel_score in ranked:
+            hit = dict(pool[idx])
+            payload = dict(hit.get("payload") or {})
+            payload["rerank_score"] = round(rel_score, 4)
+            hit["payload"] = payload
+            base_score = min(1.0, max(0.0, float(hit.get("score", 0.0))))
+            blended = round(0.80 * rel_score + 0.20 * base_score, 4)
+            hit["score"] = blended
+            reranked.append((rel_score, blended, hit))
+
+        reranked.sort(key=lambda entry: (entry[1], entry[0]), reverse=True)
+
+        if context.must_have_constraints:
+            threshold = settings.reranker_min_score
+            strong = [entry[2] for entry in reranked if entry[0] >= threshold]
+            if strong:
+                context.constraints_unmatched = False
+                return strong
+            context.constraints_unmatched = True
+            return [entry[2] for entry in reranked[:3]]
+
+        return [entry[2] for entry in reranked] + hits[pool_size:]
+
     async def run(self, context: PipelineContext) -> PipelineContext:
         if context.conversation_intent == 'styling':
             from app.services.styling_retrieval import retrieve_styling
@@ -1483,6 +1623,7 @@ class RetrievalWorker(BaseWorker):
             if context.price_filter:
                 hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
             if hits:
+                hits = await self._semantic_rerank_hits(hits, context, user_text_body)
                 items = await self._verify_with_color_constraint(
                     context=context,
                     hits=hits,
@@ -1545,6 +1686,7 @@ class RetrievalWorker(BaseWorker):
             if excluded_names:
                 fresh_hits = [h for h in hits if not _matches_active_name(h, excluded_names)]
                 if fresh_hits:
+                    fresh_hits = await self._semantic_rerank_hits(fresh_hits, context, user_text_body)
                     items = await self._verify_with_color_constraint(
                         context=context,
                         hits=fresh_hits,
@@ -1557,9 +1699,10 @@ class RetrievalWorker(BaseWorker):
                 else:
                     items = []
                 if not items and hits:
+                    reranked_hits = await self._semantic_rerank_hits(hits, context, user_text_body)
                     items = await self._verify_with_color_constraint(
                         context=context,
-                        hits=hits,
+                        hits=reranked_hits,
                         candidate_cap=candidate_cap,
                         per_query_limit=per_query_limit,
                         strict_quan_dai=strict_quan_dai,
@@ -1567,6 +1710,8 @@ class RetrievalWorker(BaseWorker):
                         excluded=None,
                     )
             else:
+                if hits:
+                    hits = await self._semantic_rerank_hits(hits, context, user_text_body)
                 items = await self._verify_with_color_constraint(
                     context=context,
                     hits=hits,
@@ -1576,6 +1721,9 @@ class RetrievalWorker(BaseWorker):
                     substyle=substyle,
                     excluded=None,
                 )
+
+        if items and context.conversation_intent in ("new_search", "alternative"):
+            items = _prioritize_recommended_size(items, context.user_preferences)
 
         context.retrieved_items = items
         context.matched = any(item.score > 0.05 for item in items)
@@ -1601,6 +1749,7 @@ class RetrievalWorker(BaseWorker):
                 candidate_items,
                 filter_out_of_stock=True,
             )
+            items = _prioritize_recommended_size(items, context.user_preferences)
             return items[: context.top_k]
 
         color_hits = [h for h in hits if _hit_matches_colors(h, explicit_colors)]
@@ -1612,6 +1761,7 @@ class RetrievalWorker(BaseWorker):
             )
             matched_items = [it for it in verified if _item_matches_colors(it, explicit_colors)]
             if matched_items:
+                matched_items = _prioritize_recommended_size(matched_items, context.user_preferences)
                 return matched_items[: context.top_k]
 
         color_phrase = " ".join(f"màu {str(c).strip().lower()}" for c in raw_colors if c)
@@ -1666,4 +1816,5 @@ class RetrievalWorker(BaseWorker):
             candidate_items,
             filter_out_of_stock=True,
         )
+        items = _prioritize_recommended_size(items, context.user_preferences)
         return items[: context.top_k]

@@ -2281,11 +2281,11 @@ def _parse_rewrite_output(
     raw: str,
     fallback_query: str,
     max_queries: int,
-) -> tuple[str, bool, list[str], list[str]]:
-    """Parse structured JSON {intent, is_vague, active_products, queries} or legacy query list."""
+) -> tuple[str, bool, list[str], list[str], list[str]]:
+    """Parse structured JSON {intent, is_vague, active_products, queries, must_have_constraints} or legacy query list."""
     text = raw.strip()
     if not text:
-        return "new_search", False, [], [fallback_query]
+        return "new_search", False, [], [fallback_query], []
 
     cleaned_json = re.sub(
         r"^```(?:json)?\s*|\s*```$",
@@ -2322,6 +2322,16 @@ def _parse_rewrite_output(
                     if isinstance(raw_queries, list)
                     else []
                 )
+                raw_constraints = parsed.get("must_have_constraints")
+                must_have_constraints = (
+                    _dedupe_preserve_order(
+                        [str(x).strip() for x in raw_constraints if str(x).strip()],
+                        5,
+                    )
+                    if isinstance(raw_constraints, list)
+                    and intent not in ("chitchat", "order_handoff", "clarify")
+                    else []
+                )
                 return intent, (False if intent == "clarify" else is_vague), active_products, (
                     []
                     if intent in ("chitchat", "order_handoff", "clarify")
@@ -2330,7 +2340,7 @@ def _parse_rewrite_output(
                         if intent == "compare" and not active_products
                         else (queries or active_products or [fallback_query])
                     )
-                )
+                ), must_have_constraints
         except json.JSONDecodeError:
             pass
 
@@ -2351,7 +2361,7 @@ def _parse_rewrite_output(
                 candidates.append(item)
 
     queries = _dedupe_preserve_order(candidates, max_queries) or [fallback_query]
-    return "new_search", False, [], queries
+    return "new_search", False, [], queries, []
 
 
 class RewriteWorker(BaseWorker):
@@ -3046,16 +3056,17 @@ class RewriteWorker(BaseWorker):
                     messages=[{"role": "user", "content": prompt}],
                     system_prompt=system_prompt,
                     temperature=0.1,
-                    max_tokens=320,
+                    max_tokens=380,
                     images=context.images or None,
                 ),
                 timeout=settings.rewrite_timeout,
             )
-            intent, is_vague, active_products, queries = _parse_rewrite_output(
+            intent, is_vague, active_products, queries, must_have_constraints = _parse_rewrite_output(
                 rewritten or "", cleaned, query_count
             )
         except Exception as exc:
             logger.warning("RewriteWorker fallback to original query: %s", exc)
+            must_have_constraints = []
             if _is_chitchat_message(cleaned, has_images=bool(context.images)):
                 intent = "chitchat"
                 is_vague = False
@@ -3154,12 +3165,40 @@ class RewriteWorker(BaseWorker):
             intent = "clarify"
 
         has_body_info = _has_body_info_in_context(context, cleaned)
+        user_usage_ctx = _extract_user_usage_context(cleaned, context.history)
+        already_shown_any = bool(_extract_shown_products_from_history(context.history, limit=1))
+
+        # Khi khách vừa trả lời câu hỏi vóc dáng (gửi số đo hoặc chọn bỏ qua), đảm bảo chuyển sang tìm kiếm thay vì kẹt clarify/chitchat.
+        if (
+            not clarify_topic
+            and not context.images
+            and _last_assistant_asked_body_profile(context.history)
+            and (_is_skip_body_profile_reply(cleaned) or has_body_info)
+            and intent in ("clarify", "chitchat")
+        ):
+            intent = "new_search"
+            if not queries:
+                prev_req = _extract_request_before_body_prompt(context.history)
+                prev_cat_key, prev_cat_label = extract_requested_category(prev_req) if prev_req else ("", "")
+                tailored_label = msg_cat_label or prev_cat_label or history_cat_label
+                tailored_usage = _extract_user_usage_context(
+                    f"{cleaned} {prev_req}".strip(), context.history
+                )
+                queries = _build_body_tailored_queries(
+                    tailored_label,
+                    tailored_usage,
+                    cleaned if not _is_skip_body_profile_reply(cleaned) else prev_req,
+                    context.user_preferences,
+                    query_count,
+                    context.explicit_override_traits,
+                )
+
         is_visual_similarity_only = bool(
             context.images
             and re.search(r"giống|tương\s*tự|tìm\s*mẫu", cleaned, re.IGNORECASE)
             and not _is_personalized_advice_request(cleaned)
         )
-        if (
+        can_clarify_before_search = (
             intent in ("new_search", "followup")
             and not clarify_topic
             and not is_alternative_hint
@@ -3169,10 +3208,27 @@ class RewriteWorker(BaseWorker):
             and not context.price_filter
             and not _SKU_PATTERN.search(cleaned)
             and not is_visual_similarity_only
-            and (bool(context.images) or _is_personalized_advice_request(cleaned))
+            and not _is_skip_body_profile_reply(cleaned)
+        )
+        if (
+            can_clarify_before_search
+            and not context.images
+            and (bool(msg_cat_key) or _is_personalized_advice_request(cleaned))
+            and not user_usage_ctx
+            and not _history_asked_occasion(context.history)
+        ):
+            intent = "clarify"
+            clarify_topic = "occasion"
+        elif (
+            can_clarify_before_search
             and not has_body_info
             and not _history_asked_body_profile(context.history)
-            and not _is_skip_body_profile_reply(cleaned)
+            and (
+                bool(context.images)
+                or _is_personalized_advice_request(cleaned)
+                or bool(msg_cat_key)
+                or (bool(history_cat_key) and not already_shown_any and bool(user_usage_ctx))
+            )
         ):
             intent = "clarify"
             clarify_topic = "body_profile"
@@ -3250,16 +3306,19 @@ class RewriteWorker(BaseWorker):
             constraint_phrase = " ".join(
                 part
                 for part in (
+                    " ".join(must_have_constraints[:2]),
                     " ".join(f"màu {c.lower()}" for c in alt_colors),
                     usage_labels[0] if usage_labels else "",
                 )
                 if part
             ).strip()
             if resolved_label and constraint_phrase:
-                queries = _dedupe_preserve_order(
-                    [f"{resolved_label} {constraint_phrase}".strip(), *queries],
-                    query_count,
+                lead_q = (
+                    constraint_phrase
+                    if resolved_label.casefold() in constraint_phrase.casefold()
+                    else f"{resolved_label} {constraint_phrase}".strip()
                 )
+                queries = _dedupe_preserve_order([lead_q, *queries], query_count)
             elif resolved_label and not any(resolved_label.casefold() in q.casefold() for q in queries):
                 queries = _dedupe_preserve_order([f"{resolved_label} nữ thiết kế", *queries], query_count)
 
@@ -3313,6 +3372,8 @@ class RewriteWorker(BaseWorker):
                 [reference_product_name, *excluded_products], 40
             )
         context.excluded_product_names = excluded_products
+        context.must_have_constraints = must_have_constraints
+        context.constraints_unmatched = False
         context.category_exhausted = False
         context.rewritten_queries = queries
         context.rewritten_query = queries[0] if queries else ""

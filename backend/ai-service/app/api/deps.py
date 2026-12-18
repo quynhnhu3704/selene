@@ -4,6 +4,7 @@ from app.clients.embedding_client import EmbeddingClient
 from app.clients.llm_client import LLMClient
 from app.clients.memory_client import MemoryClient
 from app.clients.qdrant_client import QdrantStoreClient
+from app.clients.reranker_client import RerankerClient
 from app.core.config import settings
 from app.services.chat_pipeline import ChatPipeline
 from app.services.collaborative_service import CollaborativeService
@@ -24,6 +25,11 @@ def get_qdrant_client() -> QdrantStoreClient:
 @lru_cache(maxsize=1)
 def get_embedding_client() -> EmbeddingClient:
     return EmbeddingClient()
+
+
+@lru_cache(maxsize=1)
+def get_reranker_client() -> RerankerClient:
+    return RerankerClient()
 
 
 @lru_cache(maxsize=1)
@@ -102,6 +108,7 @@ def get_chat_pipeline() -> ChatPipeline:
             qdrant_client=qdrant_client,
             collaborative_service=get_collaborative_service(),
             llm_client=rewrite_llm_client,
+            reranker_client=get_reranker_client(),
         ),
         response_worker=ResponseWorker(llm_client=llm_client),
         memory_client=memory_client,

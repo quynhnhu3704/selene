@@ -1315,7 +1315,7 @@ class ResponseWorker(BaseWorker):
                 return any(n in name_cf or name_cf in n for n in active_names_cf)
             return False
 
-        desc_limit = 1000 if context.is_accessory_request else 500
+        desc_limit = 1000 if context.is_accessory_request else 800
         retrieved_payload = [
             {
                 "product_id": item.product_id,
@@ -1324,9 +1324,11 @@ class ResponseWorker(BaseWorker):
                 "price": item.discount_price or item.original_price,
                 "sizes": item.payload.get("sizes"),
                 "colors": item.payload.get("colors"),
+                "materials": item.payload.get("materials"),
                 "length": item.payload.get("length"),
                 "fit": item.payload.get("fit"),
                 "styles": item.payload.get("styles"),
+                "rerank_score": item.payload.get("rerank_score"),
                 "stock_verified": bool(item.payload.get("stock_verified", False)),
                 "in_stock": item.payload.get("in_stock"),
                 "total_stock": item.payload.get("total_stock"),
@@ -1410,6 +1412,8 @@ class ResponseWorker(BaseWorker):
             "reference_product": reference_product_summary,
             "usage_context": user_usage_context or None,
             "category_exhausted": context.category_exhausted,
+            "must_have_constraints": context.must_have_constraints,
+            "constraints_unmatched": context.constraints_unmatched,
             "excluded_products": context.excluded_product_names,
             "personalization_mode": personalization_mode,
             "context_signals": prefs.context_signals or None,
@@ -1697,6 +1701,34 @@ class ResponseWorker(BaseWorker):
                 "chuyển sang kiểu che khuyết điểm tốt hơn (như set bộ quần dài ống suông hoặc chân váy/đầm dáng midi) không — "
                 "**TUYỆT ĐỐI KHÔNG** tự ý chuyển đề tài hay liệt kê tràn lan sản phẩm khác khi khách chưa yêu cầu đổi mẫu."
             )
+
+        if (
+            context.must_have_constraints
+            and context.conversation_intent in ("new_search", "alternative")
+            and not context.is_accessory_request
+            and not context.category_exhausted
+        ):
+            constraints_str = ", ".join(context.must_have_constraints)
+            if context.constraints_unmatched:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    f"CẢNH BÁO ĐỐI CHIẾU YÊU CẦU BẮT BUỘC: Khách hàng đang yêu cầu cụ thể ({constraints_str}), "
+                    "nhưng hệ thống tìm kiếm đánh giá các mẫu còn lại trong `qdrant_results` KHÔNG khớp chắc chắn với yêu cầu này.\n"
+                    "- BẮT BUỘC đọc kỹ `product_name`, `materials` và `description` của từng mẫu trong `qdrant_results`.\n"
+                    "- Nếu thực sự không có mẫu nào khớp đúng yêu cầu trên: BẮT BUỘC thông báo rõ ràng, lịch sự ở câu mở đầu "
+                    f"rằng Selene hiện chưa có (hoặc chưa có thêm) mẫu đáp ứng đúng tiêu chí **{constraints_str}**, "
+                    "TUYỆT ĐỐI KHÔNG gọi nhầm sản phẩm khác chất liệu/kiểu dáng thành tiêu chí khách hỏi. "
+                    "Chỉ giới thiệu tối đa 1–2 mẫu gần nhất trong `qdrant_results` nếu hữu ích và phải nêu rõ đó là phương án thay thế cùng chất liệu/kiểu dáng thực tế từ `description`."
+                )
+            else:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    f"LƯU Ý ĐỐI CHIẾU MÔ TẢ BẮT BUỘC: Khách hàng đang yêu cầu cụ thể ({constraints_str}).\n"
+                    "- Trước khi nhắc tên bất kỳ sản phẩm nào trong `qdrant_results`, BẮT BUỘC kiểm tra `product_name`, `materials` và `description` "
+                    "để đảm bảo sản phẩm đó thực sự đáp ứng tiêu chí trên.\n"
+                    "- Bỏ qua những mẫu không khớp trong `qdrant_results` (không cần cố liệt kê đủ 5 mẫu); "
+                    "nếu không còn mẫu nào thực sự khớp, hãy thành thật báo cho khách biết thay vì gọi sai chất liệu/kiểu dáng của sản phẩm."
+                )
 
         if (
             context.conversation_intent in ("new_search", "alternative")

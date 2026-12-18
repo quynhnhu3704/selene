@@ -101,6 +101,8 @@ class PipelineContext(BaseModel):
     excluded_product_names: list[str] = Field(default_factory=list)
     category_exhausted: bool = False
     color_constraint_unmatched: bool = False
+    must_have_constraints: list[str] = Field(default_factory=list)
+    constraints_unmatched: bool = False
     retrieved_items: list[RetrievedItem] = Field(default_factory=list)
     matched: bool = False
     reply: str = ""
