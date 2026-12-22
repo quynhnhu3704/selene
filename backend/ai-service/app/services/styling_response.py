@@ -12,7 +12,7 @@ _LENGTH_LABELS = {'ngan': 'dáng ngắn', 'midi': 'dáng midi', 'dai': 'dáng d�
 _FIT_LABELS = {'om': 'phom ôm', 'suong': 'phom suông', 'xoe': 'dáng xòe'}
 
 
-def _brief_customer_anchor_summary(anchor) -> str:
+def _brief_customer_anchor_summary(anchor, has_images: bool = True) -> str:
     garment = anchor.garment
     kind = LABELS.get(garment.garment_type, 'trang phục')
     parts = [kind]
@@ -23,10 +23,31 @@ def _brief_customer_anchor_summary(anchor) -> str:
     if garment.fit:
         parts.append(_FIT_LABELS.get(garment.fit, garment.fit.lower()))
     summary = ' '.join(parts)
+    if not has_images:
+        return f'Với **{summary}** của bạn, Selene đã chọn các món dễ phối và tôn dáng nhất.'
     return (
         f'Nhìn qua ảnh, Selene thấy bạn có **{summary}** rất dễ phối.\n'
         'Nếu màu sắc hay chất liệu ngoài đời có khác chút, bạn cứ nhắn thêm để mình tư vấn sát hơn nhé!'
     )
+
+
+def _build_personal_note(prefs) -> str:
+    if not prefs or not prefs.has_body_profile:
+        return ''
+    traits = []
+    if prefs.body_shape:
+        traits.append(f'dáng {prefs.body_shape.lower()}')
+    if prefs.height:
+        h_int = int(prefs.height) if float(prefs.height).is_integer() else prefs.height
+        traits.append(f'cao {h_int}cm')
+    if prefs.weight:
+        w_int = int(prefs.weight) if float(prefs.weight).is_integer() else prefs.weight
+        traits.append(f'nặng {w_int}kg')
+    if prefs.skin_tone:
+        traits.append(f'tông da {prefs.skin_tone.lower()}')
+    trait_text = f" ({', '.join(traits)})" if traits else ''
+    size_text = f" Bạn có thể tham khảo **{prefs.recommended_size}** theo bảng size Selene nhé." if prefs.recommended_size else ''
+    return f'\nDựa trên thông tin vóc dáng của bạn{trait_text}, Selene ưu tiên các phom dáng và tông màu tôn dáng nhất.{size_text}'
 
 
 async def respond_styling(context, llm):
@@ -34,7 +55,14 @@ async def respond_styling(context, llm):
     context.source = 'styling-rules'
     if plan.question:
         context.reply = plan.question
-        context.quick_replies = ['Dưới 500k', 'Dưới 700k', 'Dưới 1 triệu'] if 'bao nhiêu' in plan.question else []
+        if 'bao nhiêu' in plan.question:
+            context.quick_replies = ['Dưới 500k', 'Dưới 700k', 'Dưới 1 triệu']
+        elif 'chiều cao' in plan.question and 'cân nặng' in plan.question:
+            context.quick_replies = ['Gợi ý luôn không cần số đo']
+        elif 'chân váy' in plan.question.casefold() and 'quần' in plan.question.casefold():
+            context.quick_replies = ['Chân váy', 'Quần dài', 'Quần short', 'Gợi ý cả hai']
+        else:
+            context.quick_replies = []
     elif not context.outfits:
         context.reply = context.styling_notice or 'Selene chưa tìm thấy món phối thật ưng ý trong kho hiện tại. Bạn thử đổi tông màu hoặc mức ngân sách để Selene tìm thêm nhé!'
         context.quick_replies = ['Ưu tiên màu trung tính', 'Giảm ngân sách']
@@ -65,8 +93,9 @@ async def respond_styling(context, llm):
                         context.source = 'styling-gemini-grounded'
             except Exception:
                 pass
+        personal_note = _build_personal_note(context.user_preferences)
         if plan.anchor and plan.anchor.source == 'customer':
-            anchor_intro = _brief_customer_anchor_summary(plan.anchor)
+            anchor_intro = _brief_customer_anchor_summary(plan.anchor, has_images=bool(context.images))
             style_vibe = ', '.join(
                 STYLE_LABELS[s] for s in plan.styles if s in STYLE_LABELS
             )
@@ -81,10 +110,10 @@ async def respond_styling(context, llm):
                 )
             else:
                 suggestion_line = f'Dưới đây là {len(context.outfits)} gợi ý phối cùng thiết kế của shop để bạn tham khảo nhé!'
-            context.reply = f'{anchor_intro}\n\n{suggestion_line}'
+            context.reply = f'{anchor_intro}{personal_note}\n\n{suggestion_line}'
         else:
             context.reply = (
-                f'Selene gợi ý {len(context.outfits)} bộ phối dành cho bạn.\n'
+                f'Selene gợi ý {len(context.outfits)} bộ phối dành cho bạn.{personal_note}\n'
                 'Bạn có thể giữ lại món ưng ý và đổi món phối cùng bất cứ lúc nào nhé!'
             )
         if plan.action == 'explain':

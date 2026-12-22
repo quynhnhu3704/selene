@@ -46,6 +46,13 @@ export default function ProfilePage({
     gender: "",
     address: "",
     identity_card: "",
+    height: "",
+    weight: "",
+    bust: "",
+    waist: "",
+    hip: "",
+    body_shape: "",
+    skin_tone: "",
   });
   const [avatar, setAvatar] = useState(null);
   const [loading, setLoading] = useState(!create);
@@ -114,8 +121,15 @@ export default function ProfilePage({
         "gender",
         "address",
         "identity_card",
+        "height",
+        "weight",
+        "bust",
+        "waist",
+        "hip",
+        "body_shape",
+        "skin_tone",
       ].forEach((key) => {
-        data.append(key, String(profile[key] || "").trim());
+        data.append(key, String(profile[key] ?? "").trim());
       });
       if (avatar) data.append("avatar_url", avatar);
       const result = create

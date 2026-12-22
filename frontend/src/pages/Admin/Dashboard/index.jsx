@@ -1,3 +1,4 @@
+import EmptyValue from "../components/EmptyValue";
 import fallbackAvatar from "../../../assets/images/default-avatar.png";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
@@ -869,7 +870,7 @@ export default function Dashboard() {
               </div>
               <div>
                 <span>Khung giờ nổi bật</span>
-                <strong>{peakHour?.orders ? peakHour.name : "—"}</strong>
+                <strong>{peakHour?.orders ? peakHour.name : <EmptyValue />}</strong>
                 <p>
                   {peakHour?.orders
                     ? `${number(peakHour.orders)} đơn được đặt trong kỳ`
@@ -1241,7 +1242,7 @@ export default function Dashboard() {
                                     {order.recipient_name}
                                   </div>
                                   <div className="adm-sub">
-                                    {order.customer?.email || "—"}
+                                    {order.customer?.email || <EmptyValue />}
                                   </div>
                                 </div>
                               </div>
@@ -1254,7 +1255,7 @@ export default function Dashboard() {
                                 className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
                                 style={{ width: "8rem" }}
                               >
-                                {state.label}
+                                <EmptyValue>{state.label}</EmptyValue>
                               </span>
                             </td>
                             <td className="text-center text-nowrap">

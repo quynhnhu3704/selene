@@ -82,7 +82,7 @@ export const UserProfileModel = {
     const { data, error } = await supabase
       .from("user_profiles")
       .select(
-        "profile_id, full_name, phone_number, identity_card, avatar_url, gender, dob, address, status, created_at, updated_at",
+        "profile_id, full_name, phone_number, identity_card, avatar_url, gender, dob, address, status, created_at, updated_at, height, weight, body_shape, bust, waist, hip, usual_sizes, skin_tone, body_concerns",
       )
       .eq("account_id", accountId)
       .single();
@@ -182,6 +182,15 @@ export const UserProfileModel = {
         dob,
         address,
         status,
+        height,
+        weight,
+        body_shape,
+        bust,
+        waist,
+        hip,
+        usual_sizes,
+        skin_tone,
+        body_concerns,
         accounts (
           email,
           role_id,

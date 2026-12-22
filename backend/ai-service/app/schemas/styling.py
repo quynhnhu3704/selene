@@ -73,13 +73,15 @@ class StylingState(BaseModel):
     size: str = Field(default='', max_length=20)
     pending_anchor: bool = False
     avoided_colors: list[str] = Field(default_factory=list, max_length=4)
+    shown_outfit_keys: list[str] = Field(default_factory=list, max_length=60)
+    shown_item_ids: list[str] = Field(default_factory=list, max_length=120)
 
 
 class StylingPlan(StylingState):
     action: Literal['create', 'replace_item', 'refine', 'explain'] = 'create'
     slots: list[list[GarmentType]] = Field(default_factory=list, max_length=3)
     pinned_ids: list[str] = Field(default_factory=list, max_length=3)
-    excluded_ids: list[str] = Field(default_factory=list, max_length=9)
+    excluded_ids: list[str] = Field(default_factory=list, max_length=60)
     question: str = ''
     selected_index: int = 0
     remove_outer: bool = False

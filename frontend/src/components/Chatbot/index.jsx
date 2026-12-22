@@ -212,8 +212,16 @@ function buildContextualQuickReplies(text, productCount = 0) {
     return ["Tư vấn chọn size mẫu này", "Lên đơn mẫu này", "Xem mẫu khác nhé"];
   }
 
-  // 1. Đề xuất phối đồ / kết hợp trang phục
-  if (/phối cùng|áo phối|kết hợp|mix đồ|phối đồ|mặc cùng/i.test(lower)) {
+  // 1. Đề xuất phối đồ / kết hợp trang phục (chỉ khi là câu đề nghị Có/Không, không phải câu hỏi "mẫu nào")
+  const asksPickItem =
+    /(?:thích|ưng|chọn|ấn\s*tượng|quan\s*tâm)\s*(?:với\s*)?(?:mẫu|bộ|chiếc|cái|set|áo|váy|đầm|quần|chân\s*váy)[^?]{0,40}\bnào\b/i.test(
+      focus,
+    );
+  if (
+    /phối cùng|áo phối|kết hợp|mix đồ|phối đồ|mặc cùng/i.test(lower) &&
+    !asksPickItem &&
+    /có muốn|muốn mình|gợi ý thêm|không ạ|chưa ạ/i.test(lower)
+  ) {
     return ["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"];
   }
 
@@ -382,7 +390,7 @@ function buildContextualQuickReplies(text, productCount = 0) {
     return combined.slice(0, 4);
   }
 
-  // 3. Chỉ gợi ý số đo khi AI thực sự đang hỏi xin chiều cao/cân nặng/số đo cho 1 sản phẩm
+  // 3. Hỏi số đo / chiều cao / cân nặng để chọn size: để khách tự nhập số đo, không gợi ý nút lan man
   const hasMeasurementTerm =
     /chiều cao|cân nặng|số đo|vòng eo|vòng ngực|vòng hông|chọn size|tư vấn size/i.test(
       lower,
@@ -393,19 +401,7 @@ function buildContextualQuickReplies(text, productCount = 0) {
     ) ||
     (focus.includes("?") && /chọn size|tư vấn size|số đo/i.test(lower));
   if (hasMeasurementTerm && asksForMeasurement) {
-    if (productCount === 1) {
-      return isAccessoryAdviceText(text)
-        ? ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", "Xem mẫu khác nhé"]
-        : [
-          "Để mình gửi số đo",
-          "Tư vấn kỹ hơn mẫu này",
-          ACCESSORY_QUICK_REPLY_LABEL,
-          "Xem mẫu khác nhé",
-        ];
-    }
-    if (productCount === 0) {
-      return [];
-    }
+    return [];
   }
 
   // 4. Đang gợi ý danh sách sản phẩm (2+ sản phẩm: không gợi ý tư vấn size, chốt đơn, phụ kiện, so sánh)
@@ -444,9 +440,17 @@ function parseBotProductMessage(text, products) {
     return { introText: raw, outroText: "", descriptionsByProductId: {} };
   }
 
-  const itemRegex =
-    /(?:^|\s)(\d+)\.\s*(?:\*\*)?([^:\n*]{2,120}?)(?:\*\*)?\s*:\s*/g;
-  const matches = Array.from(raw.matchAll(itemRegex));
+  const numberedRegex =
+    /(?:^|\s)(\d+)\.\s*(?:\*\*)?([^:\n*–-]{2,120}?)(?:\*\*)?\s*[:–-]\s*/g;
+  const bulletRegex =
+    /(?:^|\n)\s*[-*•]\s*(?:\*\*)?([^:\n*]{2,120}?)(?:\*\*)?(?:\s*[:–-]\s*|\s*$)/g;
+
+  let matches = Array.from(raw.matchAll(numberedRegex));
+  let isBulletMode = false;
+  if (matches.length === 0) {
+    matches = Array.from(raw.matchAll(bulletRegex));
+    isBulletMode = matches.length > 0;
+  }
   if (matches.length === 0) {
     return { introText: raw, outroText: "", descriptionsByProductId: {} };
   }
@@ -457,7 +461,7 @@ function parseBotProductMessage(text, products) {
 
   for (let i = 0; i < matches.length; i++) {
     const match = matches[i];
-    const name = match[2].trim();
+    const name = (isBulletMode ? match[1] : match[2]).trim();
     const descStart = match.index + match[0].length;
     const descEnd = i + 1 < matches.length ? matches[i + 1].index : raw.length;
     let desc = raw.slice(descStart, descEnd).trim();
@@ -478,6 +482,11 @@ function parseBotProductMessage(text, products) {
       }
     }
 
+    // Bỏ qua mô tả kiểu thô chỉ chứa giá / tồn kho (vd: "1.449.000đ [Còn 200 sản phẩm]")
+    if (/^[\d.,]+\s*đ\b.*(?:\[Còn\s+\d+\s+sản phẩm\]|\[Tạm hết hàng\])?$/i.test(desc)) {
+      desc = "";
+    }
+
     extractedItems.push({ name, desc });
   }
 
@@ -486,14 +495,30 @@ function parseBotProductMessage(text, products) {
       .toLowerCase()
       .replace(/\s+/g, " ")
       .trim();
+  const extractSkus = (s) =>
+    new Set(
+      (String(s || "").match(/\b[a-z]{1,5}[-_]?\d{2,7}\b/gi) || []).map((t) =>
+        t.replace(/[-_]/g, "").toLowerCase(),
+      ),
+    );
 
   const descriptionsByProductId = {};
   for (const product of products) {
     const pName = normalize(product.product_name);
-    if (!pName) continue;
+    const pSkus = extractSkus(product.product_name);
+    if (!pName && pSkus.size === 0) continue;
     const matchedItem = extractedItems.find((item) => {
       const iName = normalize(item.name);
-      return iName && (pName.includes(iName) || iName.includes(pName));
+      if (iName && pName && (pName.includes(iName) || iName.includes(pName))) {
+        return true;
+      }
+      if (pSkus.size > 0) {
+        const iSkus = extractSkus(item.name);
+        for (const sku of pSkus) {
+          if (iSkus.has(sku)) return true;
+        }
+      }
+      return false;
     });
     if (matchedItem?.desc) {
       descriptionsByProductId[String(product.product_id || product.id)] =

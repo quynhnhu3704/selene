@@ -37,6 +37,9 @@
   line-height: 1.4;
   margin-bottom: 22px;
 }
+.checkout-page .checkout-address-title {
+  margin-bottom: 8px;
+}
 .checkout-page .checkout-label,
 .checkout-page .checkout-address .info-field-label {
   font-size: 16px;

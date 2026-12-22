@@ -1,3 +1,4 @@
+import EmptyValue from "./EmptyValue";
 import Address from "../../../components/common/Address";
 import fallbackAvatar from "../../../assets/images/default-avatar.png";
 // frontend/src/pages/Admin/components/ProfileForm.jsx
@@ -58,7 +59,14 @@ export default function ProfileForm({
                     className={key === "address" ? "col-12" : "col-md-6"}
                     key={key}
                   >
-                    <label htmlFor={key} className="form-label">
+                    <label
+                      htmlFor={key}
+                      className={
+                        key === "address"
+                          ? "edit-section-title adm-profile-address-title"
+                          : "form-label"
+                      }
+                    >
                       {label}
                       {required && !readOnly && (
                         <span className="text-danger"> *</span>
@@ -72,8 +80,8 @@ export default function ProfileForm({
                               "$3/$2/$1",
                             )
                           : key === "phone"
-                            ? formatPhone(profile[key])
-                            : profile[key] || "—"}
+                            ? <EmptyValue>{formatPhone(profile[key])}</EmptyValue>
+                            : profile[key] || <EmptyValue />}
                       </div>
                     ) : key === "address" ? (
                       <Address
@@ -130,7 +138,7 @@ export default function ProfileForm({
                         profile.gender
                       ] ||
                         profile.gender ||
-                        "—"}
+                        <EmptyValue />}
                     </div>
                   ) : (
                     <AdminSelect
@@ -155,6 +163,70 @@ export default function ProfileForm({
                 </p>
               )}
             </section>
+              <section className="edit-section">
+                <h2 className="edit-section-title">Thông tin vóc dáng</h2>
+                <div className="row g-4">
+                  {[
+                    ["height", "Chiều cao", "cm"],
+                    ["weight", "Cân nặng", "kg"],
+                    ["bust", "Vòng ngực", "cm"],
+                    ["waist", "Vòng eo", "cm"],
+                    ["hip", "Vòng mông", "cm"],
+                  ].map(([key, label, unit]) => (
+                    <div className="col-md-6" key={key}>
+                      <label htmlFor={key} className="form-label">{label}</label>
+                      {readOnly ? (
+                        <div>
+                          {profile[key] !== null && profile[key] !== undefined && profile[key] !== ""
+                            ? `${profile[key]} ${unit}`
+                            : <EmptyValue />}
+                        </div>
+                      ) : (
+                      <div className="input-group">
+                        <input
+                          id={key}
+                          className="form-control"
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          placeholder={`Nhập ${label.toLowerCase()} (${unit})`}
+                          value={profile[key] ?? ""}
+                          onChange={(event) => setProfile((previous) => ({
+                            ...previous, [key]: event.target.value,
+                          }))}
+                        />
+                        <span className="input-group-text">{unit}</span>
+                      </div>
+                      )}
+                    </div>
+                  ))}
+                  {[
+                    ["body_shape", "Dáng người", ["Đồng hồ cát", "Quả lê", "Quả táo", "Hình chữ nhật", "Tam giác ngược"]],
+                    ["skin_tone", "Tông da", ["Trắng sáng", "Trắng hồng", "Trung bình", "Vàng ấm", "Ngăm"]],
+                  ].map(([key, label, options]) => (
+                    <div className="col-md-6" key={key}>
+                      <label htmlFor={key} className="form-label">{label}</label>
+                      {readOnly ? (
+                        <div>{profile[key] || <EmptyValue />}</div>
+                      ) : (
+                      <AdminSelect
+                        id={key}
+                        value={profile[key] ?? ""}
+                        onChange={(event) => setProfile((previous) => ({
+                          ...previous, [key]: event.target.value,
+                        }))}
+                      >
+                        <option value="">– Chưa cập nhật –</option>
+                        {profile[key] && !options.includes(profile[key]) && (
+                          <option value={profile[key]}>{profile[key]}</option>
+                        )}
+                        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+                      </AdminSelect>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
           </div>
           <div className="col-lg-4">
             <section className="edit-section">

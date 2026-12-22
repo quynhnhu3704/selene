@@ -1,3 +1,4 @@
+import EmptyValue from "../components/EmptyValue";
 import ConnectionErrorState from "../components/ConnectionErrorState";
 import {
   isConnectionError,
@@ -31,7 +32,7 @@ const TABS = [{ key: "", label: "Tất cả" }, ...ORDER_STATUSES];
 const formatDate = (value) => {
   const date = new Date(value);
   return !value || Number.isNaN(date.getTime())
-    ? "—"
+    ? <EmptyValue />
     : date.toLocaleDateString("vi-VN", {
         day: "2-digit",
         month: "2-digit",
@@ -334,7 +335,7 @@ export default function AdminOrders() {
                         <div>
                           <div className="adm-name">{order.recipient_name}</div>
                           <div className="adm-sub">
-                            {order.customer?.email || "—"}
+                            {order.customer?.email || <EmptyValue />}
                           </div>
                         </div>
                       </div>
@@ -347,7 +348,7 @@ export default function AdminOrders() {
                         className={`adm-status rounded-pill text-${state.color} bg-${state.color}-subtle`}
                         style={{ width: "8rem" }}
                       >
-                        {state.label}
+                        <EmptyValue>{state.label}</EmptyValue>
                       </span>
                     </td>
                     <td className="text-center text-nowrap">

@@ -16,13 +16,44 @@ export const handleUpdateCustomerProfile = async (req, res) => {
       });
     }
 
-    const { full_name, phone_number, gender, dob, identity_card, address } =
-      req.body;
+    const {
+      full_name,
+      phone_number,
+      gender,
+      dob,
+      identity_card,
+      address,
+      height,
+      weight,
+      body_shape,
+      bust,
+      waist,
+      hip,
+      usual_sizes,
+      skin_tone,
+      body_concerns,
+    } = req.body;
     const avatarFile = req.file;
 
     const result = await userService.updateCustomerProfile(
       accountId,
-      { full_name, phone_number, gender, dob, identity_card, address },
+      {
+        full_name,
+        phone_number,
+        gender,
+        dob,
+        identity_card,
+        address,
+        height,
+        weight,
+        body_shape,
+        bust,
+        waist,
+        hip,
+        usual_sizes,
+        skin_tone,
+        body_concerns,
+      },
       avatarFile,
     );
 
@@ -146,12 +177,38 @@ export const handleUpdateStaffProfile = async (req, res) => {
       gender,
       dob,
       address,
+      height,
+      weight,
+      body_shape,
+      bust,
+      waist,
+      hip,
+      usual_sizes,
+      skin_tone,
+      body_concerns,
     } = req.body;
     const avatarFile = req.file;
 
     const result = await userService.updateStaffProfile(
       accountId,
-      { full_name, email, phone_number, identity_card, gender, dob, address },
+      {
+        full_name,
+        email,
+        phone_number,
+        identity_card,
+        gender,
+        dob,
+        address,
+        height,
+        weight,
+        body_shape,
+        bust,
+        waist,
+        hip,
+        usual_sizes,
+        skin_tone,
+        body_concerns,
+      },
       avatarFile,
     );
 
@@ -189,8 +246,10 @@ export const handleCreateCustomer = async (req, res) => {
   try {
     const { email, phone, full_name, identity_card, gender, dob, address } =
       req.body;
+    const { height, weight, bust, waist, hip, body_shape, skin_tone } = req.body;
     const result = await userService.createCustomer(
-      { email, phone, full_name, identity_card, gender, dob, address },
+      { email, phone, full_name, identity_card, gender, dob, address,
+        height, weight, bust, waist, hip, body_shape, skin_tone },
       req.file,
     );
 
@@ -223,6 +282,7 @@ export const handleCreateCustomer = async (req, res) => {
 // thêm nhân viên
 export const handleCreateStaff = async (req, res) => {
   try {
+    const { height, weight, bust, waist, hip, body_shape, skin_tone } = req.body;
     const {
       email,
       phone,
@@ -246,7 +306,8 @@ export const handleCreateStaff = async (req, res) => {
 
     // Gọi service xử lý logic lưu DB
     const result = await userService.createStaff(
-      { email, phone, full_name, identity_card, gender, dob, address },
+      { email, phone, full_name, identity_card, gender, dob, address,
+        height, weight, bust, waist, hip, body_shape, skin_tone },
       avatarFile,
     );
 
@@ -364,6 +425,15 @@ export const handleUpdateProfileAll = async (req, res) => {
       dob,
       address,
       status,
+      height,
+      weight,
+      body_shape,
+      bust,
+      waist,
+      hip,
+      usual_sizes,
+      skin_tone,
+      body_concerns,
     } = req.body;
     const avatarFile = req.file;
 
@@ -377,7 +447,25 @@ export const handleUpdateProfileAll = async (req, res) => {
     // Gọi service xử lý logic nghiệp vụ
     const result = await userService.updateProfileAll(
       accountId,
-      { full_name, phone, email, identity_card, gender, dob, address, status },
+      {
+        full_name,
+        phone,
+        email,
+        identity_card,
+        gender,
+        dob,
+        address,
+        status,
+        height,
+        weight,
+        body_shape,
+        bust,
+        waist,
+        hip,
+        usual_sizes,
+        skin_tone,
+        body_concerns,
+      },
       avatarFile,
       req.user?.accountId,
     );

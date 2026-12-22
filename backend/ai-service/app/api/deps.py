@@ -4,8 +4,11 @@ from app.clients.embedding_client import EmbeddingClient
 from app.clients.llm_client import LLMClient
 from app.clients.memory_client import MemoryClient
 from app.clients.qdrant_client import QdrantStoreClient
+from app.clients.reranker_client import RerankerClient
 from app.core.config import settings
 from app.services.chat_pipeline import ChatPipeline
+from app.services.collaborative_service import CollaborativeService
+from app.services.feedback_service import FeedbackService
 from app.services.idle_scanner import IdleSessionScanner
 from app.services.user_preference_service import UserPreferenceService
 from app.workers.response_worker import ResponseWorker
@@ -22,6 +25,11 @@ def get_qdrant_client() -> QdrantStoreClient:
 @lru_cache(maxsize=1)
 def get_embedding_client() -> EmbeddingClient:
     return EmbeddingClient()
+
+
+@lru_cache(maxsize=1)
+def get_reranker_client() -> RerankerClient:
+    return RerankerClient()
 
 
 @lru_cache(maxsize=1)
@@ -55,6 +63,7 @@ def get_summary_worker() -> SummaryWorker:
     return SummaryWorker(
         llm_client=get_summary_llm_client(),
         memory_client=get_memory_client(),
+        user_preference_service=get_user_preference_service(),
     )
 
 
@@ -67,8 +76,21 @@ def get_idle_scanner() -> IdleSessionScanner:
 
 
 @lru_cache(maxsize=1)
+def get_feedback_service() -> FeedbackService:
+    return FeedbackService()
+
+
+@lru_cache(maxsize=1)
+def get_collaborative_service() -> CollaborativeService:
+    return CollaborativeService()
+
+
+@lru_cache(maxsize=1)
 def get_user_preference_service() -> UserPreferenceService:
-    return UserPreferenceService(memory_client=get_memory_client())
+    return UserPreferenceService(
+        memory_client=get_memory_client(),
+        feedback_service=get_feedback_service(),
+    )
 
 
 @lru_cache(maxsize=1)
@@ -84,6 +106,9 @@ def get_chat_pipeline() -> ChatPipeline:
         retrieval_worker=RetrievalWorker(
             embedding_client=embedding_client,
             qdrant_client=qdrant_client,
+            collaborative_service=get_collaborative_service(),
+            llm_client=rewrite_llm_client,
+            reranker_client=get_reranker_client(),
         ),
         response_worker=ResponseWorker(llm_client=llm_client),
         memory_client=memory_client,

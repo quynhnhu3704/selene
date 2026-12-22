@@ -1,7 +1,9 @@
 import asyncio
+import base64
 import json
 import logging
 import math
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -9,11 +11,19 @@ import httpx
 from supabase import Client, create_client
 
 from app.clients.embedding_client import EmbeddingClient
+from app.clients.llm_client import LLMClient
 from app.clients.qdrant_client import QdrantStoreClient
+from app.clients.reranker_client import RerankerClient
 from app.core.config import settings
 from app.schemas.context import PipelineContext, RetrievedItem, UserPreferenceProfile
+from app.services.collaborative_service import CollaborativeService
+from app.services.ranking_service import _hit_text_blob, _matches_explicit_color, dynamic_rerank
 from app.workers.base import BaseWorker
-from app.workers.rewrite_worker import extract_primary_category
+from app.workers.rewrite_worker import (
+    _split_reply_product_prefix,
+    extract_explicit_substyle,
+    extract_primary_category,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,12 +96,421 @@ def _matches_active_name(hit: dict[str, Any], active_names: list[str]) -> bool:
     return False
 
 
-def _matches_category(hit: dict[str, Any], target_category: str) -> bool:
+_HIT_LONG_PANTS_RE = re.compile(
+    r"(?<!\w)(?:quần\s*(?:dài|tây|âu|suông|ống\s*rộng|ống\s*suông|công\s*sở|jean\s*dài)|quần\s+suông)(?!\w)",
+    re.IGNORECASE,
+)
+_HIT_SHORT_PANTS_RE = re.compile(
+    r"(?<!\w)(?:quần\s*(?:short|sooc|đùi|ngắn|giả\s*váy)|short\s*(?:nữ|cạp\s*cao|ống\s*rộng|nỉ|jean|kaki|tweed|vải)|chân\s*váy\s*quần|skort)(?!\w)",
+    re.IGNORECASE,
+)
+_HIT_SKIRT_RE = re.compile(r"(?<!\w)chân\s*váy(?!\s*quần)(?!\w)", re.IGNORECASE)
+
+_CATEGORY_LABELS = {
+    "set_bo": "Set bộ",
+    "ao_khoac": "Áo khoác",
+    "chan_vay": "Chân váy",
+    "quan_ao_dai": "Áo dài",
+    "quan_short": "Quần short",
+    "quan_dai": "Quần",
+    "dam": "Đầm / Váy",
+    "ao": "Áo",
+}
+
+_SUBSTYLE_LABELS = {
+    "quan_short": "quần ngắn / quần short",
+    "quan_dai": "quần dài",
+    "chan_vay": "chân váy",
+}
+
+_extract_explicit_substyle = extract_explicit_substyle
+
+
+def _hit_text_blob(hit: dict[str, Any]) -> str:
+    payload = hit.get("payload") or {}
+    return " ".join(
+        str(payload.get(k) or "")
+        for k in ("product_name", "name", "title", "description", "text", "content")
+    )
+
+
+def _infer_substyle_from_payload(payload: dict[str, Any], target_category: str) -> str:
+    """Infer bottom substyle ('quan_short', 'quan_dai', 'chan_vay') from a product payload."""
+    if target_category == "quan_short":
+        return "quan_short"
+    blob = " ".join(
+        str(payload.get(k) or "")
+        for k in ("product_name", "name", "title", "description", "text", "content")
+    )
+    has_short = bool(_HIT_SHORT_PANTS_RE.search(blob))
+    has_long = bool(_HIT_LONG_PANTS_RE.search(blob))
+    has_skirt = bool(_HIT_SKIRT_RE.search(blob))
+    payload_len = str(payload.get("length") or "").strip().lower()
+
+    if target_category == "quan_dai":
+        if has_short and not has_long:
+            return "quan_short"
+        if has_long or payload_len == "dai":
+            return "quan_dai"
+        return ""
+    if target_category == "set_bo":
+        if has_short and not has_long:
+            return "quan_short"
+        if has_long and not has_short:
+            return "quan_dai"
+        if has_skirt and not has_long and not has_short:
+            return "chan_vay"
+        if payload_len == "ngan" and not has_long and not has_skirt:
+            return "quan_short"
+        if payload_len == "dai" and not has_short and not has_skirt:
+            return "quan_dai"
+    return ""
+
+
+def _matches_substyle(hit: dict[str, Any], target_category: str, substyle: str) -> bool:
+    """Check whether a Qdrant hit matches an explicit substyle (e.g. long pants vs shorts inside a set or pants)."""
+    if not substyle:
+        return True
+    payload = hit.get("payload") or {}
+    blob = _hit_text_blob(hit)
+    has_short = bool(_HIT_SHORT_PANTS_RE.search(blob))
+    has_long = bool(_HIT_LONG_PANTS_RE.search(blob))
+    has_skirt = bool(_HIT_SKIRT_RE.search(blob))
+    payload_len = str(payload.get("length") or "").strip().lower()
+
+    if target_category == "quan_dai":
+        if substyle == "quan_dai":
+            return not has_short
+        if substyle == "quan_short":
+            return has_short or (payload_len == "ngan" and not has_long)
+        return True
+    if target_category == "set_bo":
+        if substyle == "quan_dai":
+            return (has_long or (payload_len == "dai" and not has_skirt)) and not has_short
+        if substyle == "quan_short":
+            return (has_short or (payload_len == "ngan" and not has_skirt)) and not has_long
+        if substyle == "chan_vay":
+            return has_skirt and not has_long and not has_short
+    return True
+
+
+_SLEEVE_LENGTH_RE = re.compile(
+    r"(?:ngắn|dài|lỡ)\s+tay|tay\s+(?:ngắn|dài|lỡ|bồng|phồng)",
+    re.IGNORECASE,
+)
+_LENGTH_SHORT_DESC_RE = re.compile(
+    r"(?<!\w)(?:độ\s*dài\s*trên\s*gối|trên\s*gối|dáng\s*ngắn|\bmini\b|quần\s*(?:short|sooc|đùi|ngắn)|chân\s*váy\s*ngắn|váy\s*ngắn|croptop|crop\s*top|\bngắn\b)(?!\w)",
+    re.IGNORECASE,
+)
+_LENGTH_MIDI_DESC_RE = re.compile(
+    r"(?<!\w)(?:\bmidi\b|ngang\s*gối|qua\s*gối|dáng\s*lửng|quần\s*lửng)(?!\w)",
+    re.IGNORECASE,
+)
+_LENGTH_LONG_DESC_RE = re.compile(
+    r"(?<!\w)(?:dáng\s*dài|quần\s*(?:dài|ống\s*suông|ống\s*rộng|tây|âu)|chân\s*váy\s*dài|váy\s*dài|\bmaxi\b|chấm\s*gót|mắt\s*cá|\bdài\b)(?!\w)",
+    re.IGNORECASE,
+)
+
+_SILHOUETTE_RULES: list[tuple[re.Pattern[str], str, str]] = [
+    (re.compile(r"chữ\s*a\b", re.IGNORECASE), "chu_a", "chữ A"),
+    (re.compile(r"xếp\s*ly|dập\s*ly", re.IGNORECASE), "xep_ly", "xếp ly"),
+    (re.compile(r"bút\s*chì", re.IGNORECASE), "but_chi", "bút chì"),
+    (re.compile(r"đuôi\s*cá", re.IGNORECASE), "duoi_ca", "đuôi cá"),
+    (re.compile(r"\bxòe\b|dáng\s*xòe", re.IGNORECASE), "xoe", "xòe"),
+    (re.compile(r"\bôm\b|bodycon|chiết\s*eo", re.IGNORECASE), "om", "ôm"),
+    (re.compile(r"suông|form\s*rộng|phom\s*rộng|oversize", re.IGNORECASE), "suong", "suông rộng"),
+    (re.compile(r"ống\s*rộng|ống\s*suông", re.IGNORECASE), "ong_rong", "ống rộng"),
+    (re.compile(r"cạp\s*cao|lưng\s*cao", re.IGNORECASE), "cap_cao", "cạp cao"),
+    (re.compile(r"bo\s*gấu", re.IGNORECASE), "bo_gau", "bo gấu"),
+    (re.compile(r"kéo\s*kh[oó][aá]|kh[oó][aá]\s*kéo|\bzip\b", re.IGNORECASE), "keo_khoa", "kéo khóa"),
+    (re.compile(r"cài\s*cúc|đính\s*cúc|hàng\s*cúc|cài\s*khuy", re.IGNORECASE), "cai_cuc", "cài cúc"),
+    (re.compile(r"croptop|crop\s*top", re.IGNORECASE), "croptop", "croptop"),
+    (re.compile(r"\bpeplum\b", re.IGNORECASE), "peplum", "peplum"),
+    (re.compile(r"cổ\s*đức|cổ\s*sơ\s*mi|cổ\s*bẻ", re.IGNORECASE), "co_duc", "cổ đức"),
+    (re.compile(r"cổ\s*tròn", re.IGNORECASE), "co_tron", "cổ tròn"),
+    (re.compile(r"cổ\s*v\b|cổ\s*tim", re.IGNORECASE), "co_v", "cổ V"),
+    (re.compile(r"cổ\s*vuông", re.IGNORECASE), "co_vuong", "cổ vuông"),
+    (re.compile(r"hai\s*dây", re.IGNORECASE), "hai_day", "hai dây"),
+    (re.compile(r"trễ\s*vai", re.IGNORECASE), "tre_vai", "trễ vai"),
+    (re.compile(r"sát\s*nách|không\s*tay", re.IGNORECASE), "sat_nach", "sát nách"),
+]
+
+_MATERIAL_DESC_RULES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bnỉ\b", re.IGNORECASE), "nỉ"),
+    (re.compile(r"\btweed\b", re.IGNORECASE), "tweed"),
+    (re.compile(r"\blụa\b", re.IGNORECASE), "lụa"),
+    (re.compile(r"\bvoan\b", re.IGNORECASE), "voan"),
+    (re.compile(r"\bren\b", re.IGNORECASE), "ren"),
+    (re.compile(r"\bdenim\b|\bjean", re.IGNORECASE), "denim"),
+    (re.compile(r"\bkaki\b", re.IGNORECASE), "kaki"),
+    (re.compile(r"\bcotton\b", re.IGNORECASE), "cotton"),
+    (re.compile(r"\blinen\b", re.IGNORECASE), "linen"),
+    (re.compile(r"\bthô\b", re.IGNORECASE), "thô"),
+    (re.compile(r"\bvải\s*dạ\b|\bdạ\b", re.IGNORECASE), "dạ"),
+    (re.compile(r"\blen\b", re.IGNORECASE), "len"),
+    (re.compile(r"\btơ\b", re.IGNORECASE), "tơ"),
+    (re.compile(r"\bkate\b", re.IGNORECASE), "kate"),
+    (re.compile(r"tuyết\s*mưa", re.IGNORECASE), "tuyết mưa"),
+    (re.compile(r"\bgấm\b", re.IGNORECASE), "gấm"),
+    (re.compile(r"\bnhung\b", re.IGNORECASE), "nhung"),
+]
+
+_STYLE_DESC_RULES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"trẻ\s*trung|năng\s*động|thể\s*thao|dạo\s*phố", re.IGNORECASE), "nang_dong"),
+    (re.compile(r"thanh\s*lịch|công\s*sở|văn\s*phòng", re.IGNORECASE), "cong_so"),
+    (re.compile(r"nữ\s*tính|dịu\s*dàng|ngọt\s*ngào", re.IGNORECASE), "nu_tinh"),
+    (re.compile(r"sang\s*trọng|dự\s*tiệc|quyến\s*rũ", re.IGNORECASE), "du_tiec"),
+    (re.compile(r"tối\s*giản|ứng\s*dụng\s*cao|thoải\s*mái", re.IGNORECASE), "toi_gian"),
+]
+
+_DESIGN_SECTION_RE = re.compile(
+    r"kiểu\s*dáng\s*[:：]\s*(.+?)(?=(?:sản\s*phẩm\s*thuộc\s*dòng|dòng\s*sản\s*phẩm|chất\s*liệu|màu\s*sắc|lưu\s*ý|hướng\s*dẫn)\s*[:：]|$)",
+    re.IGNORECASE | re.DOTALL,
+)
+_PRODUCT_LINE_RE = re.compile(
+    r"(?:sản\s*phẩm\s*thuộc\s*dòng\s*sản\s*phẩm|dòng\s*sản\s*phẩm)\s*[:：]\s*([^\n.;,]{2,60})",
+    re.IGNORECASE,
+)
+
+
+def _extract_description_attributes(
+    name: str,
+    description: str,
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse structured garment attributes from product name and description (especially Kiểu dáng & Dòng sản phẩm)."""
+    payload = payload or {}
+    clean_desc = " ".join((description or "").split())
+    combined = f"{name or ''} {clean_desc}".strip()
+
+    design_excerpt = ""
+    design_match = _DESIGN_SECTION_RE.search(description or "")
+    if design_match:
+        design_excerpt = " ".join(design_match.group(1).split()).strip(" .:-")
+    elif clean_desc:
+        design_excerpt = clean_desc
+    if len(design_excerpt) > 220:
+        design_excerpt = design_excerpt[:220].rsplit(" ", 1)[0].strip()
+
+    product_line = ""
+    line_match = _PRODUCT_LINE_RE.search(description or "")
+    if line_match:
+        product_line = " ".join(line_match.group(1).split()).strip(" .:-")
+
+    length_text = _SLEEVE_LENGTH_RE.sub(" ", combined)
+    garment_length = ""
+    if _LENGTH_SHORT_DESC_RE.search(length_text):
+        garment_length = "ngan"
+    elif _LENGTH_MIDI_DESC_RE.search(length_text):
+        garment_length = "midi"
+    elif _LENGTH_LONG_DESC_RE.search(length_text):
+        garment_length = "dai"
+    if not garment_length:
+        garment_length = str(payload.get("length") or "").strip().lower()
+
+    silhouettes: list[str] = []
+    silhouette_labels: list[str] = []
+    for pat, key, label in _SILHOUETTE_RULES:
+        if pat.search(combined):
+            silhouettes.append(key)
+            silhouette_labels.append(label)
+
+    materials = list(dict.fromkeys(
+        [str(m).strip().lower() for m in (payload.get("materials") or []) if m]
+        + [label for pat, label in _MATERIAL_DESC_RULES if pat.search(combined)]
+    ))
+    styles = list(dict.fromkeys(
+        [str(s).strip().lower() for s in (payload.get("styles") or []) if s]
+        + [key for pat, key in _STYLE_DESC_RULES if pat.search(combined)]
+    ))
+
+    return {
+        "design_excerpt": design_excerpt,
+        "product_line": product_line,
+        "garment_length": garment_length,
+        "silhouettes": silhouettes,
+        "silhouette_labels": silhouette_labels,
+        "materials": materials,
+        "styles": styles,
+    }
+
+
+def _substyle_fallback_query(
+    active_category: str,
+    active_category_label: str,
+    substyle: str,
+    *,
+    length: str = "",
+) -> str:
+    if active_category == "set_bo":
+        if substyle == "quan_dai":
+            return "Set bộ thiết kế áo và quần dài ống suông"
+        if substyle == "quan_short":
+            return "Set bộ thiết kế áo và quần short ngắn"
+        if substyle == "chan_vay":
+            if length == "ngan":
+                return "Set bộ thiết kế áo và chân váy chữ A ngắn trên gối"
+            if length == "dai":
+                return "Set bộ thiết kế áo và chân váy dáng dài"
+            return "Set bộ thiết kế áo và chân váy"
+    if active_category == "quan_dai" and substyle == "quan_dai":
+        return "Quần dài ống suông cạp cao nữ thiết kế"
+    if active_category_label:
+        return f"{active_category_label} nữ thiết kế thanh lịch"
+    return ""
+
+
+def _build_reference_search_queries(profile: dict[str, Any]) -> list[str]:
+    """Build focused Vietnamese retrieval queries from a reference product's description & structured profile."""
+    queries: list[str] = []
+    if profile.get("search_query"):
+        queries.append(str(profile["search_query"]).strip())
+
+    cat_label = str(profile.get("category_label") or "").strip()
+    substyle = str(profile.get("substyle") or "").strip()
+    length = str(profile.get("length") or "").strip().lower()
+    top_type = str(profile.get("top_type") or "").strip()
+    material = str(profile.get("material") or "").strip()
+    if not material:
+        mats = profile.get("materials") or []
+        material = str(mats[0]).strip() if mats else ""
+    sil_labels = [str(s).strip() for s in (profile.get("silhouette_labels") or []) if s][:3]
+    style = str(profile.get("style") or "").strip()
+
+    length_phrase = {
+        "ngan": "ngắn trên gối",
+        "midi": "midi qua gối",
+        "dai": "dáng dài",
+    }.get(length, "")
+
+    parts: list[str] = []
+    if cat_label:
+        parts.append(cat_label)
+    if material:
+        parts.append(material)
+    if top_type:
+        parts.append(top_type)
+    if substyle in _SUBSTYLE_LABELS:
+        parts.append(_SUBSTYLE_LABELS[substyle])
+    if length_phrase and (substyle != "quan_short" or "ngắn" not in " ".join(parts).lower()):
+        parts.append(length_phrase)
+    parts.extend(sil_labels)
+    if style:
+        parts.append(style)
+    structured_q = " ".join(p for p in parts if p).strip()
+    if structured_q:
+        queries.append(structured_q)
+
+    design_excerpt = str(profile.get("design_excerpt") or "").strip()
+    if design_excerpt and len(design_excerpt) >= 20:
+        # Remove color-specific sentence when building design-driven query so we find same silhouette across colors
+        design_q = re.sub(
+            r"(?:set\s*đồ|sản\s*phẩm)?\s*sử\s*dụng\s*tone\s*màu[^.,;!?]*[.,;!?]?",
+            " ",
+            design_excerpt,
+            flags=re.IGNORECASE,
+        )
+        design_q = " ".join(design_q.split()).strip(" .,-")
+        if design_q:
+            if cat_label and cat_label.casefold() not in design_q.casefold():
+                design_q = f"{cat_label} {design_q}"
+            queries.append(design_q[:180].strip())
+
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for q in queries:
+        k = q.casefold()
+        if q and k not in seen:
+            seen.add(k)
+            deduped.append(q)
+    return deduped[:3]
+
+
+def _rerank_by_reference_profile(
+    hits: list[dict[str, Any]],
+    ref_profile: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Boost candidates whose description/attributes closely match the reference garment's length, silhouette, material, and line."""
+    if not hits or not ref_profile:
+        return hits
+
+    ref_length = str(ref_profile.get("length") or "").strip().lower()
+    ref_silhouettes = set(ref_profile.get("silhouettes") or [])
+    ref_materials = {str(m).strip().lower() for m in (ref_profile.get("materials") or []) if m}
+    if ref_profile.get("material"):
+        ref_materials.add(str(ref_profile["material"]).strip().lower())
+    ref_styles = {str(s).strip().lower() for s in (ref_profile.get("styles") or []) if s}
+    ref_line = str(ref_profile.get("product_line") or "").strip().casefold()
+
+    scored: list[tuple[float, int, dict[str, Any]]] = []
+    for idx, hit in enumerate(hits):
+        payload = hit.get("payload") or {}
+        cand_name = str(payload.get("product_name") or payload.get("name") or "")
+        cand_desc = str(payload.get("description") or payload.get("text") or "")
+        cand_attrs = _extract_description_attributes(cand_name, cand_desc, payload)
+
+        bonus = 0.0
+        cand_length = cand_attrs["garment_length"]
+        if ref_length and cand_length:
+            if cand_length == ref_length:
+                bonus += 0.18
+            elif (ref_length == "ngan" and cand_length in ("dai", "midi")) or (
+                ref_length == "dai" and cand_length == "ngan"
+            ):
+                bonus -= 0.14
+
+        if ref_silhouettes and cand_attrs["silhouettes"]:
+            shared_sil = ref_silhouettes & set(cand_attrs["silhouettes"])
+            bonus += min(0.20, 0.06 * len(shared_sil))
+
+        if ref_materials and cand_attrs["materials"]:
+            if ref_materials & set(cand_attrs["materials"]):
+                bonus += 0.10
+
+        if ref_line and cand_attrs["product_line"]:
+            if cand_attrs["product_line"].casefold() == ref_line:
+                bonus += 0.08
+
+        if ref_styles and cand_attrs["styles"]:
+            shared_styles = ref_styles & set(cand_attrs["styles"])
+            bonus += min(0.10, 0.04 * len(shared_styles))
+
+        base_score = float(hit.get("score", 0.0))
+        scored.append((base_score + bonus, -idx, hit))
+
+    scored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+    return [entry[2] for entry in scored]
+
+
+def _parse_json_object(raw: str | None) -> dict[str, Any]:
+    if not raw:
+        return {}
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return {}
+    try:
+        parsed = json.loads(cleaned[start : end + 1])
+        return parsed if isinstance(parsed, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _matches_category(
+    hit: dict[str, Any],
+    target_category: str,
+    *,
+    strict_quan_dai: bool = False,
+) -> bool:
     """Check whether a Qdrant hit belongs to the target canonical category key."""
     if not target_category:
         return True
     payload = hit.get("payload") or {}
-    allowed = {"quan_dai", "quan_short"} if target_category == "quan_dai" else {target_category}
+    allowed = (
+        {"quan_dai", "quan_short"}
+        if target_category == "quan_dai" and not strict_quan_dai
+        else {target_category}
+    )
 
     product_name = str(
         payload.get("product_name") or payload.get("name") or payload.get("title") or ""
@@ -172,86 +591,55 @@ def _rrf_merge(
     return results
 
 
+def _hit_matches_colors(hit: dict[str, Any], explicit_colors: set[str]) -> bool:
+    """Return True if a Qdrant hit matches any requested color in payload colors or text."""
+    if not explicit_colors:
+        return True
+    payload = hit.get("payload") or {}
+    item_colors = {str(c).strip().casefold() for c in (payload.get("colors") or []) if c}
+    blob_cf = _hit_text_blob(hit).casefold()
+    return _matches_explicit_color(item_colors, blob_cf, explicit_colors)
+
+
+def _item_matches_colors(item: RetrievedItem, explicit_colors: set[str]) -> bool:
+    """Return True if an enriched RetrievedItem matches any requested color."""
+    if not explicit_colors:
+        return True
+    payload = item.payload or {}
+    item_colors = {str(c).strip().casefold() for c in (payload.get("colors") or []) if c}
+    blob_cf = " ".join(
+        str(part or "")
+        for part in (
+            item.product_name,
+            item.description,
+            item.text,
+            item.category_name,
+            payload.get("product_name"),
+            payload.get("description"),
+            payload.get("text"),
+        )
+    ).casefold()
+    return _matches_explicit_color(item_colors, blob_cf, explicit_colors)
+
+
 def _personalize_rerank(
     hits: list[dict[str, Any]],
     prefs: UserPreferenceProfile,
     explicit_override_traits: dict[str, list[str]],
     conversation_intent: str,
     active_category: str = "",
+    cf_scores: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Boost hits matching user preferences and demote avoided traits unless explicitly requested."""
-    if (
-        not hits
-        or conversation_intent not in ("new_search", "alternative")
-        or prefs.confidence_level not in ("medium", "high")
-    ):
-        return hits
-
-    explicit_lengths = set(explicit_override_traits.get("lengths") or [])
-    explicit_fits = set(explicit_override_traits.get("fits") or [])
-    pref_categories_cf = [c.casefold() for c in prefs.preferred_categories if c]
-    pref_colors_cf = {c.casefold() for c in prefs.preferred_colors if c}
-    pref_styles = set(prefs.preferred_styles)
-    pref_lengths = set(prefs.preferred_lengths)
-    pref_fits = set(prefs.preferred_fits)
-    avoided_lengths = set(prefs.avoided_traits.get("lengths") or []) - explicit_lengths
-    avoided_fits = set(prefs.avoided_traits.get("fits") or []) - explicit_fits
-
-    rescored: list[tuple[float, int, dict[str, Any]]] = []
-    for idx, hit in enumerate(hits):
-        payload = hit.get("payload") or {}
-        base_score = float(hit.get("score", 0.0))
-        delta = 0.0
-
-        item_length = str(payload.get("length") or "").strip()
-        item_fit = str(payload.get("fit") or "").strip()
-        item_styles = set(payload.get("styles") or [])
-        item_cat = str(payload.get("category_name") or payload.get("category") or "").casefold()
-        item_colors = {str(c).strip().casefold() for c in (payload.get("colors") or []) if c}
-
-        if item_length and not explicit_lengths:
-            if item_length in pref_lengths:
-                delta += 0.18
-            elif item_length in avoided_lengths:
-                delta -= 0.35
-
-        if item_fit and not explicit_fits:
-            if item_fit in pref_fits:
-                delta += 0.15
-            elif item_fit in avoided_fits:
-                delta -= 0.25
-
-        if pref_styles and item_styles.intersection(pref_styles):
-            delta += 0.15
-
-        if active_category:
-            # Khi hội thoại đang bám sát một loại sản phẩm cụ thể (vd: Áo khoác),
-            # không để sở thích danh mục cũ (vd: Set bộ) kéo sản phẩm lệch loại lên trên.
-            if _matches_category(hit, active_category):
-                delta += 0.15
-            else:
-                delta -= 0.20
-        elif item_cat and any(cat in item_cat or item_cat in cat for cat in pref_categories_cf):
-            delta += 0.12
-
-        if pref_colors_cf and item_colors.intersection(pref_colors_cf):
-            delta += 0.10
-
-        price = payload.get("discount_price") or payload.get("price") or payload.get("original_price")
-        if prefs.price_range and price is not None:
-            try:
-                p_val = float(price)
-                if prefs.price_range["min"] <= p_val <= prefs.price_range["max"]:
-                    delta += 0.10
-            except (TypeError, ValueError):
-                pass
-
-        adjusted = dict(hit)
-        adjusted["score"] = max(0.0, base_score + delta)
-        rescored.append((adjusted["score"], -idx, adjusted))
-
-    rescored.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-    return [entry[2] for entry in rescored]
+    """Delegate to dynamic multi-signal ranking engine."""
+    return dynamic_rerank(
+        hits=hits,
+        prefs=prefs,
+        explicit_override_traits=explicit_override_traits,
+        conversation_intent=conversation_intent,
+        active_category=active_category,
+        cf_scores=cf_scores,
+        context_signals=prefs.context_signals,
+    )
 
 
 def _summarize_inventory(row: dict[str, Any]) -> dict[str, Any]:
@@ -343,6 +731,93 @@ def _build_retrieved_item(hit: dict[str, Any]) -> RetrievedItem:
     )
 
 
+def _build_rerank_query(context: PipelineContext, user_text_body: str) -> str:
+    """Build a concise semantic query combining active category, must-have constraints, and user intent."""
+    parts: list[str] = []
+    seen_cf: set[str] = set()
+
+    def _add(part: str) -> None:
+        cleaned = " ".join((part or "").split()).strip()
+        if not cleaned:
+            return
+        cf = cleaned.casefold()
+        if any(cf in s or s in cf for s in seen_cf):
+            return
+        seen_cf.add(cf)
+        parts.append(cleaned)
+
+    if context.must_have_constraints:
+        for constraint in context.must_have_constraints:
+            _add(constraint)
+    if context.active_category_label:
+        _add(context.active_category_label)
+    if context.rewritten_query:
+        _add(context.rewritten_query)
+    if user_text_body:
+        _add(user_text_body)
+    return " | ".join(parts)
+
+
+def _format_hit_for_rerank(hit: dict[str, Any]) -> str:
+    """Render a candidate product's name, category, materials, colors, and description for cross-encoder reranking."""
+    payload = hit.get("payload") or {}
+    name = str(payload.get("product_name") or payload.get("name") or payload.get("title") or "").strip()
+    cat = str(payload.get("category_name") or payload.get("category") or "").strip()
+    materials = [str(m).strip() for m in (payload.get("materials") or []) if m]
+    colors = [str(c).strip() for c in (payload.get("colors") or []) if c]
+    desc = str(payload.get("description") or payload.get("text") or payload.get("content") or "").strip()
+    lines = []
+    if name:
+        lines.append(f"Tên sản phẩm: {name}")
+    if cat:
+        lines.append(f"Danh mục: {cat}")
+    if materials:
+        lines.append(f"Chất liệu: {', '.join(materials)}")
+    if colors:
+        lines.append(f"Màu sắc: {', '.join(colors)}")
+    if desc:
+        lines.append(f"Mô tả: {desc[:900]}")
+    return "\n".join(lines)
+
+
+def _normalize_size_token(size: str) -> str:
+    cleaned = " ".join((size or "").strip().casefold().split())
+    cleaned = re.sub(r"^(?:size|sz)\s*", "", cleaned)
+    return cleaned.strip()
+
+
+def _prioritize_recommended_size(
+    items: list[RetrievedItem],
+    prefs: UserPreferenceProfile,
+) -> list[RetrievedItem]:
+    """Soft-prioritize verified in-stock items that carry the customer's recommended/usual size (or free size)."""
+    if len(items) <= 1:
+        return items
+    raw_targets = ([prefs.recommended_size] if prefs.recommended_size else []) + list(prefs.usual_sizes or [])
+    target_tokens = {_normalize_size_token(s) for s in raw_targets if s and _normalize_size_token(s)}
+    if not target_tokens:
+        return items
+
+    matching: list[RetrievedItem] = []
+    others: list[RetrievedItem] = []
+    for item in items:
+        payload = item.payload or {}
+        if not payload.get("stock_verified"):
+            matching.append(item)
+            continue
+        in_stock_sizes = {
+            _normalize_size_token(str(s))
+            for s in (payload.get("sizes") or [])
+            if str(s).strip()
+        }
+        is_free = any(tok in ("free", "freesize", "free size", "fs") for tok in in_stock_sizes)
+        if is_free or bool(in_stock_sizes & target_tokens):
+            matching.append(item)
+        else:
+            others.append(item)
+    return matching + others
+
+
 class RetrievalWorker(BaseWorker):
     """Embeds expanded queries in parallel, searches Qdrant, verifies live stock, and merges via RRF."""
 
@@ -350,9 +825,16 @@ class RetrievalWorker(BaseWorker):
         self,
         embedding_client: EmbeddingClient,
         qdrant_client: QdrantStoreClient,
+        collaborative_service: CollaborativeService | None = None,
+        llm_client: LLMClient | None = None,
+        reranker_client: RerankerClient | None = None,
     ) -> None:
         self.embedding_client = embedding_client
         self.qdrant_client = qdrant_client
+        self.collaborative_service = collaborative_service or CollaborativeService()
+        self.llm_client = llm_client
+        self.reranker_client = reranker_client
+        self._garment_profile_cache: dict[str, dict[str, Any]] = {}
         prod_url = settings.product_supabase_url.strip()
         prod_key = (
             settings.product_supabase_service_role_key.strip()
@@ -362,13 +844,232 @@ class RetrievalWorker(BaseWorker):
             create_client(prod_url, prod_key) if prod_url and prod_key else None
         )
 
+    async def _analyze_garment_image(
+        self,
+        *,
+        image_url: str,
+        product_name: str,
+        description: str,
+        category: str,
+    ) -> dict[str, Any]:
+        """Inspect a product's image with multimodal LLM to extract garment structure (e.g. short vs long pants)."""
+        if not image_url or not self.llm_client or not self.llm_client.is_configured():
+            return {}
+        try:
+            async with httpx.AsyncClient(timeout=3.5, follow_redirects=True) as client:
+                resp = await client.get(image_url)
+                if resp.status_code != 200:
+                    return {}
+                content_type = (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip().lower()
+                if not content_type.startswith("image/"):
+                    return {}
+                raw_bytes = resp.content
+                if not raw_bytes or len(raw_bytes) > 3 * 1024 * 1024:
+                    return {}
+            b64_data = base64.b64encode(raw_bytes).decode("ascii")
+            prompt = (
+                f"Sản phẩm tham chiếu: {product_name}\n"
+                f"Danh mục: {category or 'chưa rõ'}\n"
+                f"Mô tả hiện có: {description[:300] if description else 'không có'}\n"
+                "Hãy quan sát kỹ hình ảnh trang phục này và trả về đúng 1 JSON object (không markdown) với các khóa:\n"
+                '{"bottom_type": "quan_short"|"quan_dai"|"chan_vay"|"none", '
+                '"top_type": "mô tả ngắn kiểu áo/phần thân trên", '
+                '"length": "ngan"|"midi"|"dai"|"", '
+                '"fit": "om"|"suong"|"xoe"|"", '
+                '"material": "chất liệu nhìn thấy như nỉ/lụa/voan/tweed/denim/cotton...", '
+                '"style": "phong cách ngắn gọn", '
+                '"summary": "tóm tắt 1 câu cực ngắn về cấu tạo bộ đồ (ví dụ: set bộ nỉ trắng gồm áo dài tay form rộng và quần short ngắn)", '
+                '"search_query": "cụm từ tìm kiếm ngắn bằng tiếng Việt để tìm các mẫu tương đương đúng loại quần ngắn/dài/chân váy"}\n'
+                "LƯU Ý QUAN TRỌNG: Nếu là set bộ, nhìn thật kỹ phần dưới là QUẦN NGẮN/QUẦN SHORT (hở chân trên gối -> bottom_type='quan_short'), "
+                "QUẦN DÀI (che hết chân -> bottom_type='quan_dai'), hay CHÂN VÁY (bottom_type='chan_vay')."
+            )
+            raw = await asyncio.wait_for(
+                self.llm_client.generate(
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.0,
+                    max_tokens=240,
+                    images=[{"data": b64_data, "mime_type": content_type}],
+                ),
+                timeout=5.0,
+            )
+            return _parse_json_object(raw)
+        except Exception as exc:
+            logger.debug("Reference garment image analysis skipped for %s: %r", product_name, exc)
+            return {}
+
+    async def _resolve_reference_product(
+        self,
+        context: PipelineContext,
+    ) -> tuple[dict[str, Any], list[float] | None]:
+        """Load the referenced shop product and extract a structured garment profile + vector."""
+        anchor_pid = str(context.anchor_product_id or "").strip()
+        ref_name = str(context.reference_product_name or "").strip()
+        if not anchor_pid and not ref_name:
+            return {}, None
+
+        point: dict[str, Any] | None = None
+        if anchor_pid and hasattr(self.qdrant_client, "get_by_product_id"):
+            try:
+                point = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self.qdrant_client.get_by_product_id,
+                        anchor_pid,
+                        with_vector=True,
+                    ),
+                    timeout=3.0,
+                )
+            except Exception as exc:
+                logger.debug("Qdrant get_by_product_id failed for %s: %r", anchor_pid, exc)
+
+        if point is None and ref_name:
+            try:
+                vecs = await asyncio.wait_for(
+                    self.embedding_client.embed_batch([ref_name], task="retrieval.query"),
+                    timeout=min(settings.embedding_timeout, 5.0),
+                )
+                if vecs:
+                    hits = await asyncio.to_thread(
+                        self.qdrant_client.search,
+                        query_vector=vecs[0],
+                        limit=5,
+                    )
+                    matched_hit = next(
+                        (h for h in hits if _matches_active_name(h, [ref_name])),
+                        None,
+                    )
+                    if matched_hit:
+                        matched_pid = str(
+                            (matched_hit.get("payload") or {}).get("product_id") or ""
+                        ).strip()
+                        if matched_pid and hasattr(self.qdrant_client, "get_by_product_id"):
+                            full_pt = await asyncio.to_thread(
+                                self.qdrant_client.get_by_product_id,
+                                matched_pid,
+                                with_vector=True,
+                            )
+                            point = full_pt or matched_hit
+                        else:
+                            point = matched_hit
+            except Exception as exc:
+                logger.debug("Reference product lookup by name failed for %s: %r", ref_name, exc)
+
+        payload = dict((point or {}).get("payload") or {})
+        ref_vector = (point or {}).get("vector")
+        pid = str(payload.get("product_id") or anchor_pid or "").strip()
+
+        if pid and (not payload.get("description") or not _extract_first_image_url(payload)):
+            rows_map, _ = await self._fetch_inventory_rows([pid])
+            row = rows_map.get(pid)
+            if isinstance(row, dict):
+                if row.get("product_name") and not payload.get("product_name"):
+                    payload["product_name"] = row["product_name"]
+                if row.get("description") and not payload.get("description"):
+                    payload["description"] = row["description"]
+                if not _extract_first_image_url(payload):
+                    img = _unwrap_first_image(
+                        row.get("image_url") or row.get("image_urls") or row.get("images")
+                    )
+                    if img:
+                        payload["image_url"] = img
+
+        product_name = str(
+            payload.get("product_name") or payload.get("name") or ref_name or ""
+        ).strip()
+        description = str(payload.get("description") or "").strip()
+        image_url = _extract_first_image_url(payload) or ""
+
+        name_cat, name_cat_label = extract_primary_category(product_name)
+        ptype = str(payload.get("product_type") or "").strip().lower()
+        category = name_cat or (ptype if ptype and ptype != "khac" else "") or context.active_category
+        category_label = (
+            name_cat_label
+            or _CATEGORY_LABELS.get(category, "")
+            or context.active_category_label
+        )
+        substyle = _infer_substyle_from_payload(payload, category)
+        desc_attrs = _extract_description_attributes(product_name, description, payload)
+
+        profile: dict[str, Any] = {
+            "product_id": pid,
+            "product_name": product_name,
+            "category": category,
+            "category_label": category_label,
+            "substyle": substyle,
+            "length": desc_attrs["garment_length"] or str(payload.get("length") or "").strip(),
+            "fit": str(payload.get("fit") or "").strip(),
+            "materials": desc_attrs["materials"],
+            "colors": list(payload.get("colors") or []),
+            "styles": desc_attrs["styles"],
+            "silhouettes": desc_attrs["silhouettes"],
+            "silhouette_labels": desc_attrs["silhouette_labels"],
+            "design_excerpt": desc_attrs["design_excerpt"],
+            "product_line": desc_attrs["product_line"],
+            "description": description[:400],
+            "image_url": image_url,
+            "source": "metadata",
+        }
+
+        cache_key = pid or image_url
+        cached = self._garment_profile_cache.get(cache_key) if cache_key else None
+        if cached:
+            profile.update({k: v for k, v in cached.items() if v})
+        else:
+            needs_vision = bool(
+                image_url
+                and (
+                    (category == "set_bo" and not substyle)
+                    or len(description) < 40
+                )
+            )
+            if needs_vision:
+                vision = await self._analyze_garment_image(
+                    image_url=image_url,
+                    product_name=product_name,
+                    description=description,
+                    category=category_label or category,
+                )
+                if vision:
+                    v_bottom = str(vision.get("bottom_type") or "").strip().lower()
+                    if category == "set_bo" and v_bottom in ("quan_short", "quan_dai", "chan_vay"):
+                        profile["substyle"] = v_bottom
+                    elif not profile["substyle"] and v_bottom in ("quan_short", "quan_dai"):
+                        profile["substyle"] = v_bottom
+                    for key in ("top_type", "length", "fit", "material", "style", "summary", "search_query"):
+                        val = str(vision.get(key) or "").strip()
+                        if val:
+                            profile[key] = val
+                    profile["source"] = "metadata+vision"
+                    if cache_key:
+                        if len(self._garment_profile_cache) >= 256:
+                            self._garment_profile_cache.pop(next(iter(self._garment_profile_cache)))
+                        self._garment_profile_cache[cache_key] = {
+                            k: profile.get(k)
+                            for k in (
+                                "substyle",
+                                "top_type",
+                                "length",
+                                "fit",
+                                "material",
+                                "style",
+                                "summary",
+                                "search_query",
+                                "source",
+                            )
+                            if profile.get(k)
+                        }
+
+        ref_queries = _build_reference_search_queries(profile)
+        profile["search_queries"] = ref_queries
+        profile["search_query"] = ref_queries[0] if ref_queries else ""
+        return profile, ref_vector
+
     def _fetch_inventory_sync(self, product_ids: list[str]) -> dict[str, dict[str, Any]]:
         if not self._product_supabase or not product_ids:
             return {}
         resp = (
             self._product_supabase.table("products")
             .select(
-                "product_id, status, image_urls, original_price, discount_price, "
+                "product_id, product_name, description, status, image_urls, original_price, discount_price, "
                 "categories(name, status), "
                 "product_variants(variant_id, size, color, stock_quantity, status)"
             )
@@ -606,6 +1307,56 @@ class RetrievalWorker(BaseWorker):
         context.matched = bool(items)
         return context
 
+    async def _semantic_rerank_hits(
+        self,
+        hits: list[dict[str, Any]],
+        context: PipelineContext,
+        user_text_body: str,
+    ) -> list[dict[str, Any]]:
+        """Cross-encoder rerank candidates against product descriptions and enforce open-ended constraints."""
+        if (
+            not hits
+            or not self.reranker_client
+            or not self.reranker_client.is_configured()
+            or context.conversation_intent not in ("new_search", "alternative")
+        ):
+            return hits
+
+        rerank_query = _build_rerank_query(context, user_text_body)
+        if not rerank_query:
+            return hits
+
+        pool_size = min(len(hits), 20)
+        pool = hits[:pool_size]
+        docs = [_format_hit_for_rerank(h) for h in pool]
+        ranked = await self.reranker_client.rerank(query=rerank_query, documents=docs, top_n=pool_size)
+        if not ranked:
+            return hits
+
+        reranked: list[tuple[float, float, dict[str, Any]]] = []
+        for idx, rel_score in ranked:
+            hit = dict(pool[idx])
+            payload = dict(hit.get("payload") or {})
+            payload["rerank_score"] = round(rel_score, 4)
+            hit["payload"] = payload
+            base_score = min(1.0, max(0.0, float(hit.get("score", 0.0))))
+            blended = round(0.80 * rel_score + 0.20 * base_score, 4)
+            hit["score"] = blended
+            reranked.append((rel_score, blended, hit))
+
+        reranked.sort(key=lambda entry: (entry[1], entry[0]), reverse=True)
+
+        if context.must_have_constraints:
+            threshold = settings.reranker_min_score
+            strong = [entry[2] for entry in reranked if entry[0] >= threshold]
+            if strong:
+                context.constraints_unmatched = False
+                return strong
+            context.constraints_unmatched = True
+            return [entry[2] for entry in reranked[:3]]
+
+        return [entry[2] for entry in reranked] + hits[pool_size:]
+
     async def run(self, context: PipelineContext) -> PipelineContext:
         if context.conversation_intent == 'styling':
             from app.services.styling_retrieval import retrieve_styling
@@ -630,6 +1381,54 @@ class RetrievalWorker(BaseWorker):
             return context
 
         search_queries = list(queries)
+        ref_vector: list[float] | None = None
+        ref_product_id = str(context.anchor_product_id or "").strip()
+        _, user_text_body = _split_reply_product_prefix(context.original_message)
+
+        if context.conversation_intent == "alternative" and (
+            ref_product_id or context.reference_product_name
+        ):
+            ref_profile, ref_vector = await self._resolve_reference_product(context)
+            if ref_profile:
+                context.reference_product_profile = ref_profile
+                if ref_profile.get("product_id"):
+                    ref_product_id = str(ref_profile["product_id"]).strip()
+                ref_name = str(ref_profile.get("product_name") or "").strip()
+                if ref_name:
+                    context.reference_product_name = ref_name
+                    existing_excl = {n.casefold() for n in context.excluded_product_names}
+                    if ref_name.casefold() not in existing_excl:
+                        context.excluded_product_names = [ref_name, *context.excluded_product_names]
+                if ref_profile.get("category") and not context.active_category:
+                    context.active_category = str(ref_profile["category"])
+                    context.active_category_label = str(ref_profile.get("category_label") or "")
+
+                user_explicit_substyle = extract_explicit_substyle(
+                    user_text_body, context.active_category
+                )
+                if not user_explicit_substyle and ref_profile.get("substyle"):
+                    context.active_substyle = str(ref_profile["substyle"])
+
+                ref_queries = list(ref_profile.get("search_queries") or [])
+                if not ref_queries and ref_profile.get("search_query"):
+                    ref_queries = [str(ref_profile["search_query"]).strip()]
+                existing_q_cf = {q.casefold() for q in search_queries}
+                for rq in reversed(ref_queries):
+                    rq_clean = str(rq or "").strip()
+                    if rq_clean and rq_clean.casefold() not in existing_q_cf:
+                        search_queries.insert(0, rq_clean)
+                        existing_q_cf.add(rq_clean.casefold())
+                if context.active_substyle:
+                    sub_q = _substyle_fallback_query(
+                        context.active_category,
+                        context.active_category_label,
+                        context.active_substyle,
+                        length=str(ref_profile.get("length") or ""),
+                    )
+                    if sub_q and sub_q.casefold() not in existing_q_cf:
+                        search_queries.insert(0, sub_q)
+                        existing_q_cf.add(sub_q.casefold())
+
         if context.conversation_intent == "followup" and context.active_product_names:
             existing_cf = {q.casefold() for q in search_queries}
             for name in context.active_product_names:
@@ -650,19 +1449,43 @@ class RetrievalWorker(BaseWorker):
             return context
 
         context.category_exhausted = False
-        personalize_active = (
-            context.conversation_intent in ("new_search", "alternative")
-            and context.user_preferences.confidence_level in ("medium", "high")
-        )
+        personalize_active = context.conversation_intent in ("new_search", "alternative")
+        cf_scores: dict[str, float] = {}
+        if personalize_active:
+            seed_ids = list(
+                dict.fromkeys(
+                    list(context.user_preferences.purchased_product_ids or [])
+                    + list(context.user_preferences.feedback_liked_ids or [])
+                    + list((context.guest_context or {}).get("wishlist_ids") or [])
+                )
+            )
+            if seed_ids or context.user_id:
+                try:
+                    cf_scores = await asyncio.wait_for(
+                        self.collaborative_service.recommend_for_user(
+                            seed_product_ids=seed_ids,
+                            target_user_id=context.user_id,
+                        ),
+                        timeout=2.0,
+                    )
+                except Exception as exc:
+                    logger.debug("Collaborative filtering skipped: %r", exc)
         need_wider_pool = (
             context.conversation_intent == "alternative"
+            or bool(context.excluded_product_names)
             or bool(context.active_category)
             or bool(context.price_filter)
         )
-        if need_wider_pool:
+        if context.conversation_intent == "alternative" or context.excluded_product_names:
+            per_query_limit = max(context.top_k * 6, 36)
+        elif need_wider_pool:
             per_query_limit = max(context.top_k * 4, 20)
         else:
             per_query_limit = max(context.top_k * 2, 10)
+        search_vectors = list(query_vectors)
+        if ref_vector and context.conversation_intent == "alternative":
+            search_vectors.append(ref_vector)
+
         ranked_lists = await asyncio.gather(
             *(
                 asyncio.to_thread(
@@ -670,7 +1493,7 @@ class RetrievalWorker(BaseWorker):
                     query_vector=vec,
                     limit=per_query_limit,
                 )
-                for vec in query_vectors
+                for vec in search_vectors
             )
         )
 
@@ -687,6 +1510,7 @@ class RetrievalWorker(BaseWorker):
                 context.explicit_override_traits,
                 context.conversation_intent,
                 active_category=context.active_category,
+                cf_scores=cf_scores,
             )
 
         pinned_hits: list[dict[str, Any]] = []
@@ -698,6 +1522,12 @@ class RetrievalWorker(BaseWorker):
                     if key not in pinned_keys and _matches_active_name(hit, context.active_product_names):
                         pinned_keys.add(key)
                         pinned_hits.append(dict(hit))
+
+        context.color_constraint_unmatched = False
+        substyle = context.active_substyle or extract_explicit_substyle(
+            user_text_body, context.active_category
+        )
+        strict_quan_dai = context.active_category == "quan_dai" and substyle == "quan_dai"
 
         candidate_cap = max(context.top_k * 3, 15)
         if pinned_hits:
@@ -727,17 +1557,60 @@ class RetrievalWorker(BaseWorker):
         elif context.conversation_intent == "alternative":
             context.active_product_ids = []
             excluded = context.excluded_product_names or context.active_product_names
-            fresh_hits = (
-                [h for h in rrf_hits if not _matches_active_name(h, excluded)]
-                if excluded
-                else list(rrf_hits)
-            )
+
+            def _is_excluded_hit(hit: dict[str, Any]) -> bool:
+                if ref_product_id and _hit_dedup_key(hit) == ref_product_id:
+                    return True
+                return bool(excluded and _matches_active_name(hit, excluded))
+
+            fresh_hits = [h for h in rrf_hits if not _is_excluded_hit(h)]
             had_same_cat_candidates = False
             if context.active_category:
                 same_cat_fresh = [
-                    h for h in fresh_hits if _matches_category(h, context.active_category)
+                    h
+                    for h in fresh_hits
+                    if _matches_category(h, context.active_category, strict_quan_dai=strict_quan_dai)
+                    and _matches_substyle(h, context.active_category, substyle)
                 ]
+                if len(same_cat_fresh) < context.top_k and substyle:
+                    fallback_q = _substyle_fallback_query(
+                        context.active_category,
+                        context.active_category_label,
+                        substyle,
+                        length=str((context.reference_product_profile or {}).get("length") or ""),
+                    )
+                    if fallback_q:
+                        try:
+                            sub_vec = await asyncio.wait_for(
+                                self.embedding_client.embed_batch([fallback_q], task="retrieval.query"),
+                                timeout=settings.embedding_timeout,
+                            )
+                            if sub_vec:
+                                sub_hits = await asyncio.to_thread(
+                                    self.qdrant_client.search,
+                                    query_vector=sub_vec[0],
+                                    limit=per_query_limit,
+                                )
+                                seen_sub_keys = {_hit_dedup_key(h) for h in same_cat_fresh}
+                                for h in sub_hits:
+                                    k = _hit_dedup_key(h)
+                                    if (
+                                        k not in seen_sub_keys
+                                        and not _is_excluded_hit(h)
+                                        and _matches_category(
+                                            h, context.active_category, strict_quan_dai=strict_quan_dai
+                                        )
+                                        and _matches_substyle(h, context.active_category, substyle)
+                                    ):
+                                        seen_sub_keys.add(k)
+                                        same_cat_fresh.append(h)
+                        except Exception as exc:
+                            logger.warning("Substyle alternative fallback search failed: %r", exc)
                 if same_cat_fresh:
+                    if context.reference_product_profile:
+                        same_cat_fresh = _rerank_by_reference_profile(
+                            same_cat_fresh, context.reference_product_profile
+                        )
                     hits = same_cat_fresh
                     had_same_cat_candidates = True
                 else:
@@ -745,54 +1618,203 @@ class RetrievalWorker(BaseWorker):
                     hits = []
             else:
                 hits = fresh_hits or rrf_hits
+                if context.reference_product_profile and hits:
+                    hits = _rerank_by_reference_profile(hits, context.reference_product_profile)
             if context.price_filter:
                 hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
-            candidate_items = [_build_retrieved_item(hit) for hit in hits[:candidate_cap]]
-            items = await self._verify_and_enrich_items(
-                candidate_items,
-                filter_out_of_stock=True,
-            )
-            items = items[: context.top_k]
+            if hits:
+                hits = await self._semantic_rerank_hits(hits, context, user_text_body)
+                items = await self._verify_with_color_constraint(
+                    context=context,
+                    hits=hits,
+                    candidate_cap=candidate_cap,
+                    per_query_limit=per_query_limit,
+                    strict_quan_dai=strict_quan_dai,
+                    substyle=substyle,
+                    excluded=excluded,
+                )
+            else:
+                items = []
             if had_same_cat_candidates and not items:
                 context.category_exhausted = True
         else:
             context.active_product_ids = []
             if context.active_category:
                 same_cat_hits = [
-                    h for h in rrf_hits if _matches_category(h, context.active_category)
+                    h
+                    for h in rrf_hits
+                    if _matches_category(h, context.active_category, strict_quan_dai=strict_quan_dai)
+                    and _matches_substyle(h, context.active_category, substyle)
                 ]
-                if not same_cat_hits and context.active_category_label:
-                    try:
-                        cat_vec = await asyncio.wait_for(
-                            self.embedding_client.embed_batch(
-                                [f"{context.active_category_label} nữ thiết kế thanh lịch"],
-                                task="retrieval.query",
-                            ),
-                            timeout=settings.embedding_timeout,
-                        )
-                        if cat_vec:
-                            cat_hits = await asyncio.to_thread(
-                                self.qdrant_client.search,
-                                query_vector=cat_vec[0],
-                                limit=per_query_limit,
+                if not same_cat_hits and (context.active_category_label or substyle):
+                    fallback_q = _substyle_fallback_query(
+                        context.active_category,
+                        context.active_category_label,
+                        substyle,
+                    )
+                    if fallback_q:
+                        try:
+                            cat_vec = await asyncio.wait_for(
+                                self.embedding_client.embed_batch(
+                                    [fallback_q],
+                                    task="retrieval.query",
+                                ),
+                                timeout=settings.embedding_timeout,
                             )
-                            same_cat_hits = [
-                                h for h in cat_hits if _matches_category(h, context.active_category)
-                            ]
-                    except Exception as exc:
-                        logger.warning("Category fallback search failed: %r", exc)
+                            if cat_vec:
+                                cat_hits = await asyncio.to_thread(
+                                    self.qdrant_client.search,
+                                    query_vector=cat_vec[0],
+                                    limit=per_query_limit,
+                                )
+                                same_cat_hits = [
+                                    h
+                                    for h in cat_hits
+                                    if _matches_category(
+                                        h, context.active_category, strict_quan_dai=strict_quan_dai
+                                    )
+                                    and _matches_substyle(h, context.active_category, substyle)
+                                ]
+                        except Exception as exc:
+                            logger.warning("Category fallback search failed: %r", exc)
                 hits = same_cat_hits
             else:
                 hits = rrf_hits
             if context.price_filter:
                 hits = [h for h in hits if _matches_price_filter(h, context.price_filter)]
+            excluded_names = context.excluded_product_names or []
+            if excluded_names:
+                fresh_hits = [h for h in hits if not _matches_active_name(h, excluded_names)]
+                if fresh_hits:
+                    fresh_hits = await self._semantic_rerank_hits(fresh_hits, context, user_text_body)
+                    items = await self._verify_with_color_constraint(
+                        context=context,
+                        hits=fresh_hits,
+                        candidate_cap=candidate_cap,
+                        per_query_limit=per_query_limit,
+                        strict_quan_dai=strict_quan_dai,
+                        substyle=substyle,
+                        excluded=excluded_names,
+                    )
+                else:
+                    items = []
+                if not items and hits:
+                    reranked_hits = await self._semantic_rerank_hits(hits, context, user_text_body)
+                    items = await self._verify_with_color_constraint(
+                        context=context,
+                        hits=reranked_hits,
+                        candidate_cap=candidate_cap,
+                        per_query_limit=per_query_limit,
+                        strict_quan_dai=strict_quan_dai,
+                        substyle=substyle,
+                        excluded=None,
+                    )
+            else:
+                if hits:
+                    hits = await self._semantic_rerank_hits(hits, context, user_text_body)
+                items = await self._verify_with_color_constraint(
+                    context=context,
+                    hits=hits,
+                    candidate_cap=candidate_cap,
+                    per_query_limit=per_query_limit,
+                    strict_quan_dai=strict_quan_dai,
+                    substyle=substyle,
+                    excluded=None,
+                )
+
+        if items and context.conversation_intent in ("new_search", "alternative"):
+            items = _prioritize_recommended_size(items, context.user_preferences)
+
+        context.retrieved_items = items
+        context.matched = any(item.score > 0.05 for item in items)
+        return context
+
+    async def _verify_with_color_constraint(
+        self,
+        *,
+        context: PipelineContext,
+        hits: list[dict[str, Any]],
+        candidate_cap: int,
+        per_query_limit: int,
+        strict_quan_dai: bool,
+        substyle: str,
+        excluded: list[str] | None,
+    ) -> list[RetrievedItem]:
+        """Prioritize and strictly filter in-stock items matching explicit color constraints."""
+        raw_colors = (context.explicit_override_traits or {}).get("colors") or []
+        explicit_colors = {str(c).strip().casefold() for c in raw_colors if c and str(c).strip()}
+        if not explicit_colors:
             candidate_items = [_build_retrieved_item(hit) for hit in hits[:candidate_cap]]
             items = await self._verify_and_enrich_items(
                 candidate_items,
                 filter_out_of_stock=True,
             )
-            items = items[: context.top_k]
+            items = _prioritize_recommended_size(items, context.user_preferences)
+            return items[: context.top_k]
 
-        context.retrieved_items = items
-        context.matched = any(item.score > 0.05 for item in items)
-        return context
+        color_hits = [h for h in hits if _hit_matches_colors(h, explicit_colors)]
+        if color_hits:
+            candidate_items = [_build_retrieved_item(hit) for hit in color_hits[:candidate_cap]]
+            verified = await self._verify_and_enrich_items(
+                candidate_items,
+                filter_out_of_stock=True,
+            )
+            matched_items = [it for it in verified if _item_matches_colors(it, explicit_colors)]
+            if matched_items:
+                matched_items = _prioritize_recommended_size(matched_items, context.user_preferences)
+                return matched_items[: context.top_k]
+
+        color_phrase = " ".join(f"màu {str(c).strip().lower()}" for c in raw_colors if c)
+        focused_q = f"{context.active_category_label} {color_phrase}".strip()
+        if focused_q:
+            try:
+                color_vec = await asyncio.wait_for(
+                    self.embedding_client.embed_batch([focused_q], task="retrieval.query"),
+                    timeout=settings.embedding_timeout,
+                )
+                if color_vec:
+                    extra_hits = await asyncio.to_thread(
+                        self.qdrant_client.search,
+                        query_vector=color_vec[0],
+                        limit=max(per_query_limit, 15),
+                    )
+                    filtered_extra = [
+                        h
+                        for h in extra_hits
+                        if (not excluded or not _matches_active_name(h, excluded))
+                        and (
+                            not context.active_category
+                            or (
+                                _matches_category(
+                                    h, context.active_category, strict_quan_dai=strict_quan_dai
+                                )
+                                and _matches_substyle(h, context.active_category, substyle)
+                            )
+                        )
+                        and (not context.price_filter or _matches_price_filter(h, context.price_filter))
+                        and _hit_matches_colors(h, explicit_colors)
+                    ]
+                    if filtered_extra:
+                        candidate_items = [
+                            _build_retrieved_item(hit) for hit in filtered_extra[:candidate_cap]
+                        ]
+                        verified = await self._verify_and_enrich_items(
+                            candidate_items,
+                            filter_out_of_stock=True,
+                        )
+                        matched_items = [
+                            it for it in verified if _item_matches_colors(it, explicit_colors)
+                        ]
+                        if matched_items:
+                            return matched_items[: context.top_k]
+            except Exception as exc:
+                logger.warning("Color-focused fallback search failed: %r", exc)
+
+        context.color_constraint_unmatched = True
+        candidate_items = [_build_retrieved_item(hit) for hit in hits[:candidate_cap]]
+        items = await self._verify_and_enrich_items(
+            candidate_items,
+            filter_out_of_stock=True,
+        )
+        items = _prioritize_recommended_size(items, context.user_preferences)
+        return items[: context.top_k]

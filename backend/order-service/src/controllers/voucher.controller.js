@@ -49,8 +49,10 @@ export const getAllVouchers = async (req, res, next) => {
 export const getCustomerVouchers = async (req, res, next) => {
   try {
     const accountId = req.user?.accountId;
-    let orderValue = 0;
-    if (accountId) {
+    // Trang khuyến mãi hiển thị mã mà không phụ thuộc giá trị giỏ hàng.
+    const isPromotionsPage = req.query.scope === "promotions";
+    let orderValue = isPromotionsPage ? null : 0;
+    if (accountId && !isPromotionsPage) {
       // Tự động lấy giỏ hàng của user và tính tổng tiền
       const cartInfo = await cartService.getCart(accountId);
       orderValue = cartInfo.total_price || 0;

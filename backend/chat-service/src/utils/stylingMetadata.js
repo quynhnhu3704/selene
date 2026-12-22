@@ -3,12 +3,26 @@
 export function stylingMetadata(value) {
   if (!value || typeof value !== 'object' || !Array.isArray(value.outfits) || value.outfits.length > 3) return null;
   if (Array.isArray(value.products) && value.products.some(p => !p || typeof p !== 'object')) return null;
-  const products = Array.isArray(value.products) ? value.products.slice(0, 9).map((p) => ({
-    id: String(p.product_id || p.id || ''), product_id: String(p.product_id || p.id || ''),
-    product_name: String(p.product_name || '').slice(0, 200),
-    image_url: /^https?:\/\//i.test(p.image_url || '') ? p.image_url : null,
-    original_price: p.original_price, discount_price: p.discount_price,
-  })) : [];
+  const products = Array.isArray(value.products) ? value.products.slice(0, 9).map((p) => {
+    const rawImg = typeof p.image_url === 'string'
+      ? p.image_url.trim()
+      : Array.isArray(p.image_urls) && typeof p.image_urls[0] === 'string'
+        ? p.image_urls[0].trim()
+        : typeof p.payload?.image_url === 'string'
+          ? p.payload.image_url.trim()
+          : '';
+    const imageUrl = rawImg && !/data:image|;base64,/i.test(rawImg) && /^(https?:\/\/|\/)/i.test(rawImg)
+      ? rawImg.slice(0, 1000)
+      : null;
+    const desc = typeof p.description === 'string' ? p.description.trim().slice(0, 300) : undefined;
+    return {
+      id: String(p.product_id || p.id || ''), product_id: String(p.product_id || p.id || ''),
+      product_name: String(p.product_name || '').slice(0, 200),
+      image_url: imageUrl,
+      original_price: p.original_price, discount_price: p.discount_price,
+      ...(desc ? { description: desc } : {}),
+    };
+  }) : [];
   const ids = new Set(products.map(p => p.product_id));
   if (value.outfits.some(o => !o || !Array.isArray(o.items) || o.items.length > 3 ||
     !Number.isFinite(o.total_price) || o.total_price < 0 ||

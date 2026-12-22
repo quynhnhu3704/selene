@@ -1,8 +1,8 @@
 // frontend\src\services\voucher.service.js
 import http from "./http";
 
-export const getCustomerVouchers = async () => {
-  const res = await http.get("/orders/vouchers");
+export const getCustomerVouchers = async (params = {}) => {
+  const res = await http.get("/orders/vouchers", { params });
   return res.data;
 };
 

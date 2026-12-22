@@ -21,7 +21,7 @@ export default function Promotions() {
   useEffect(() => {
     if (!loggedIn) return;
     let active = true;
-    getCustomerVouchers()
+    getCustomerVouchers({ scope: "promotions" })
       .then((response) => {
         if (active) setVouchers(response.data || []);
       })

@@ -9,6 +9,159 @@ const generateId = () => {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 };
 
+const createBadRequestError = (message) => {
+  const error = new Error(message);
+  error.status = 400;
+  return error;
+};
+
+const BODY_NUMERIC_FIELDS = [
+  { key: "height", label: "Chiều cao (height)" },
+  { key: "weight", label: "Cân nặng (weight)" },
+  { key: "bust", label: "Vòng ngực (bust)" },
+  { key: "waist", label: "Vòng eo (waist)" },
+  { key: "hip", label: "Vòng mông (hip)" },
+];
+
+const BODY_TEXT_FIELDS = ["body_shape", "skin_tone"];
+
+const BODY_PROFILE_FIELDS = [
+  "height",
+  "weight",
+  "body_shape",
+  "bust",
+  "waist",
+  "hip",
+  "usual_sizes",
+  "skin_tone",
+  "body_concerns",
+];
+
+const isUnsetString = (val) =>
+  typeof val === "string" && val.trim().toLowerCase() === "undefined";
+
+const isEmptyOrNull = (val) =>
+  val === null ||
+  (typeof val === "string" &&
+    (val.trim() === "" || val.trim().toLowerCase() === "null"));
+
+// Chuẩn hóa các trường số đo cơ thể & sở thích từ JSON hoặc multipart/form-data
+// Trường không được truyền (undefined) sẽ giữ nguyên giá trị hiện có / mặc định trong DB
+const parseBodyProfileFields = (profileData) => {
+  const parsed = {};
+
+  for (const { key, label } of BODY_NUMERIC_FIELDS) {
+    const raw = profileData[key];
+    if (raw === undefined || isUnsetString(raw)) continue;
+    if (isEmptyOrNull(raw)) {
+      parsed[key] = null;
+      continue;
+    }
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) {
+      throw createBadRequestError(`${label} phải là số dương hợp lệ!`);
+    }
+    parsed[key] = num;
+  }
+
+  for (const key of BODY_TEXT_FIELDS) {
+    const raw = profileData[key];
+    if (raw === undefined || isUnsetString(raw)) continue;
+    if (isEmptyOrNull(raw)) {
+      parsed[key] = null;
+      continue;
+    }
+    parsed[key] = String(raw).trim();
+  }
+
+  if (
+    profileData.usual_sizes !== undefined &&
+    !isUnsetString(profileData.usual_sizes)
+  ) {
+    const raw = profileData.usual_sizes;
+    if (isEmptyOrNull(raw)) {
+      parsed.usual_sizes = null;
+    } else if (typeof raw === "string") {
+      try {
+        const jsonVal = JSON.parse(raw.trim());
+        if (jsonVal !== null && typeof jsonVal !== "object") {
+          throw createBadRequestError(
+            "Dữ liệu usual_sizes phải là JSON object hoặc mảng hợp lệ!",
+          );
+        }
+        parsed.usual_sizes = jsonVal;
+      } catch (err) {
+        if (err.status === 400) throw err;
+        throw createBadRequestError("Dữ liệu usual_sizes phải là JSON hợp lệ!");
+      }
+    } else if (typeof raw === "object") {
+      parsed.usual_sizes = raw;
+    } else {
+      throw createBadRequestError(
+        "Dữ liệu usual_sizes phải là JSON object hoặc mảng hợp lệ!",
+      );
+    }
+  }
+
+  if (
+    profileData.body_concerns !== undefined &&
+    !isUnsetString(profileData.body_concerns)
+  ) {
+    const raw = profileData.body_concerns;
+    if (isEmptyOrNull(raw)) {
+      parsed.body_concerns = null;
+    } else if (Array.isArray(raw)) {
+      parsed.body_concerns = raw
+        .map((item) => String(item ?? "").trim())
+        .filter(Boolean);
+    } else if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (trimmed.startsWith("[")) {
+        try {
+          const arr = JSON.parse(trimmed);
+          if (!Array.isArray(arr)) {
+            throw createBadRequestError(
+              "Dữ liệu body_concerns phải là mảng hợp lệ!",
+            );
+          }
+          parsed.body_concerns = arr
+            .map((item) => String(item ?? "").trim())
+            .filter(Boolean);
+        } catch (err) {
+          if (err.status === 400) throw err;
+          throw createBadRequestError(
+            "Dữ liệu body_concerns phải là mảng JSON hợp lệ!",
+          );
+        }
+      } else {
+        parsed.body_concerns = trimmed
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
+    } else {
+      throw createBadRequestError(
+        "Dữ liệu body_concerns phải là mảng chuỗi hợp lệ!",
+      );
+    }
+  }
+
+  return parsed;
+};
+
+const pickBodyProfileFields = (source, fallback = {}) => {
+  const result = {};
+  for (const key of BODY_PROFILE_FIELDS) {
+    result[key] =
+      source[key] !== undefined
+        ? source[key]
+        : fallback[key] !== undefined
+          ? fallback[key]
+          : null;
+  }
+  return result;
+};
+
 // xử lý ảnh
 const uploadAvatar = async (prefix, identifier, avatarFile) => {
   const extensions = {
@@ -59,6 +212,7 @@ export const updateCustomerProfile = async (
   }
 
   const { full_name, phone_number, gender, dob } = profileData;
+  const bodyProfileUpdate = parseBodyProfileFields(profileData);
   let avatarUrl = null;
 
   // 1. LẤY GIÁ TRỊ BAN ĐẦU:
@@ -85,6 +239,7 @@ export const updateCustomerProfile = async (
     updateData.gender = isValidValue(gender) ? gender : null;
   if (dob !== undefined) updateData.dob = isValidValue(dob) ? dob : null;
   if (avatarUrl) updateData.avatar_url = avatarUrl;
+  Object.assign(updateData, bodyProfileUpdate);
   updateData.updated_at = new Date();
 
   // 4. Tiến hành cập nhật vào bảng user_profiles
@@ -105,6 +260,7 @@ export const updateCustomerProfile = async (
         : existingProfile.gender,
     dob: updateData.dob !== undefined ? updateData.dob : existingProfile.dob,
     avatar_url: avatarUrl || existingProfile.avatar_url,
+    ...pickBodyProfileFields(updateData, existingProfile),
   };
 
   return {
@@ -134,6 +290,7 @@ export const getCustomerProfile = async (accountId) => {
       avatar_url: profile.avatar_url,
       gender: profile.gender,
       dob: profile.dob,
+      ...pickBodyProfileFields(profile),
       role_id: account.role_id,
       ...([ROLE_IDS.admin, ROLE_IDS.staff].includes(Number(account.role_id))
         ? { identity_card: profile.identity_card, address: profile.address }
@@ -164,6 +321,7 @@ export const getStaffProfile = async (accountId) => {
       gender: profile.gender,
       dob: profile.dob,
       address: profile.address,
+      ...pickBodyProfileFields(profile),
       status: profile.status,
       role_id: account.role_id,
     },
@@ -186,6 +344,7 @@ export const updateStaffProfile = async (
     dob,
     address,
   } = profileData;
+  const bodyProfileUpdate = parseBodyProfileFields(profileData);
   let avatarUrl = null;
 
   const existingProfile =
@@ -258,6 +417,7 @@ export const updateStaffProfile = async (
   if (isValidValue(dob)) updateData.dob = dob;
   if (isValidValue(address)) updateData.address = address.trim();
   if (avatarUrl) updateData.avatar_url = avatarUrl;
+  Object.assign(updateData, bodyProfileUpdate);
   updateData.updated_at = new Date();
 
   if (isValidValue(email)) accountUpdateData.email = email.trim();
@@ -304,6 +464,7 @@ export const updateStaffProfile = async (
         ? updateData.address
         : existingProfile.address,
     avatar_url: avatarUrl || existingProfile.avatar_url,
+    ...pickBodyProfileFields(updateData, existingProfile),
   };
 
   return {
@@ -327,6 +488,7 @@ export const createCustomer = (customerData, avatarFile) => {
 // Tạo tài khoản và hồ sơ với vai trò do endpoint quyết định.
 const createAdminAccount = async (profileData, avatarFile, roleName) => {
   validateAdminProfile(profileData);
+  const bodyProfile = parseBodyProfileFields(profileData);
   const { email, phone, full_name, identity_card, gender, dob, address } =
     profileData;
   let avatarUrl = null;
@@ -401,6 +563,7 @@ const createAdminAccount = async (profileData, avatarFile, roleName) => {
     await UserProfileModel.insertProfile({
       profile_id: profileId,
       account_id: accountId,
+      ...bodyProfile,
       full_name: full_name ? full_name.trim() : null,
       phone_number: phone.trim(),
       identity_card: identity_card ? identity_card.trim() : null,
@@ -495,6 +658,7 @@ export const getProfileDetail = async (profileId) => {
     gender: profile.gender,
     dob: profile.dob,
     address: profile.address,
+    ...pickBodyProfileFields(profile),
     status: profile.accounts?.status || profile.status,
 
     email: profile.accounts ? profile.accounts.email : null,

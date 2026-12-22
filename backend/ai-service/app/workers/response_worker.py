@@ -11,6 +11,7 @@ from app.core.prompts import CHAT_SYSTEM_PROMPT
 from app.schemas.context import PipelineContext, UserPreferenceProfile
 from app.workers.base import BaseWorker
 from app.workers.rewrite_worker import (
+    _extract_alternative_usage_labels,
     _extract_usage_labels,
     _extract_user_measurements,
     _extract_user_usage_context,
@@ -43,8 +44,9 @@ _MEASUREMENT_PREMISE_RE = re.compile(
     r"^\s*(?:với|theo|dựa trên|dựa vào)?\s*(?:chiều cao|cân nặng|số đo|thông số)[^,?]*,\s*",
     flags=re.IGNORECASE,
 )
-_SKU_TOKEN_RE = re.compile(r"\b[A-Za-z]{1,4}\d{2,6}\b")
+_SKU_TOKEN_RE = re.compile(r"\b[A-Za-z]{1,5}[-_]?\d{2,7}\b")
 _MARKDOWN_STRIP_RE = re.compile(r"[*_`]+")
+_NON_ALNUM_SPACE_RE = re.compile(r"[^\w\s]+", re.UNICODE)
 _SINGLE_PRODUCT_ONLY_QUICK_REPLY_RE = re.compile(
     r"(?:tư\s*vấn|chọn|hỏi|xem|bảng|mặc)\s*(?:lại\s*)?(?:chọn\s*)?size"
     r"|\bsize\s*(?:nào|phù\s*hợp|giúp)|\bsố\s*đo\b"
@@ -130,6 +132,35 @@ def _insert_chip_before_other(chips: list[str], label: str) -> list[str]:
     return result[:4]
 
 
+def _is_asking_measurements(focus: str) -> bool:
+    """Return True when the focus question is asking the customer for height, weight, or body measurements."""
+    if not focus:
+        return False
+    focus_cf = focus.casefold()
+    has_measurement_term = any(
+        kw in focus_cf
+        for kw in ("chiều cao", "cân nặng", "số đo", "vòng eo", "vòng ngực", "vòng hông", "chọn size", "tư vấn size")
+    )
+    if not has_measurement_term:
+        return False
+    return any(
+        kw in focus_cf
+        for kw in (
+            "cho mình biết",
+            "cho mình xin",
+            "cho shop",
+            "chia sẻ",
+            "cung cấp",
+            "gửi thêm",
+            "nhắn thêm",
+            "hỏi thêm",
+            "cao bao nhiêu",
+            "nặng bao nhiêu",
+            "bao nhiêu kg",
+        )
+    ) or ("?" in focus and any(kw in focus_cf for kw in ("chọn size", "tư vấn size", "số đo")))
+
+
 def _ensure_single_product_accessory_quick_reply(
     chips: list[str],
     product_count: int,
@@ -137,7 +168,8 @@ def _ensure_single_product_accessory_quick_reply(
     is_accessory_request: bool = False,
     has_active_product: bool | None = None,
 ) -> list[str]:
-    """Ensure 'Gợi ý phụ kiện đi kèm' is present when focused on 1 product, and 'Lên đơn mẫu này' on accessory turns."""
+    """Ensure 'Gợi ý phụ kiện đi kèm' is present when advising 1 product, and 'Lên đơn mẫu này' on accessory turns."""
+    focus = _extract_focus_question(ai_reply)
     if is_accessory_request:
         filtered = [chip for chip in chips if isinstance(chip, str) and not _ACCESSORY_CHIP_RE.search(chip)]
         effective_has_active = (product_count >= 1) if has_active_product is None else has_active_product
@@ -147,10 +179,12 @@ def _ensure_single_product_accessory_quick_reply(
                 for chip in filtered
                 if not _ORDER_CHIP_RE.search(chip) and "size mẫu này" not in chip.casefold()
             ]
+        if not filtered or not _is_accessory_advice_reply(ai_reply):
+            return filtered
         if any(_ORDER_CHIP_RE.search(chip) for chip in filtered):
             return filtered
         return _insert_chip_before_other(filtered, ORDER_QUICK_REPLY)
-    if product_count != 1 or _is_accessory_advice_reply(ai_reply):
+    if product_count != 1 or not chips or _is_accessory_advice_reply(ai_reply) or _is_asking_measurements(focus):
         return chips
     if any(isinstance(chip, str) and _ACCESSORY_CHIP_RE.search(chip) for chip in chips):
         return chips
@@ -201,14 +235,27 @@ def _normalize_match_text(text: str) -> str:
     return " ".join(normalized.split()).casefold()
 
 
+def _strip_accents(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text or "")
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return stripped.replace("đ", "d").replace("Đ", "D")
+
+
 def _extract_sku_tokens(text: str) -> set[str]:
-    return {m.casefold() for m in _SKU_TOKEN_RE.findall(text or "")}
+    return {
+        m.replace("-", "").replace("_", "").casefold()
+        for m in _SKU_TOKEN_RE.findall(text or "")
+    }
 
 
 def _item_mentioned_in_reply(item, normalized_reply: str, reply_skus: set[str]) -> bool:
     if item.product_name:
         norm_name = _normalize_match_text(item.product_name)
         if norm_name and norm_name in normalized_reply:
+            return True
+        plain_name = " ".join(_NON_ALNUM_SPACE_RE.sub(" ", _strip_accents(norm_name)).split())
+        plain_reply = " ".join(_NON_ALNUM_SPACE_RE.sub(" ", _strip_accents(normalized_reply)).split())
+        if plain_name and plain_name in plain_reply:
             return True
     if item.product_id:
         norm_id = _normalize_match_text(str(item.product_id))
@@ -224,10 +271,12 @@ _QUICK_REPLY_OPTIONS: dict[str, list[str]] = {
     "category": ["Set đồ", "Váy / Đầm", "Áo", "Quần"],
     "occasion": ["Đi làm / Công sở", "Đi chơi / Cafe", "Dự tiệc", "Du lịch / Đi biển"],
     "style": ["Năng động trẻ trung", "Thanh lịch tối giản", "Nữ tính dịu dàng", "Cá tính"],
+    "style_refresh": ["Năng động trẻ trung", "Thanh lịch tối giản", "Nữ tính dịu dàng", "Cá tính"],
     "fit_length": ["Váy / Áo dáng ngắn", "Dáng midi / dài", "Phom ôm tôn dáng", "Phom suông / xòe"],
     "color": ["Tông sáng / Pastel", "Tông tối / Trung tính", "Họa tiết nổi bật"],
     "material": ["Chất thoáng mát (voan, cotton)", "Chất đứng phom (tweed, kaki)"],
     "budget": ["Dưới 500k", "500k - 1 triệu", "Trên 1 triệu"],
+    "body_profile": ["Gợi ý luôn không cần số đo"],
 }
 
 _CATEGORY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -246,7 +295,7 @@ _CATEGORY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 _OCCASION_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"đi làm|công sở|văn phòng", re.IGNORECASE), "Đi làm / Công sở"),
     (re.compile(r"đi chơi|cafe|dạo phố|hẹn hò", re.IGNORECASE), "Đi chơi / Cafe"),
-    (re.compile(r"dự tiệc|đi tiệc|tiệc cưới|đám cưới|sự kiện", re.IGNORECASE), "Dự tiệc"),
+    (re.compile(r"dự tiệc|đi tiệc|tiệc cưới|đám cưới|sự kiện|tốt nghiệp|kỷ yếu|bế giảng|khai giảng|lễ hội|họp lớp|tân gia|khai trương|sinh nhật", re.IGNORECASE), "Dự tiệc"),
     (re.compile(r"du lịch|đi biển", re.IGNORECASE), "Du lịch / Đi biển"),
     (re.compile(r"đi học", re.IGNORECASE), "Đi học"),
     (re.compile(r"hằng ngày|hàng ngày|thường ngày|ở nhà", re.IGNORECASE), "Mặc hằng ngày"),
@@ -437,91 +486,12 @@ def _is_asking_to_choose_category(focus: str, focus_cf: str, has_retrieved_items
     return False, []
 
 
-def _align_quick_replies_with_reply(
-    ai_reply: str,
-    chips: list[str],
-    conversation_intent: str = "new_search",
-    retrieved_items: list | None = None,
-    clarify_topic: str = "",
-) -> list[str]:
-    """Ensure LLM quick replies match the exact question asked at the end of ai_reply."""
-    if not chips or conversation_intent in ("compare", "chitchat"):
-        return chips
-    if conversation_intent == "clarify" and clarify_topic not in ("occasion", "category"):
-        return chips
-
-    focus = _extract_focus_question(ai_reply)
-    if not focus:
-        return chips
+def _detect_focus_dimensions(focus: str, has_products: bool) -> list[tuple[str, list[str]]]:
+    """Detect which shopping criteria (category, occasion, style, etc.) the focus question is asking about."""
     focus_cf = focus.casefold()
-    has_products = bool(retrieved_items)
-
-    asks_category, cat_opts = _is_asking_to_choose_category(focus, focus_cf, has_products)
-    occ_opts = _match_ordered_options(focus, _OCCASION_PATTERNS)
-    asks_occasion = len(occ_opts) >= 2 or any(
-        kw in focus_cf for kw in ("dịp nào", "mục đích", "mặc đi đâu", "hoàn cảnh")
-    )
-
-    if asks_occasion and not asks_category:
-        if not any(_match_ordered_options(chip, _OCCASION_PATTERNS) for chip in chips):
-            return (occ_opts or _QUICK_REPLY_OPTIONS["occasion"])[:4]
-
-    if asks_category and not asks_occasion:
-        if not any(_match_ordered_options(chip, _CATEGORY_PATTERNS) for chip in chips):
-            return (cat_opts or _QUICK_REPLY_OPTIONS["category"])[:4]
-
-    # When asking "bạn thích mẫu áo nào..." after showing products, strip nonsensical bare category chips (e.g. ["Áo", "Chân váy"])
-    if has_products and _PICK_RECOMMENDED_ITEM_RE.search(focus):
-        bare_category_labels = {
-            "áo", "quần", "chân váy", "váy / đầm", "váy", "đầm", "set đồ", "set bộ", "áo khoác",
-        }
-        cleaned = [c for c in chips if c.strip().casefold() not in bare_category_labels]
-        if cleaned:
-            return cleaned
-        return ["Lọc theo tầm giá", "Xem mẫu khác nhé"]
-
-    return chips
-
-
-def _build_contextual_quick_replies(
-    ai_reply: str,
-    retrieved_items: list,
-    conversation_intent: str = "new_search",
-    is_accessory_request: bool = False,
-    has_active_product: bool | None = None,
-    clarify_topic: str = "",
-) -> list[str]:
-    if conversation_intent in ("compare", "chitchat"):
-        return []
-    if conversation_intent == "clarify":
-        if clarify_topic in _QUICK_REPLY_OPTIONS:
-            return list(_QUICK_REPLY_OPTIONS[clarify_topic])
-        return []
-    if is_accessory_request:
-        if has_active_product is False:
-            focus_cf = _extract_focus_question(ai_reply).casefold()
-            if any(kw in focus_cf for kw in ("dịp nào", "bối cảnh", "hoàn cảnh", "mặc đi đâu")):
-                return list(_QUICK_REPLY_OPTIONS["occasion"])
-            return []
-        return ["Tư vấn chọn size mẫu này", ORDER_QUICK_REPLY, "Xem mẫu khác nhé"]
-
-    focus = _extract_focus_question(ai_reply)
-    if not focus:
-        return []
-    focus_cf = focus.casefold()
-
-    # 1. Đề xuất phối đồ / kết hợp trang phục (chỉ khi là câu đề nghị Có/Không, không phải câu hỏi "mẫu nào")
-    if (
-        any(kw in focus_cf for kw in ("phối cùng", "áo phối", "kết hợp", "mix đồ", "phối đồ", "mặc cùng"))
-        and not _PICK_RECOMMENDED_ITEM_RE.search(focus)
-        and any(kw in focus_cf for kw in ("có muốn", "muốn mình", "gợi ý thêm", "không ạ", "chưa ạ"))
-    ):
-        return ["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"]
-
-    # 2. Phân tích đúng tiêu chí mà câu hỏi cuối cùng đang hỏi (tránh lan man sang tiêu chí khác)
     dimension_matches: list[tuple[str, list[str]]] = []
 
-    asks_category, cat_opts = _is_asking_to_choose_category(focus, focus_cf, bool(retrieved_items))
+    asks_category, cat_opts = _is_asking_to_choose_category(focus, focus_cf, has_products)
     if asks_category:
         dimension_matches.append(("category", cat_opts[:4]))
 
@@ -566,45 +536,212 @@ def _build_contextual_quick_replies(
     if any(kw in focus_cf for kw in ("ngân sách", "tầm giá", "mức giá", "khoảng giá", "bao nhiêu tiền")):
         dimension_matches.append(("budget", _QUICK_REPLY_OPTIONS["budget"]))
 
-    if dimension_matches:
-        if len(dimension_matches) == 1:
-            return dimension_matches[0][1][:4]
-        if dimension_matches[0][0] == "category" and not retrieved_items:
-            return dimension_matches[0][1][:4]
-        combined: list[str] = []
-        for _, opts in dimension_matches[:2]:
-            for opt in opts[:2]:
-                if opt not in combined:
-                    combined.append(opt)
-        return combined[:4]
+    return dimension_matches
 
-    # 3. Hỏi số đo / chiều cao / cân nặng để chọn size (chỉ khi thực sự đang hỏi xin số đo cho 1 sản phẩm)
-    product_count = len(retrieved_items or [])
-    has_measurement_term = any(
-        kw in focus_cf
-        for kw in ("chiều cao", "cân nặng", "số đo", "vòng eo", "vòng ngực", "vòng hông", "chọn size", "tư vấn size")
-    )
-    asks_for_measurement = any(
-        kw in focus_cf
-        for kw in (
-            "cho mình biết",
-            "cho mình xin",
-            "cho shop",
-            "chia sẻ",
-            "cung cấp",
-            "gửi thêm",
-            "nhắn thêm",
-            "hỏi thêm",
-            "cao bao nhiêu",
-            "nặng bao nhiêu",
-            "bao nhiêu kg",
+
+def _chip_matches_dimension(chip: str, dim: str) -> bool:
+    """Return True if a quick-reply chip text belongs to the given criterion dimension."""
+    chip_cf = (chip or "").casefold()
+    if dim == "category":
+        return bool(_match_ordered_options(chip, _CATEGORY_PATTERNS))
+    if dim == "occasion":
+        return bool(_match_ordered_options(chip, _OCCASION_PATTERNS))
+    if dim == "style":
+        return bool(_match_ordered_options(chip, _STYLE_PATTERNS))
+    if dim == "fit_length":
+        return bool(
+            _match_ordered_options(chip, _LENGTH_PATTERNS)
+            or _match_ordered_options(chip, _FIT_PATTERNS)
+            or "cả hai" in chip_cf
         )
-    ) or ("?" in focus and any(kw in focus_cf for kw in ("chọn size", "tư vấn size", "số đo")))
-    if has_measurement_term and asks_for_measurement:
-        if product_count == 1:
-            return ["Để mình gửi số đo", "Tư vấn kỹ hơn mẫu này", ACCESSORY_QUICK_REPLY, "Xem mẫu khác nhé"]
-        if product_count == 0:
+    if dim == "color":
+        return bool(
+            _match_ordered_options(chip, _COLOR_PATTERNS)
+            or any(kw in chip_cf for kw in ("màu", "tông", "pastel", "họa tiết", "trắng", "đen", "be", "kem", "hồng", "xanh", "đỏ", "nâu", "vàng", "tím"))
+        )
+    if dim == "material":
+        return any(kw in chip_cf for kw in ("chất", "thoáng mát", "đứng phom", "voan", "cotton", "tweed", "kaki", "lụa", "linen", "ren", "thun"))
+    if dim == "budget":
+        return any(kw in chip_cf for kw in ("dưới", "trên", "triệu", "00k", "tầm giá", "ngân sách", "giá"))
+    return False
+
+
+def _combine_dimension_options(dimension_matches: list[tuple[str, list[str]]], has_products: bool) -> list[str]:
+    if len(dimension_matches) == 1:
+        return dimension_matches[0][1][:4]
+    if dimension_matches[0][0] == "category" and not has_products:
+        return dimension_matches[0][1][:4]
+    combined: list[str] = []
+    for _, opts in dimension_matches[:2]:
+        for opt in opts[:2]:
+            if opt not in combined:
+                combined.append(opt)
+    return combined[:4]
+
+
+_ALL_DIMENSIONS = ("category", "occasion", "style", "fit_length", "color", "material", "budget")
+_FOCUS_STOPWORDS = {
+    "và", "hay", "hoặc", "như", "thế", "nào", "của", "cho", "bạn", "mình", "shop",
+    "selene", "mẫu", "này", "đó", "kia", "khác", "nhé", "ạ", "vậy", "thì", "là",
+    "có", "không", "được", "để", "với", "cùng", "đi", "mặc", "xem", "tìm", "mua",
+    "chọn", "lọc", "gợi", "ý", "thêm", "hơn", "nhất", "rất", "quá", "lắm",
+}
+
+
+def _chip_overlaps_focus(chip: str, focus_cf: str) -> bool:
+    """Return True if the chip's meaningful terms appear directly in the AI's focus question."""
+    words = [
+        w
+        for w in re.findall(r"[\w]+", (chip or "").casefold())
+        if len(w) >= 2 and w not in _FOCUS_STOPWORDS
+    ]
+    if not words:
+        return False
+    hits = sum(1 for w in words if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", focus_cf))
+    return hits >= 2 or (len(words) == 1 and hits == 1 and len(words[0]) >= 4)
+
+
+def _chip_belongs_to_unasked_dimension(chip: str, asked_dims: list[str]) -> bool:
+    """Return True if the chip clearly belongs to a criterion dimension that was NOT asked."""
+    return any(
+        dim not in asked_dims and _chip_matches_dimension(chip, dim)
+        for dim in _ALL_DIMENSIONS
+    )
+
+
+def _align_quick_replies_with_reply(
+    ai_reply: str,
+    chips: list[str],
+    conversation_intent: str = "new_search",
+    retrieved_items: list | None = None,
+    clarify_topic: str = "",
+) -> list[str]:
+    """Ensure LLM quick replies match the exact question asked at the end of ai_reply."""
+    if conversation_intent in ("compare", "chitchat"):
+        return []
+    if conversation_intent == "clarify":
+        if clarify_topic in ("measurement", "size_guide", "policy", "general_advice"):
             return []
+        if clarify_topic == "body_profile":
+            return ["Gợi ý luôn không cần số đo"]
+
+    focus = _extract_focus_question(ai_reply)
+    if not focus:
+        return []
+    focus_cf = focus.casefold()
+    has_products = bool(retrieved_items)
+
+    # Asking for measurements: let the customer type height/weight instead of showing unrelated buttons
+    if _is_asking_measurements(focus):
+        return []
+
+    if not chips:
+        dimension_matches = _detect_focus_dimensions(focus, has_products)
+        if dimension_matches:
+            return _combine_dimension_options(dimension_matches, has_products)
+        return []
+
+    # Pairing yes/no offer
+    if (
+        any(kw in focus_cf for kw in ("phối cùng", "áo phối", "kết hợp", "mix đồ", "phối đồ", "mặc cùng"))
+        and not _PICK_RECOMMENDED_ITEM_RE.search(focus)
+        and any(kw in focus_cf for kw in ("có muốn", "muốn mình", "gợi ý thêm", "không ạ", "chưa ạ"))
+    ):
+        has_yes_no = any(
+            any(kw in c.casefold() for kw in ("có", "không", "gợi ý", "xem mẫu khác"))
+            for c in chips
+        )
+        if not has_yes_no:
+            return ["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"]
+
+    dimension_matches = _detect_focus_dimensions(focus, has_products)
+    if dimension_matches:
+        asked_dims = [dim for dim, _ in dimension_matches]
+        matching_chips = [
+            chip
+            for chip in chips
+            if any(_chip_matches_dimension(chip, dim) for dim in asked_dims)
+            or (_chip_overlaps_focus(chip, focus_cf) and not _chip_belongs_to_unasked_dimension(chip, asked_dims))
+        ]
+        if len(matching_chips) >= 2:
+            return matching_chips[:4]
+        fallback_opts = _combine_dimension_options(dimension_matches, has_products)
+        if matching_chips:
+            merged = list(matching_chips)
+            seen_cf = {c.casefold() for c in merged}
+            for opt in fallback_opts:
+                opt_cf = opt.casefold()
+                if opt_cf not in seen_cf and not any(opt_cf in m or m in opt_cf for m in seen_cf):
+                    merged.append(opt)
+                    seen_cf.add(opt_cf)
+                if len(merged) >= 4:
+                    break
+            return merged
+        return fallback_opts
+
+    # When asking "bạn thích mẫu áo nào..." after showing products, strip nonsensical bare category chips (e.g. ["Áo", "Chân váy"])
+    if has_products and _PICK_RECOMMENDED_ITEM_RE.search(focus):
+        bare_category_labels = {
+            "áo", "quần", "chân váy", "váy / đầm", "váy", "đầm", "set đồ", "set bộ", "áo khoác",
+        }
+        cleaned = [c for c in chips if c.strip().casefold() not in bare_category_labels]
+        if cleaned:
+            return cleaned
+        return ["Lọc theo tầm giá", "Xem mẫu khác nhé"] if len(retrieved_items or []) >= 2 else ["Tư vấn chọn size mẫu này", "Xem mẫu khác nhé"]
+
+    if not has_products and "?" not in ai_reply and not any(
+        kw in focus_cf for kw in ("bạn có muốn", "muốn mình", "gợi ý thêm", "xem thêm", "không ạ", "chưa ạ")
+    ):
+        return []
+
+    return chips
+
+
+def _build_contextual_quick_replies(
+    ai_reply: str,
+    retrieved_items: list,
+    conversation_intent: str = "new_search",
+    is_accessory_request: bool = False,
+    has_active_product: bool | None = None,
+    clarify_topic: str = "",
+) -> list[str]:
+    if conversation_intent in ("compare", "chitchat"):
+        return []
+    if conversation_intent == "clarify":
+        if clarify_topic in _QUICK_REPLY_OPTIONS:
+            return list(_QUICK_REPLY_OPTIONS[clarify_topic])
+        return []
+
+    focus = _extract_focus_question(ai_reply)
+    if is_accessory_request:
+        focus_cf = focus.casefold()
+        if any(kw in focus_cf for kw in ("dịp nào", "bối cảnh", "hoàn cảnh", "mặc đi đâu")):
+            return list(_QUICK_REPLY_OPTIONS["occasion"])
+        if has_active_product is False or not _is_accessory_advice_reply(ai_reply):
+            return []
+        return ["Tư vấn chọn size mẫu này", ORDER_QUICK_REPLY, "Xem mẫu khác nhé"]
+
+    if not focus:
+        return []
+    focus_cf = focus.casefold()
+
+    # 1. Đề xuất phối đồ / kết hợp trang phục (chỉ khi là câu đề nghị Có/Không, không phải câu hỏi "mẫu nào")
+    if (
+        any(kw in focus_cf for kw in ("phối cùng", "áo phối", "kết hợp", "mix đồ", "phối đồ", "mặc cùng"))
+        and not _PICK_RECOMMENDED_ITEM_RE.search(focus)
+        and any(kw in focus_cf for kw in ("có muốn", "muốn mình", "gợi ý thêm", "không ạ", "chưa ạ"))
+    ):
+        return ["Có, gợi ý giúp mình", "Không cần đâu", "Xem mẫu khác nhé"]
+
+    # 2. Phân tích đúng tiêu chí mà câu hỏi cuối cùng đang hỏi (tránh lan man sang tiêu chí khác)
+    dimension_matches = _detect_focus_dimensions(focus, bool(retrieved_items))
+    if dimension_matches:
+        return _combine_dimension_options(dimension_matches, bool(retrieved_items))
+
+    # 3. Hỏi số đo / chiều cao / cân nặng để chọn size: để khách tự nhập số đo, không gợi ý nút lan man
+    product_count = len(retrieved_items or [])
+    if _is_asking_measurements(focus):
+        return []
 
     # 4. Đang gợi ý danh sách sản phẩm (2+ sản phẩm: không gợi ý tư vấn size, chốt đơn, phụ kiện, so sánh)
     if product_count >= 2:
@@ -629,6 +766,22 @@ def _format_fallback_reply(context: PipelineContext) -> str:
     if context.conversation_intent == "clarify":
         cat_phrase = f" các mẫu {context.active_category_label.lower()}" if context.active_category_label else " sản phẩm"
         topic = context.clarify_topic
+        if topic == "body_profile":
+            target_phrase = (
+                f"các mẫu **{context.active_category_label.lower()}**"
+                if context.active_category_label
+                else "trang phục"
+            )
+            usage_ctx = _extract_user_usage_context(context.original_message, context.history)
+            usage_phrase = f" cho dịp **{usage_ctx}**" if usage_ctx else ""
+            return (
+                f"Dạ vâng ạ! Để Selene tư vấn {target_phrase}{usage_phrase} thật chuẩn vóc dáng và tôn lên ưu điểm của bạn, "
+                "bạn chia sẻ giúp mình một vài thông tin cá nhân trước nhé:\n"
+                "- **Chiều cao & cân nặng** (hoặc số đo 3 vòng nếu tiện)\n"
+                "- **Dáng người** (vd: đồng hồ cát, quả lê, quả táo, hình chữ nhật, tam giác ngược)\n"
+                "- **Tông da** & **điểm muốn che / tiêu chuẩn riêng** (nếu có)\n\n"
+                "Bạn chỉ cần nhắn ngắn gọn các thông tin tiện chia sẻ, Selene sẽ gợi ý ngay các mẫu phù hợp nhất cho bạn nhé! ✨"
+            )
         if topic == "occasion":
             if context.active_category_label:
                 return (
@@ -649,6 +802,30 @@ def _format_fallback_reply(context: PipelineContext) -> str:
             return f"Bạn ưu tiên chất liệu nào cho{cat_phrase} để Selene lọc giúp bạn ạ?"
         if topic == "style":
             return f"Bạn muốn lọc{cat_phrase} theo phong cách nào ạ?"
+        if topic == "style_refresh":
+            prefs = context.user_preferences
+            current_styles = list(prefs.preferred_styles or []) if prefs else []
+            if current_styles:
+                style_labels = {
+                    "cong_so": "công sở / thanh lịch",
+                    "nang_dong": "năng động",
+                    "nu_tinh": "nữ tính",
+                    "du_tiec": "dự tiệc sang trọng",
+                    "di_bien": "đi biển / phóng khoáng",
+                    "thanh_lich": "thanh lịch",
+                    "toi_gian": "tối giản",
+                    "ca_tinh": "cá tính",
+                }
+                mapped = [style_labels.get(s, s.replace("_", " ")) for s in current_styles[:2]]
+                style_hint = ", ".join(mapped)
+                return (
+                    f"Selene rất hào hứng cùng bạn làm mới tủ đồ! Bình thường bạn hay thiên về nét {style_hint} — "
+                    "lần này bạn muốn thử chuyển sang phong cách mới nào (vd: năng động trẻ trung, thanh lịch tối giản, nữ tính dịu dàng hay cá tính nổi bật) để Selene chọn riêng cho bạn nhé?"
+                )
+            return (
+                "Rất tuyệt khi bạn muốn làm mới phong cách! Để Selene gợi ý đúng gu và tôn dáng bạn nhất, "
+                "bạn đang muốn thử hướng phong cách mới nào (như năng động trẻ trung, thanh lịch tối giản, nữ tính dịu dàng hay cá tính) ạ?"
+            )
         if topic == "fit_length":
             return f"Bạn thích phom dáng hay độ dài như thế nào cho{cat_phrase} ạ?"
         if topic == "size_guide":
@@ -782,7 +959,18 @@ def _format_fallback_reply(context: PipelineContext) -> str:
         )
 
     if context.category_exhausted and context.active_category_label:
-        cat_lower = context.active_category_label.lower()
+        substyle_suffix = {
+            "quan_short": " quần ngắn / quần short",
+            "quan_dai": " quần dài",
+            "chan_vay": " chân váy",
+        }.get(context.active_substyle, "")
+        cat_lower = f"{context.active_category_label.lower()}{substyle_suffix}"
+        if context.active_category == "set_bo" and context.active_substyle:
+            return (
+                f"Hiện tại Selene đã hết thêm mẫu {cat_lower} tương đương đang còn hàng rồi ạ. "
+                f"Bạn có muốn xem chi tiết hơn mẫu ở trên, hay tham khảo thêm các mẫu set bộ kiểu khác "
+                f"(như set bộ quần dài hoặc chân váy) không ạ?"
+            )
         alt_suggestions = [
             label
             for key, label in (
@@ -819,19 +1007,38 @@ def _format_fallback_reply(context: PipelineContext) -> str:
             "Bạn cho mình biết thêm loại trang phục hoặc phong cách bạn đang tìm nhé!"
         )
 
-    lines = ["Selene tìm thấy một số sản phẩm phù hợp cho bạn:"]
-    for item in context.retrieved_items[:5]:
+    prefs = context.user_preferences
+    if prefs and prefs.has_body_profile:
+        traits = []
+        if prefs.height is not None:
+            h_int = int(prefs.height) if float(prefs.height).is_integer() else prefs.height
+            traits.append(f"cao {h_int}cm")
+        if prefs.weight is not None:
+            w_int = int(prefs.weight) if float(prefs.weight).is_integer() else prefs.weight
+            traits.append(f"nặng {w_int}kg")
+        if prefs.body_shape:
+            traits.append(f"dáng {prefs.body_shape.lower()}")
+        if prefs.skin_tone:
+            traits.append(f"tông da {prefs.skin_tone.lower()}")
+        trait_str = f" ({', '.join(traits)})" if traits else ""
+        size_str = f" — gợi ý tham khảo **{prefs.recommended_size}**" if prefs.recommended_size else ""
+        lines = [f"Dựa trên thông tin vóc dáng của bạn{trait_str}{size_str}, Selene gợi ý các mẫu phù hợp nhất:"]
+    else:
+        lines = ["Selene tìm thấy một số sản phẩm phù hợp cho bạn:"]
+    fallback_items = context.retrieved_items[:4]
+    for idx, item in enumerate(fallback_items, start=1):
         name = item.product_name or item.text or f"Sản phẩm {item.id}"
-        price = item.discount_price or item.original_price
-        price_str = f" - {int(price):,}đ".replace(",", ".") if price else ""
-        category_str = f" ({item.category_name})" if item.category_name else ""
-        stock_str = ""
-        if item.payload.get("stock_verified"):
-            if item.payload.get("in_stock") is False:
-                stock_str = " [Tạm hết hàng]"
-            elif item.payload.get("total_stock"):
-                stock_str = f" [Còn {int(item.payload['total_stock'])} sản phẩm]"
-        lines.append(f"- {name}{category_str}{price_str}{stock_str}")
+        raw_desc = (item.description or "").strip()
+        if raw_desc:
+            first_sentence = re.split(r"(?<=[.!?])\s+", " ".join(raw_desc.split()))[0]
+            summary = first_sentence[:90].rstrip(" ,;:-") + ("..." if len(first_sentence) > 90 else "")
+        elif item.category_name:
+            summary = f"Thiết kế thuộc dòng {item.category_name.lower()}, dễ mặc và tôn dáng."
+        else:
+            summary = "Thiết kế thanh lịch, dễ ứng dụng trong nhiều hoàn cảnh."
+        if item.payload.get("stock_verified") and item.payload.get("in_stock") is False:
+            summary = f"{summary} (Tạm hết hàng)"
+        lines.append(f"{idx}. **{name}**: {summary}")
     if (
         context.conversation_intent in ("new_search", "alternative")
         and not context.images
@@ -914,6 +1121,10 @@ def _format_order_confirm_reply(context: PipelineContext) -> tuple[str, list[str
             listed_lines.append(f"{idx}. **{name}**")
     listed = "\n".join(listed_lines)
     measurements = _extract_user_measurements(context.original_message, context.history)
+    if measurements.get("height_cm") is None and context.user_preferences.height is not None:
+        measurements["height_cm"] = int(round(context.user_preferences.height))
+    if measurements.get("weight_kg") is None and context.user_preferences.weight is not None:
+        measurements["weight_kg"] = context.user_preferences.weight
     size_advice = _advise_size_from_measurements(measurements)
 
     if context.clarify_topic == "order_remove":
@@ -975,6 +1186,10 @@ def _format_order_handoff_reply(context: PipelineContext) -> str:
         if str(name).strip() and not _is_non_product_label(str(name))
     ]
     measurements = _extract_user_measurements(context.original_message, context.history)
+    if measurements.get("height_cm") is None and context.user_preferences.height is not None:
+        measurements["height_cm"] = int(round(context.user_preferences.height))
+    if measurements.get("weight_kg") is None and context.user_preferences.weight is not None:
+        measurements["weight_kg"] = context.user_preferences.weight
     size_advice = _advise_size_from_measurements(measurements)
     size_note = f"\n{size_advice}\n" if size_advice else ""
 
@@ -1042,6 +1257,29 @@ class ResponseWorker(BaseWorker):
 
         has_active_product = bool(context.active_product_names or context.retrieved_items)
 
+        # Các bước hỏi tiêu chí lọc / xin số đo có câu hỏi và quick replies chuẩn xác:
+        # trả lời trực tiếp không qua LLM để tránh LLM bị nhiễu bởi lịch sử sản phẩm trước đó.
+        if context.conversation_intent == "clarify" and context.clarify_topic in (
+            "budget",
+            "color",
+            "material",
+            "style",
+            "fit_length",
+            "measurement",
+        ):
+            context.reply = _format_fallback_reply(context)
+            context.source = "clarify-template"
+            context.retrieved_items = []
+            context.quick_replies = _build_contextual_quick_replies(
+                context.reply,
+                context.retrieved_items,
+                context.conversation_intent,
+                is_accessory_request=context.is_accessory_request,
+                has_active_product=has_active_product,
+                clarify_topic=context.clarify_topic,
+            )
+            return context
+
         if not self.llm_client.is_configured():
             context.reply = _format_fallback_reply(context)
             context.source = "handoff" if context.handoff_to_staff else "qdrant-fallback"
@@ -1077,7 +1315,7 @@ class ResponseWorker(BaseWorker):
                 return any(n in name_cf or name_cf in n for n in active_names_cf)
             return False
 
-        desc_limit = 1000 if context.is_accessory_request else 500
+        desc_limit = 1000 if context.is_accessory_request else 800
         retrieved_payload = [
             {
                 "product_id": item.product_id,
@@ -1086,15 +1324,18 @@ class ResponseWorker(BaseWorker):
                 "price": item.discount_price or item.original_price,
                 "sizes": item.payload.get("sizes"),
                 "colors": item.payload.get("colors"),
+                "materials": item.payload.get("materials"),
                 "length": item.payload.get("length"),
                 "fit": item.payload.get("fit"),
                 "styles": item.payload.get("styles"),
+                "rerank_score": item.payload.get("rerank_score"),
                 "stock_verified": bool(item.payload.get("stock_verified", False)),
                 "in_stock": item.payload.get("in_stock"),
                 "total_stock": item.payload.get("total_stock"),
                 "available_variants": item.payload.get("available_variants"),
                 "out_of_stock_sizes": item.payload.get("out_of_stock_sizes"),
                 "is_active_in_conversation": _is_active_item(item),
+                "personalization_reasons": item.payload.get("personalization_reasons") or [],
                 "description": (
                     item.description
                     or item.text
@@ -1105,16 +1346,81 @@ class ResponseWorker(BaseWorker):
             for item in context.retrieved_items
         ]
         user_usage_context = _extract_user_usage_context(context.original_message, context.history)
+        user_body_profile = (
+            {
+                "height_cm": prefs.height,
+                "weight_kg": prefs.weight,
+                "bust_cm": prefs.bust,
+                "waist_cm": prefs.waist,
+                "hip_cm": prefs.hip,
+                "body_shape": prefs.body_shape or None,
+                "skin_tone": prefs.skin_tone or None,
+                "body_concerns": prefs.body_concerns,
+                "usual_sizes": prefs.profile_usual_sizes or prefs.usual_sizes or None,
+                "recommended_size": prefs.recommended_size or None,
+                "body_styling_guidelines": prefs.body_styling_guidelines,
+                "source": prefs.body_profile_source,
+            }
+            if prefs.has_body_profile
+            else None
+        )
+        user_style_preferences = (
+            {
+                "preferred_styles": prefs.preferred_styles,
+                "preferred_colors": prefs.preferred_colors,
+                "preferred_categories": prefs.preferred_categories,
+                "preferred_fits": prefs.preferred_fits,
+                "preferred_lengths": prefs.preferred_lengths,
+                "price_range": prefs.price_range,
+            }
+            if (
+                prefs.preferred_styles
+                or prefs.preferred_colors
+                or prefs.preferred_categories
+                or prefs.preferred_fits
+                or prefs.preferred_lengths
+                or prefs.price_range
+            )
+            else None
+        )
+        ref_profile = context.reference_product_profile or {}
+        reference_product_summary = (
+            {
+                "product_name": ref_profile.get("product_name") or context.reference_product_name,
+                "category": ref_profile.get("category_label") or context.active_category_label or None,
+                "substyle": ref_profile.get("substyle") or context.active_substyle or None,
+                "top_type": ref_profile.get("top_type") or None,
+                "length": ref_profile.get("length") or None,
+                "fit": ref_profile.get("fit") or None,
+                "material": ref_profile.get("material") or None,
+                "materials": ref_profile.get("materials") or None,
+                "silhouettes": ref_profile.get("silhouette_labels") or None,
+                "product_line": ref_profile.get("product_line") or None,
+                "design_summary": ref_profile.get("design_excerpt") or ref_profile.get("summary") or None,
+                "summary": ref_profile.get("summary") or None,
+            }
+            if (ref_profile or context.reference_product_name)
+            else None
+        )
         user_payload_dict = {
             "question": context.original_message,
             "conversation_intent": context.conversation_intent,
             "clarify_topic": context.clarify_topic or None,
             "price_filter": context.price_filter,
             "active_category": context.active_category_label or None,
+            "active_substyle": context.active_substyle or None,
+            "reference_product": reference_product_summary,
             "usage_context": user_usage_context or None,
             "category_exhausted": context.category_exhausted,
+            "must_have_constraints": context.must_have_constraints,
+            "constraints_unmatched": context.constraints_unmatched,
             "excluded_products": context.excluded_product_names,
             "personalization_mode": personalization_mode,
+            "context_signals": prefs.context_signals or None,
+            "avoided_traits": prefs.avoided_traits or None,
+            "has_body_profile": prefs.has_body_profile,
+            "user_body_profile": user_body_profile,
+            "user_style_preferences": user_style_preferences,
             "is_vague_query": context.is_vague_query,
             "is_accessory_request": context.is_accessory_request,
             "missing_dimensions": prefs.missing_dimensions,
@@ -1176,10 +1482,13 @@ class ResponseWorker(BaseWorker):
                 f"Khách hàng đang ở bước hỏi thông tin hoặc yêu cầu lọc chưa có giá trị cụ thể (`clarify_topic`: `{context.clarify_topic}`){cat_note}.\n"
                 "- **TUYỆT ĐỐI KHÔNG** gợi ý, liệt kê hay nhắc tên bất kỳ sản phẩm nào của cửa hàng.\n"
                 "- Hãy trả lời ngắn gọn, tự nhiên, đúng trọng tâm theo `clarify_topic`:\n"
+                "  * `body_profile`: khách đang nhờ tư vấn trang phục cá nhân hóa nhưng CHƯA có thông tin vóc dáng / tiêu chuẩn cá nhân. Hãy mở đầu thật thân thiện (ghi nhận loại trang phục hoặc dịp mặc nếu khách đã nêu; nếu khách có gửi kèm ảnh, hãy ghi nhận ngắn gọn loại trang phục và màu sắc chính trong ảnh), rồi hỏi khéo khách chia sẻ: **chiều cao, cân nặng (hoặc số đo 3 vòng)**, **dáng người** (đồng hồ cát / quả lê / quả táo / hình chữ nhật / tam giác ngược), **tông da** và **điểm muốn che / tiêu chuẩn riêng** (nếu có) trước khi bắt đầu tư vấn; TUYỆT ĐỐI KHÔNG gợi ý sản phẩm nào ở lượt này; kèm `<<QUICK_REPLIES>>[\"Gợi ý luôn không cần số đo\"]<</QUICK_REPLIES>>`.\n"
                 "  * `occasion`: ghi nhận tự nhiên loại trang phục khách vừa chọn (nếu có `active_category`), rồi CHỈ hỏi ĐÚNG 1 CÂU ngắn gọn về **hoàn cảnh / dịp sử dụng trang phục** (đi làm, đi chơi, dự tiệc, mặc hằng ngày...) để tư vấn sát nhất; TUYỆT ĐỐI KHÔNG gợi ý sản phẩm nào ở lượt này; kèm `<<QUICK_REPLIES>>[\"Đi làm / Công sở\", \"Đi chơi / Cafe\", \"Dự tiệc\", \"Mặc hằng ngày\"]<</QUICK_REPLIES>>`.\n"
                 "  * `budget`: hỏi khách muốn lọc trong tầm giá nào (kèm `<<QUICK_REPLIES>>[\"Dưới 500k\", \"500k - 1 triệu\", \"Trên 1 triệu\"]<</QUICK_REPLIES>>`).\n"
                 "  * `measurement`: mời khách nhắn chiều cao, cân nặng (hoặc số đo) để chọn size chuẩn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
+                "  * `category_choice`: khách đang phân vân hoặc nêu lựa chọn giữa nhiều loại trang phục (vd: chân váy hoặc quần, đầm hay set bộ...). Hãy hỏi ngắn gọn xem khách muốn mua/xem loại nào trước để Selene tư vấn sát nhất; TUYỆT ĐỐI KHÔNG gợi ý sản phẩm nào ở lượt này; đưa đúng các loại trang phục khách đang cân nhắc (kèm \"Gợi ý cả hai\" nếu phù hợp) vào `<<QUICK_REPLIES>>`.\n"
                 "  * `color` / `material` / `style` / `fit_length`: hỏi lại tiêu chí tương ứng và đưa đúng 2–4 lựa chọn thuộc tiêu chí đó trong `<<QUICK_REPLIES>>`.\n"
+                "  * `style_refresh`: khách muốn **thay đổi / làm mới phong cách** nhưng chưa nêu rõ phong cách mới hay loại trang phục cụ thể. Hãy đồng cảm và hào hứng đồng hành như một stylist riêng: nếu đã có `user_style_preferences` / `user_body_profile` / ngữ cảnh trước đó, hãy lồng ghép khéo léo một chi tiết thật tự nhiên (vd: nhận xét nhẹ gu quen thuộc hoặc vóc dáng của khách để tạo cảm giác được thấu hiểu, tuyệt đối không nói lộ liễu kiểu 'hệ thống thấy bạn hay mua'); rồi CHỈ hỏi ĐÚNG 1 CÂU ngắn gọn xem khách muốn thử **hướng phong cách mới nào**; kèm `<<QUICK_REPLIES>>[\"Năng động trẻ trung\", \"Thanh lịch tối giản\", \"Nữ tính dịu dàng\", \"Cá tính\"]<</QUICK_REPLIES>>`.\n"
                 "  * `size_guide`: trình bày rõ bảng size chuẩn của Selene và mời khách gửi số đo nếu cần tư vấn, kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
                 "  * `policy`: trả lời chính xác, rõ ràng, thân thiện dựa trên mục **Chính sách chính thức của cửa hàng Selene** ở trên (đổi trả & hoàn tiền, thanh toán, hủy đơn hàng). Nếu câu hỏi thuộc nội dung chưa có trong chính sách trên, cần tra cứu/xử lý đơn hàng cụ thể hoặc chưa rõ: KHÔNG tự bịa, hãy thông báo lịch sự rằng Selene xin phép chuyển sang **nhân viên hỗ trợ Selene** và thêm thẻ `<<HANDOFF_TO_STAFF>>` ở cuối câu trả lời; kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`.\n"
                 "  * `general_advice`: trả lời ngắn gọn, hữu ích đúng câu hỏi chung (nếu chưa rõ hoặc cần nhân viên kiểm tra, chuyển sang nhân viên kèm `<<HANDOFF_TO_STAFF>>`), kèm `<<QUICK_REPLIES>>[]<</QUICK_REPLIES>>`."
@@ -1313,12 +1622,113 @@ class ResponseWorker(BaseWorker):
             and context.retrieved_items
         ):
             cat_lower = context.active_category_label.lower()
+            alt_usage_context = user_usage_context
+            if not alt_usage_context:
+                alt_usage_labels = _extract_alternative_usage_labels(
+                    context.original_message,
+                    context.history,
+                    context.active_category,
+                )
+                if alt_usage_labels:
+                    alt_usage_context = alt_usage_labels[0]
+                    user_usage_context = alt_usage_context
+            alt_constraints: list[str] = []
+            alt_colors = (context.explicit_override_traits or {}).get("colors") or []
+            if alt_colors:
+                alt_constraints.append(f"màu sắc đang tư vấn: {', '.join(alt_colors)}")
+            if alt_usage_context:
+                alt_constraints.append(f"hoàn cảnh mặc: {alt_usage_context}")
+            constraint_note = ""
+            if alt_constraints:
+                constraint_str = "; ".join(alt_constraints)
+                if context.color_constraint_unmatched and alt_colors:
+                    color_str = ", ".join(alt_colors)
+                    constraint_note = (
+                        f" Đặc biệt, khách đang giữ yêu cầu ({constraint_str}), nhưng hiện tại `qdrant_results` "
+                        f"KHÔNG CÒN thêm mẫu {cat_lower} nào khác có màu {color_str}. "
+                        f"BẮT BUỘC phải nói rõ với khách rằng Selene hiện chưa có thêm mẫu {cat_lower} màu {color_str} khác ngoài các mẫu đã giới thiệu, "
+                        f"trước khi gợi ý nhẹ nhàng các màu thay thế gần nhất trong `qdrant_results` (tuyệt đối không nói nhầm mẫu màu khác là màu {color_str})."
+                    )
+                else:
+                    constraint_note = (
+                        f" Đặc biệt, BẮT BUỘC bám sát đúng ngữ cảnh/tiêu chí ngay trước đó ({constraint_str}): "
+                        "ưu tiên tuyệt đối các sản phẩm khớp đúng màu sắc/hoàn cảnh này trong `qdrant_results`; "
+                        "CHỈ gợi ý mẫu khác màu nếu `qdrant_results` không còn mẫu nào khớp màu đang tư vấn (và phải nói rõ cho khách biết trước khi gợi ý màu thay thế)."
+                    )
             system_prompt = (
                 f"{system_prompt}\n\n"
                 f"LƯU Ý NGỮ CẢNH BẮT BUỘC: Khách hàng đang muốn xem các mẫu {cat_lower} khác nối tiếp lượt trước. "
                 f"Hãy mở đầu nối mạch đúng loại trang phục (vd: 'Selene gợi ý thêm cho bạn một số mẫu {cat_lower} khác:') "
-                f"và CHỈ giới thiệu các mẫu có trong `qdrant_results`, KHÔNG lặp lại các mẫu trong `excluded_products`."
+                f"và CHỈ giới thiệu các mẫu có trong `qdrant_results`, KHÔNG lặp lại các mẫu trong `excluded_products`.{constraint_note}"
             )
+        elif (
+            context.conversation_intent == "new_search"
+            and context.retrieved_items
+            and (context.explicit_override_traits or {}).get("colors")
+        ):
+            active_colors = (context.explicit_override_traits or {}).get("colors") or []
+            color_str = ", ".join(active_colors)
+            cat_lower = (context.active_category_label or "trang phục").lower()
+            if context.color_constraint_unmatched:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    f"LƯU Ý QUAN TRỌNG VỀ MÀU SẮC: Khách hàng đang yêu cầu màu {color_str}, "
+                    f"nhưng hiện tại trong `qdrant_results` KHÔNG CÓ mẫu {cat_lower} nào khớp màu {color_str}. "
+                    f"BẮT BUỘC phải nói rõ cho khách biết Selene hiện chưa có sẵn mẫu {cat_lower} màu {color_str}, "
+                    "trước khi gợi ý các tông màu thay thế gần nhất có trong `qdrant_results`."
+                )
+            else:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    f"LƯU Ý NGỮ CẢNH BẮT BUỘC: Khách hàng đang giữ yêu cầu màu {color_str}. "
+                    f"BẮT BUỘC bám sát tiêu chí này và CHỈ gợi ý các mẫu khớp màu {color_str} trong `qdrant_results`."
+                )
+        elif context.conversation_intent == "followup" and context.active_product_names:
+            active_list = ", ".join(f"**{name}**" for name in context.active_product_names)
+            system_prompt = (
+                f"{system_prompt}\n\n"
+                "LƯU Ý NGỮ CẢNH BẮT BUỘC (HỎI TIẾP VỀ SẢN PHẨM ĐANG TƯ VẤN):\n"
+                f"Khách hàng đang hỏi tiếp trực tiếp về sản phẩm {active_list} "
+                "(đánh dấu `is_active_in_conversation: true` trong `qdrant_results`).\n"
+                "- **BẮT BUỘC trả lời trực diện về đúng sản phẩm đang tư vấn trước tiên**: "
+                "giải đáp chân thành, khách quan câu hỏi của khách (liệu có hợp/vừa không, tăng/giảm cân, "
+                "khuyết điểm cơ thể như bắp đùi/bụng/vai, chọn size, màu sắc, chất liệu...) dựa trên đúng mô tả, "
+                "phom dáng, độ dài và bảng size/tồn kho thực tế của sản phẩm đó.\n"
+                "- Nếu khách chỉ nêu mức thay đổi cân nặng tương đối (vd: 'mới tăng 7kg') mà chưa có cân nặng/số đo hiện tại, "
+                "hãy giải thích rõ và mời khách chia sẻ cân nặng/chiều cao (hoặc số đo) hiện tại để Selene đối chiếu size chuẩn nhất.\n"
+                "- Nếu kiểu dáng của sản phẩm đang tư vấn (vd: quần ngắn/short) có thể chưa tối ưu cho khuyết điểm khách lo ngại, "
+                "hãy chia sẻ thẳng thắn, tinh tế về ưu/nhược điểm khi mặc mẫu đó, sau đó **gợi ý nhẹ nhàng** xem khách có muốn "
+                "chuyển sang kiểu che khuyết điểm tốt hơn (như set bộ quần dài ống suông hoặc chân váy/đầm dáng midi) không — "
+                "**TUYỆT ĐỐI KHÔNG** tự ý chuyển đề tài hay liệt kê tràn lan sản phẩm khác khi khách chưa yêu cầu đổi mẫu."
+            )
+
+        if (
+            context.must_have_constraints
+            and context.conversation_intent in ("new_search", "alternative")
+            and not context.is_accessory_request
+            and not context.category_exhausted
+        ):
+            constraints_str = ", ".join(context.must_have_constraints)
+            if context.constraints_unmatched:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    f"CẢNH BÁO ĐỐI CHIẾU YÊU CẦU BẮT BUỘC: Khách hàng đang yêu cầu cụ thể ({constraints_str}), "
+                    "nhưng hệ thống tìm kiếm đánh giá các mẫu còn lại trong `qdrant_results` KHÔNG khớp chắc chắn với yêu cầu này.\n"
+                    "- BẮT BUỘC đọc kỹ `product_name`, `materials` và `description` của từng mẫu trong `qdrant_results`.\n"
+                    "- Nếu thực sự không có mẫu nào khớp đúng yêu cầu trên: BẮT BUỘC thông báo rõ ràng, lịch sự ở câu mở đầu "
+                    f"rằng Selene hiện chưa có (hoặc chưa có thêm) mẫu đáp ứng đúng tiêu chí **{constraints_str}**, "
+                    "TUYỆT ĐỐI KHÔNG gọi nhầm sản phẩm khác chất liệu/kiểu dáng thành tiêu chí khách hỏi. "
+                    "Chỉ giới thiệu tối đa 1–2 mẫu gần nhất trong `qdrant_results` nếu hữu ích và phải nêu rõ đó là phương án thay thế cùng chất liệu/kiểu dáng thực tế từ `description`."
+                )
+            else:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    f"LƯU Ý ĐỐI CHIẾU MÔ TẢ BẮT BUỘC: Khách hàng đang yêu cầu cụ thể ({constraints_str}).\n"
+                    "- Trước khi nhắc tên bất kỳ sản phẩm nào trong `qdrant_results`, BẮT BUỘC kiểm tra `product_name`, `materials` và `description` "
+                    "để đảm bảo sản phẩm đó thực sự đáp ứng tiêu chí trên.\n"
+                    "- Bỏ qua những mẫu không khớp trong `qdrant_results` (không cần cố liệt kê đủ 5 mẫu); "
+                    "nếu không còn mẫu nào thực sự khớp, hãy thành thật báo cho khách biết thay vì gọi sai chất liệu/kiểu dáng của sản phẩm."
+                )
 
         if (
             context.conversation_intent in ("new_search", "alternative")
@@ -1344,10 +1754,30 @@ class ResponseWorker(BaseWorker):
                 "KHÔNG đưa các nút chọn chi tiết màu sắc cụ thể."
             )
 
+        if prefs.has_body_profile and context.conversation_intent not in ("chitchat", "order_handoff"):
+            if context.conversation_intent == "clarify":
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    "HỒ SƠ VÓC DÁNG & TIÊU CHUẨN CÁ NHÂN CỦA KHÁCH HÀNG (ĐÃ LƯU SẴN — DÙNG ĐỂ TRẢ LỜI CHÍNH XÁC):\n"
+                    f"{prefs.body_profile_summary}\n"
+                    "- Nếu khách hỏi về tông da, dáng người, chiều cao, cân nặng, số đo, size hoặc màu sắc/kiểu dáng hợp với bản thân: trả lời trực tiếp dựa trên đúng thông tin hồ sơ trên, KHÔNG nói rằng Selene chưa có thông tin.\n"
+                    "- Nếu `qdrant_results` rỗng ở lượt này, TUYỆT ĐỐI KHÔNG tự bịa sản phẩm."
+                )
+            else:
+                system_prompt = (
+                    f"{system_prompt}\n\n"
+                    "HỒ SƠ VÓC DÁNG & TIÊU CHUẨN CÁ NHÂN CỦA KHÁCH HÀNG (TRƯỜNG HỢP 2 — ĐÃ CÓ THÔNG TIN, BẮT BUỘC DÙNG ĐỂ TƯ VẤN):\n"
+                    f"{prefs.body_profile_summary}\n"
+                    "- Mở đầu câu trả lời mang tính cá nhân hóa rõ nét (nhắc khéo vóc dáng, tông da, size gợi ý hoặc mục tiêu đổi phong cách của chính khách thay vì câu mở đầu chung chung như 'Selene gợi ý bạn một số mẫu...').\n"
+                    "- Hãy lấy ngay các thông số trên để tư vấn các mẫu phù hợp nhất trong `qdrant_results`.\n"
+                    "- Ở mỗi sản phẩm, giải thích ngắn gọn, tự nhiên vì sao mẫu đó tôn dáng / hợp tông da / che khuyết điểm tốt cho khách (tận dụng `personalization_reasons` nếu có) và gợi ý size phù hợp.\n"
+                    "- KHÔNG hỏi lại chiều cao, cân nặng, dáng người hay tông da đã có trong hồ sơ."
+                )
+
         if prefs.signal_summary:
             system_prompt = (
                 f"{system_prompt}\n\n"
-                "Hồ sơ sở thích khách hàng (dùng để cá nhân hóa tự nhiên, không tự bịa thêm và không nói lộ liễu kiểu soi lịch sử):\n"
+                "Hồ sơ sở thích khách hàng (dùng để cá nhân hóa tự nhiên ở câu mở đầu và lý do chọn từng mẫu, không tự bịa thêm và không nói lộ liễu kiểu soi lịch sử; nếu khách muốn đổi phong cách khác gu cũ thì ưu tiên hướng mới nhưng vẫn giữ điểm tôn dáng hợp với khách):\n"
                 f"{prefs.signal_summary}"
             )
         elif context.user_memory:
@@ -1437,8 +1867,16 @@ class ResponseWorker(BaseWorker):
 
         context.reply = _format_fallback_reply(context)
         context.source = "handoff" if context.handoff_to_staff else "qdrant-fallback"
-        if context.is_accessory_request or context.handoff_to_staff:
+        if (
+            context.is_accessory_request
+            or context.handoff_to_staff
+            or context.conversation_intent in ("compare", "chitchat", "clarify")
+            or context.category_exhausted
+            or (context.is_vague_query and not context.active_category)
+        ):
             context.retrieved_items = []
+        elif context.retrieved_items:
+            context.retrieved_items = context.retrieved_items[:4]
         if context.handoff_to_staff:
             context.quick_replies = []
             return context

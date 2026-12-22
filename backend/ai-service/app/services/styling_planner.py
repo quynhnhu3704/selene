@@ -5,13 +5,14 @@ import re
 import unicodedata
 from app.core.config import settings
 from app.schemas.styling import Anchor, Garment, StylingPlan
+from app.services.styling_history import get_seen_styling_history, outfit_combo_key
 from app.services.user_preference_service import _STYLE_RULES, _COLOR_RULES, _FIT_RULES, _LENGTH_RULES
 
 LABELS = {'ao': 'áo', 'chan_vay': 'chân váy', 'quan_dai': 'quần dài', 'quan_short': 'quần short', 'dam': 'đầm', 'set_bo': 'set bộ', 'ao_khoac': 'áo khoác', 'quan_ao_dai': 'áo dài'}
 STYLE_LABELS = {'cong_so': 'thanh lịch', 'nang_dong': 'năng động trẻ trung', 'nu_tinh': 'nữ tính', 'du_tiec': 'sang trọng', 'di_bien': 'du lịch'}
 STYLING = re.compile(r'phối|\bmix\b|outfit|mặc\s+(?:cùng|với)|kết\s*hợp|gợi\s*ý.*(?:một\s*bộ|bộ\s*(?:đồ|đi|công sở))|set.*hợp.*(?:áo|váy|quần)', re.I)
 REFINE = re.compile(r'giữ|thay|đổi|bỏ\s+áo\s+khoác|tông|trung\s*tính|phong\s*cách|ngân\s*sách|dưới\s*\d|bộ\s*(?:thứ|số|khác)|nhẹ\s*nhàng\s*hơn|trẻ\s*trung\s*hơn|giảm.*giá', re.I)
-SIMILAR = re.compile(r'giống|tương\s*tự|tìm\s*mẫu', re.I)
+SIMILAR = re.compile(r'giống|tương\s*(?:tự|đương)|tìm\s*mẫu|như\s*(?:này|vậy|thế\s*này)|na\s*ná', re.I)
 
 
 def parse_json(raw):
@@ -65,9 +66,72 @@ def slots_for(anchor, climate='', bottom=None, remove_outer=False):
     return slots[:3]
 
 
+_BOTTOM_CHOICE_PROMPT_RE = re.compile(r"(?:chân\s*váy.*quần\s*(?:dài|short)|quần\s*dài.*chân\s*váy)", re.I | re.S)
+_BOTH_BOTTOMS_RE = re.compile(r"(?:cả\s*(?:hai|2)|gợi\s*ý\s*cả|sao\s*cũng\s*được|nào\s*cũng\s*được|tùy\s*shop)", re.I)
+
+
+def _history_asked_bottom_choice(history: list[dict[str, str]]) -> bool:
+    for item in reversed(history[-10:]):
+        if item.get('role') not in ('assistant', 'bot', 'model'):
+            continue
+        text = item.get('text') or ''
+        if _BOTTOM_CHOICE_PROMPT_RE.search(text) and ('?' in text or 'muốn mua' in text.casefold()):
+            return True
+    return False
+
+
+def _build_bottom_choice_question(anchor: Anchor | None) -> str:
+    kind = anchor.garment.garment_type if anchor else ''
+    if kind == 'ao':
+        return (
+            'Với mẫu áo này, bạn muốn mua **chân váy**, **quần dài** hay **quần short** để phối cùng ạ? '
+            '(Hoặc chọn **Gợi ý cả hai** để Selene lên cả hai phương án nhé!)'
+        )
+    if kind == 'ao_khoac':
+        return 'Với mẫu áo khoác này, bạn muốn mua thêm **chân váy**, **quần dài** hay **quần short** để phối cùng ạ?'
+    return 'Bạn muốn mua **chân váy**, **quần dài** hay **quần short** để phối bộ này ạ?'
+
+
+def _build_styling_body_profile_question(anchor: Anchor | None, has_images: bool) -> str:
+    """Build a friendly body-profile clarification prompt before personalized styling."""
+    intro = ''
+    if has_images and anchor and anchor.source == 'customer':
+        garment = anchor.garment
+        kind = LABELS.get(garment.garment_type, 'trang phục')
+        parts = [kind]
+        if garment.colors:
+            parts.append(f"tông {', '.join(garment.colors[:2]).lower()}")
+        if garment.length:
+            len_map = {'ngan': 'dáng ngắn', 'midi': 'dáng midi', 'dai': 'dáng dài'}
+            parts.append(len_map.get(garment.length, garment.length.lower()))
+        if garment.fit:
+            fit_map = {'om': 'phom ôm', 'suong': 'phom suông', 'xoe': 'dáng xòe'}
+            parts.append(fit_map.get(garment.fit, garment.fit.lower()))
+        intro = f"Nhìn qua ảnh, Selene thấy bạn có **{' '.join(parts)}** rất dễ phối.\n"
+    return (
+        f"{intro}Để Selene tư vấn cách phối đồ tôn dáng và phù hợp nhất với bạn, "
+        "bạn chia sẻ giúp mình **chiều cao, cân nặng (hoặc số đo 3 vòng)**, "
+        "**dáng người** (đồng hồ cát / quả lê / quả táo / hình chữ nhật / tam giác ngược), "
+        "**tông da** và **điểm muốn che / tiêu chuẩn riêng** (nếu có) trước khi gợi ý nhé!"
+    )
+
+
 async def try_plan(context, llm):
-    from app.workers.rewrite_worker import (_is_order_handoff_message, _is_order_confirm_followup, _is_chitchat_message,
-        _ACCESSORY_HINT_PATTERN, _COMPARE_HINT_PATTERN, _extract_price_filter, extract_all_categories)
+    from app.workers.rewrite_worker import (
+        _is_order_handoff_message,
+        _is_order_confirm_followup,
+        _is_chitchat_message,
+        _ACCESSORY_HINT_PATTERN,
+        _COMPARE_HINT_PATTERN,
+        _extract_price_filter,
+        extract_all_categories,
+        extract_primary_category,
+        _extract_recent_products_from_history,
+        _is_personalized_advice_request,
+        _has_body_info_in_context,
+        _history_asked_body_profile,
+        _is_skip_body_profile_reply,
+    )
     text = context.original_message.strip()
     state = context.styling_state
     if state and state.session_id != (context.session_id or ''):
@@ -79,10 +143,43 @@ async def try_plan(context, llm):
     if not STYLING.search(text) and not (state and (REFINE.search(text) or state.pending_anchor or re.search(r'^dưới\s*\d',text,re.I))):
         return False
     continuation = bool(state and not context.images and (state.pending_anchor or REFINE.search(text) or re.search(r'này|đó|trong ảnh|mình gửi|bộ khác|^phối\s*(?:với|thêm|lại)', text, re.I)))
+    if not context.images and not continuation and not context.anchor_product_id:
+        recent_products = _extract_recent_products_from_history(context.history, limit=5)
+        if len(recent_products) == 1:
+            recent_cat = extract_primary_category(recent_products[0])[0]
+            msg_cats = [c for c, _ in extract_all_categories(text)]
+            has_own_item = bool(re.search(r'của\s*mình|mình\s*có|mình\s*đang\s*mặc', text, re.I))
+            asks_new_outfit = bool(re.search(
+                r'gợi\s*ý.*(?:một\s*bộ|bộ\s*(?:đồ|đi|công\s*sở)|outfit|\bset\b)'
+                r'|(?:lên|tạo|phối|mix)\s*(?:\d+|một)\s*(?:bộ|set|outfit)'
+                r'|\bset\s*(?:đồ|đi)\b|\boutfit\b',
+                text,
+                re.I,
+            ))
+            if (
+                not has_own_item
+                and not asks_new_outfit
+                and (not msg_cats or (recent_cat and all(c == recent_cat for c in msg_cats)))
+            ):
+                return False
+    has_existing_outfits = bool(continuation and state and state.outfits)
     plan = StylingPlan(**(state.model_dump(exclude={'version'}) if continuation else {'session_id': context.session_id or ''}))
+    # Carry forward all previously shown outfits/items across turns (even on fresh consultations).
+    hist_outfit_keys, hist_item_ids = get_seen_styling_history(context.session_id, context.user_id)
+    state_outfit_keys = list(state.shown_outfit_keys) if state else []
+    state_item_ids = list(state.shown_item_ids) if state else []
+    if state and state.outfits:
+        for prev_outfit in state.outfits:
+            item_ids = [i.product_id for i in prev_outfit.items if i.product_id]
+            key = outfit_combo_key(item_ids)
+            if key:
+                state_outfit_keys.append(key)
+            state_item_ids.extend(item_ids)
+    plan.shown_outfit_keys = list(dict.fromkeys([*hist_outfit_keys, *state_outfit_keys]))[-60:]
+    plan.shown_item_ids = list(dict.fromkeys([*hist_item_ids, *state_item_ids]))[-120:]
     plan.prefer_colors = list(context.user_preferences.preferred_colors)
     plan.outfits = state.outfits if continuation else []
-    plan.action = 'refine' if continuation else 'create'
+    plan.action = 'refine' if has_existing_outfits else 'create'
     plan.pending_anchor = False
     ord_match = re.search(r'bộ\s*(?:thứ|số)\s*(hai|ba|một|[123])', text, re.I)
     if ord_match:
@@ -159,7 +256,7 @@ async def try_plan(context, llm):
             plan.question = 'Selene chưa đọc rõ được ảnh lúc này, bạn mô tả nhẹ loại trang phục và màu chính để Selene tư vấn ngay nhé!'
     elif context.anchor_product_id and not continuation:
         plan.anchor = Anchor(source='shop', product_id=context.anchor_product_id)
-    elif state and state.pending_anchor and extract_all_categories(text):
+    elif not plan.anchor and state and state.pending_anchor and extract_all_categories(text):
         plan.anchor = Anchor(garment=garment_from_text(text, colors=labels(text, _COLOR_RULES)))
     elif not plan.anchor and re.search(r'của mình|mình có|mình đang mặc', text, re.I):
         categories = extract_all_categories(text)
@@ -197,7 +294,10 @@ async def try_plan(context, llm):
             if plan.remove_outer and plan.anchor and plan.anchor.garment.garment_type == 'ao_khoac':
                 plan.anchor = None
         elif re.search(r'bộ khác', text, re.I):
-            plan.excluded_ids = [i.product_id for o in plan.outfits for i in o.items if i.product_id != (plan.anchor.product_id if plan.anchor else None)]
+            # Previous outfit combos are strictly excluded via plan.shown_outfit_keys,
+            # and prior items are deprioritized via plan.shown_item_ids so unseen items
+            # are chosen first before forming brand-new unseen combinations.
+            plan.action = 'refine'
         keep = re.search(r'giữ\s*(?:nguyên\s*)?(áo khoác|chân váy|quần|áo)', text, re.I)
         if keep:
             kind = extract_all_categories(keep[1])[0][0]
@@ -210,6 +310,26 @@ async def try_plan(context, llm):
                 plan.question = 'Bạn muốn giữ món nào? Hãy bấm trả lời vào thẻ sản phẩm đó nhé?'
     if plan.question and context.images:
         plan.pending_anchor = True
+    elif (
+        not continuation
+        and not plan.question
+        and not _has_body_info_in_context(context, text)
+        and not _history_asked_body_profile(context.history)
+        and not _is_skip_body_profile_reply(text)
+    ):
+        plan.pending_anchor = True
+        plan.question = _build_styling_body_profile_question(plan.anchor, bool(context.images))
+    elif (
+        not has_existing_outfits
+        and not plan.question
+        and not bottom
+        and any(len(s) > 1 and 'chan_vay' in s for s in plan.slots)
+        and not (plan.anchor and plan.anchor.source == 'shop' and plan.anchor.garment.garment_type == 'unknown')
+        and not _history_asked_bottom_choice(context.history)
+        and not _BOTH_BOTTOMS_RE.search(text)
+    ):
+        plan.pending_anchor = True
+        plan.question = _build_bottom_choice_question(plan.anchor)
     context.conversation_intent = 'styling'
     context.is_vague_query = False
     context.styling_plan = plan
